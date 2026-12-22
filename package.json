@@ -1,0 +1,19 @@
+{
+  "name": "the-boy-who-spoke-to-the-shadows",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build --base ./",
+    "portable": "node tools/portable.js",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.5"
+  }
+}

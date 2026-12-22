@@ -1,0 +1,336 @@
+import {Data3DTexture, DataUtils, HalfFloatType, LinearFilter, Vector3, Vector4} from 'three';
+import {places, plans} from './atlas.js';
+import {smooth} from './rules.js';
+import {captureBulbs,doorShadows,lampVisibility} from './lamp-shadows.js';
+
+// Per house: smooth skylight and diffuse return, then exact tags for panes
+// and nearby lamps. Direct light is evaluated at the actual surface, not
+// interpolated across shelves, different floors or the back of a wardrobe.
+const sites=Object.values(places).filter(p=>p.w).sort((a,b)=>a.x-b.x);
+const N=56, H=21, W=N*sites.length, width=28, ceiling=8.4;
+// Two additional rows of exact room indices for reflections, one per floor.
+const rows=2*H+2;
+const centre=sites.map(p=>[p.x+p.w/2,p.z+p.d/2]);
+const lookup=centre.map(([x,z],i)=>`
+  if(abs(p.x-${x.toFixed(2)})<13.9 && abs(p.z-${z.toFixed(2)})<13.9){
+    vec2 uv=.5+(p.xz-vec2(${x.toFixed(2)},${z.toFixed(2)}))/${width.toFixed(1)};
+    coord=vec3((uv.x+${i.toFixed(1)})/${sites.length.toFixed(1)},clamp(p.y*${H/ceiling},.5,${H-.5})/${rows}.0,uv.y);
+    return true;
+  }`).join('');
+
+export const fieldGLSL=`
+uniform highp sampler3D probes;
+uniform float lanternPower,mains;
+const vec3 wick=vec3(1.,.382,.128);
+const vec3 filament=vec3(1.,.68,.43);
+bool probeCoord(vec3 p,out vec3 coord){
+  if(p.y>${ceiling.toFixed(2)}||p.y<-.1)return false;
+  ${lookup}
+  return false;
+}
+`;
+const sceneValues=`
+uniform vec4 keyRay,beamBounce,primaryBeam;
+uniform vec3 keyTint;
+uniform float lightDarkness;
+uniform bool stereoHaze;
+`;
+// Stereo can't reuse the desktop depth buffer. Integrate the low layer
+// analytically along each eye ray, in linear light before the tone curve.
+const aerial=`
+  if(stereoHaze){
+    vec3 offset=transpose(mat3(viewMatrix))*fieldDelta;
+    float range=length(offset);
+    vec3 dir=offset/max(.001,range);
+    float a=max(0.,cameraPosition.y);
+    float b=max(0.,cameraPosition.y+offset.y);
+    float change=b-a;
+    float low=abs(change)<.04 ? exp(-.78*a) : (exp(-.78*a)-exp(-.78*b))/(.78*change);
+    float bayou=1.-smoothstep(58.,78.,cameraPosition.x+offset.x*.5);
+    float extinction=(.0019+low*(.003+.013*bayou))*(1.+.63*lightDarkness);
+    float g=.6;
+    float phase=(1.-g*g)/pow(1.+g*g-2.*g*dot(dir,keyRay.xyz),1.5);
+    vec3 air=mix(vec3(.19,.2,.24),vec3(.012,.020,.029),lightDarkness);
+    air+=keyTint*keyRay.w*(.045+.056*phase);
+    gl_FragColor.rgb=mix(air,gl_FragColor.rgb,exp(-min(62.,range)*extinction));
+  }
+`;
+const reflection=`
+// Intersect the perturbed reflection ray with the real glazed openings of
+// this room. Approximate the rough specular lobe by its projected footprint
+// on the pane. The diffuse return doesn't move with the observer.
+void roomLight(vec3 coord,vec3 point,vec3 n,vec3 ray,float roughness,
+               inout vec3 irradiance,inout vec3 radiance){
+  ivec3 cell=ivec3(int(coord.x*${W}.0),${H},int(coord.z*${N}.0));
+  vec4 ids=texelFetch(probes,cell,0);
+  if(ids.w<=.0)return;
+  if(point.y>=ids.w)ids=texelFetch(probes,cell+ivec3(0,1,0),0);
+  if(point.y>=ids.w)return;
+  radiance*=.20+.30*roughness;
+  vec3 skyLight=mix(vec3(1.22,1.59,2.18),vec3(.064,.109,.185),lightDarkness);
+  for(int i=0;i<3;i++){
+    int index=int(ids[i]) - 1;
+    if(index<0)break;
+    vec4 pane=panes[index];
+    if(abs(pane.w)<.015)continue;
+    bool westEast=pane.w<0.;
+    vec3 rel=pane.xyz-point;
+    vec3 wi=rel*inversesqrt(max(.0001,dot(rel,rel)));
+    float cosWindow=abs(westEast?wi.x:wi.z);
+    float glint=pow(max(dot(wi,keyRay.xyz),0.),6.);
+    vec3 color=skyLight+keyTint*keyRay.w*.57*glint;
+    vec2 size=vec2(abs(pane.w),abs(pane.w)>.76?1.35:.79);
+    float solidAngle=4.*cosWindow*size.x*size.y/(dot(rel,rel)+1.3);
+    irradiance+=color*max(dot(wi,n),0.)*solidAngle*.414;
+    if(roughness>.85)continue;
+    float facing=westEast?ray.x:ray.z;
+    if(abs(facing)<.025)continue;
+    float t=(westEast?rel.x:rel.z)/facing;
+    if(t<.02||t>22.)continue;
+    vec3 hit=abs(ray*t-rel);
+    vec2 uv=westEast?hit.zy:hit.xy;
+    float cone=.037+1.7*t*roughness*roughness;
+    vec2 penumbra=vec2(cone/max(.37,cosWindow),cone);
+    vec2 mask=smoothstep(-penumbra,penumbra,size-uv)-smoothstep(-penumbra,penumbra,-size-uv);
+    radiance+=1.34*color*mask.x*mask.y*(1.-smoothstep(.62,.85,roughness));
+  }
+}
+`;
+// A static lamp probe cannot contain a moving actor. Project the animated
+// torso and feet toward the incident light; occlude the sky by their solid
+// angle. Unlike a root decal these shadows also fall on steps and walls.
+const occlusion=`
+uniform vec4 blockers[JOINTS];
+vec2 actorOcclusion(vec3 p,vec3 n,vec3 lightDir){
+  float sky=1.,lamp=1.;
+  if(blockers[0].w==0.||distance(p,blockers[0].xyz)>4.7)return vec2(1.);
+  for(int i=0;i<JOINTS;i++){
+    vec3 d=blockers[i].xyz-p;
+    float height=dot(n,d),r=blockers[i].w;
+    if(height<-.04)continue;
+    float d2=dot(d,d);
+    float cone=min(.94,r*r/(d2+.001));
+    sky*=1.-.87*cone*clamp((height+.05)*inversesqrt(d2+.001),0.,1.);
+    float t=dot(d,lightDir);
+    if(t<=0.)continue;
+    float pen=t*.14+r*.48;
+    float mask=smoothstep(r-pen,r+pen,length(d-lightDir*t));
+    lamp*=mix(.08+.92*mask,1.,smoothstep(1.9,3.7,t));
+  }
+  return vec2(sky,lamp);
+}
+`;
+const localLights=`
+  mat3 worldDir=transpose(mat3(viewMatrix));
+  vec3 hitPoint=worldDir*geometryPosition+cameraPosition;
+  vec3 faceNormal=worldDir*nonPerturbedNormal;
+  vec3 lightCoord;
+  bool local=probeCoord(hitPoint+.135*faceNormal,lightCoord);
+  ivec4 lights=ivec4(-1);
+  if(local){
+    ivec3 cell=ivec3(lightCoord*vec3(${W}.,${rows}.,${N}.));
+    lights=ivec4(texelFetch(probes,cell+ivec3(0,${H+2},0),0))-1;
+  }
+  vec2 visibility=vec2(1.);
+  #ifndef RIG_SURFACE
+    vec3 incoming=vec3(0.);
+    for(int i=0;i<4;i++){
+      int id=lights[i];if(id<0)break;
+      if(bulbs[id].w>0. || mains>.01){incoming=normalize(bulbs[id].xyz-hitPoint);break;}
+    }
+    visibility=actorOcclusion(hitPoint,faceNormal,incoming);
+  #endif
+  if(local){
+    vec4 diffuse=texture(probes,lightCoord);
+    float open=diffuse.a;
+    irradiance*=open;
+    radiance*=.061+.939*open;
+    if(open<.992){
+      vec3 ray=worldDir*reflect(-geometryViewDir,geometryNormal);
+      roomLight(lightCoord,hitPoint,worldDir*geometryNormal,ray,material.roughness,irradiance,radiance);
+    }
+    vec3 returns=wick*lanternPower*min(1.45,sqrt(diffuse.r))+filament*mains*min(1.85,sqrt(diffuse.g));
+    irradiance+=(.175-.14*open)*returns;
+    if(beamBounce.w>.001){
+      vec3 delta=beamBounce.xyz-hitPoint;
+      float spread=primaryBeam.w, dd=.155+spread*spread+dot(delta,delta);
+      // Dark wood and wallpaper shift the return towards warm grey. Keep
+      // it on the illuminated side of a pane or wall, not in the next room.
+      float front=smoothstep(-.16,.37,dot(delta,primaryBeam.xyz));
+      float visible=max(.0,(dot(worldDir*geometryNormal,delta)+.53*spread)*inversesqrt(dd));
+      vec3 returnRGB=vec3(1.,.733,.502)*beamBounce.w*(1.-open)*front/dd;
+      irradiance+=returnRGB*(.35+2.41*visible);
+      radiance+=returnRGB*.34*visible;
+    }
+    for(int j=0;j<4;j++){
+      int id=lights[j];if(id<0)break;
+      vec4 bulb=bulbs[id];
+      if(bulb.w<0. && mains<=0.)continue;
+      vec3 ray=hitPoint-bulb.xyz;
+      float d2=max(.0001,dot(ray,ray)),d=sqrt(d2);
+      vec4 reach=influence[id];
+      float fall=1.-d2*reach.x;
+      if(fall<=0.)continue;
+      vec3 dir=mat3(viewMatrix)*(-ray/d);
+      if(dot(geometryNormal,dir)<-.03)continue;
+      float lit=visibility.y*castByRoom(id,ray,faceNormal,d);
+      if(lit<.001)continue;
+      for(int i=1;i<4;i++){
+        int door=int(reach[i])-1;if(door<0)break;
+        lit*=castByLeaf(door,bulb.xyz,ray);
+      }
+      vec3 flux=bulb.w>0. ? wick*lanternPower : filament*mains;
+      directLight.direction=dir;
+      directLight.color=lit*abs(bulb.w)*flux*(fall*fall/(.085+d2));
+      directLight.visible=true;
+      // A lantern is not an infinitely small emitter. Widen the microfacet
+      // lobe, not the diffuse shadow, as the apparent bulb radius increases.
+      float unlitRoughness=material.roughness;
+      float alpha=unlitRoughness*unlitRoughness;
+      material.roughness=min(1.,sqrt(sqrt(alpha*alpha+.0028/(.044+d2))));
+      RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+      material.roughness=unlitRoughness;
+    }
+  }
+  irradiance*=visibility.x;
+  radiance*=visibility.x;
+`;
+// Tags always use texelFetch; interpolating a pane ID invents a window.
+function openings(space,buf,panes,moving){
+  for(const [id,levels] of Object.entries(plans)){
+    const site=places[id],s=sites.indexOf(site),[cx,cz]=centre[s];
+    for(const [level,plan] of levels.entries())for(const r of plan.rooms){
+      const room=space.rooms.find(o=>o.id===id+'.'+r.id),ids=[];
+      function add(x,z,dir,span,h,door){
+        if(dir==='x')x+=span/2;else z+=span/2;
+        if(x<r.x||z<r.z||x>r.x+r.w||z>r.z+r.d)return;
+        const half=span*(dir==='x'?.5:-.5);
+        const pane=new Vector4(site.x+x,room.y0+h,site.z+z,half);
+        if(door)moving.push({pane,door,half});
+        ids.push(panes.push(pane));
+      }
+      for(const [x,z,dir] of plan.windows)add(x,z,dir,1.32,id==='barn'?1.76:1.58);
+      for(const d of plan.doors)if(d.a===r.id&&d.b.startsWith('@')){
+        const door=space.doors.find(o=>o.id===id+'.'+r.id+'.'+d.b);
+        add(d.x,d.z,d.axis,d.width,d.width>2?1.5:1.17,door);
+      }
+      const tag=[ids[0]||0,ids[1]||0,ids[2]||0,room.y1].map(DataUtils.toHalfFloat);
+      const x0=(room.x0-cx+width/2)*N/width;
+      const z0=(room.z0-cz+width/2)*N/width;
+      for(let z=z0;z<z0+r.d*N/width;z++)for(let x=x0;x<x0+r.w*N/width;x++){
+        buf.set(tag,4*((z*rows+H+level)*W+s*N+x));
+      }
+    }
+  }
+}
+function bake(space,panes,moving,sources){
+  const buf=new Uint16Array(W*N*rows*4);
+  const point=new Vector3(),sky=new Vector3();
+  const ranks=new Float32Array(4);
+  const {toHalfFloat:f}=DataUtils;
+  const sightLines=[[7,0],[-7,0],[0,7],[0,-7],[5,5],[-5,-5],[5,-5],[-5,5]];
+  for(let s=0;s<sites.length;s++){
+    const house=sites[s],[cx,cz]=centre[s];
+    const lamps=space.lights.filter(l=>Math.abs(l.x-cx)<13.7&&Math.abs(l.z-cz)<13.7);
+    const site=Object.keys(places).find(key=>places[key]===house);
+    for(const lamp of lamps){lamp.baked=true;lamp.site=site;lamp.index=f(sources.push(lamp));}
+    const top=Math.max(...space.rooms.filter(room=>room.x0>=house.x&&room.x0<=house.x+house.w).map(room=>room.y1));
+    for(let z=0;z<N;z++)for(let y=0;y<H;y++)for(let x=0;x<N;x++){
+      const k=4*((z*rows+y)*W+s*N+x);
+      point.set(cx+((x+.5)/N-.5)*width,(y+.5)/H*ceiling,cz+((z+.5)/N-.5)*width);
+      const inside=Math.abs(point.x-cx)<house.w/2&&Math.abs(point.z-cz)<house.d/2&&point.y<top;
+      let open=1;
+      if(inside){
+        open=.046;
+        for(const [dx,dz] of sightLines){
+          sky.set(point.x+dx,point.y+2,point.z+dz);
+          const d=space.ray(point,sky,null,true);
+          open+=d*(.032+.072*d*d*d);
+        }
+      }
+      ranks.fill(0);
+      const tags=k+4*W*(H+2);
+      let oil=0,mains=0;
+      for(const lamp of lamps){
+        const d2=point.distanceToSquared(lamp),fall=1-d2/(lamp.range*lamp.range);
+        if(fall<=0)continue;
+        const flux=lamp.power*fall*fall/(.14+d2);
+        const lit=(1-space.ray(lamp,point,null,true))*Math.sqrt(d2)<=.22;
+        if(lit){if(lamp.oil)oil+=flux;else mains+=flux;}
+        const rank=flux*(lit?1:.085);
+        if(rank<=ranks[3])continue;
+        let n=3;
+        while(n>0&&ranks[n-1]<rank){
+          ranks[n]=ranks[n-1];buf[tags+n]=buf[tags+n-1];n--;
+        }
+        ranks[n]=rank;buf[tags+n]=lamp.index;
+      }
+      buf[k]=f(oil);buf[k+1]=f(mains);buf[k+3]=f(open);
+      if(inside)buf[k+2]=f(site==='barn'?.013:.0025);
+    }
+  }
+  openings(space,buf,panes,moving);
+  const tex=new Data3DTexture(buf,W,rows,N);
+  tex.type=HalfFloatType;tex.minFilter=tex.magFilter=LinearFilter;tex.needsUpdate=true;
+  return tex;
+}
+
+export function lightField(scene,space,creature){
+  const panes=[],moving=[],sources=[],actors=new Set();
+  creature.root.traverse(o=>{if(o.material)actors.add(o.material);});
+  const blockers=creature.shadows.map(()=>new Vector4());
+  const probes=bake(space,panes,moving,sources);
+  const leaves=doorShadows(space,sources);
+  const bulbs=sources.map(l=>new Vector4(l.x,l.y,l.z,l.oil?l.power:-l.power));
+  const uniforms={probes:{value:probes},lanternPower:{value:1},mains:{value:1},
+    bulbDepth:{value:null},bulbs:{value:bulbs},...leaves.uniforms,
+    panes:{value:panes},blockers:{value:blockers},stereoHaze:{value:false},keyRay:{value:new Vector4()},
+    keyTint:{value:null},beamBounce:{value:null},primaryBeam:{value:null},lightDarkness:{value:0}};
+  const lit=new Set();
+  scene.traverse(o=>{
+    if(o.material?.isMeshStandardMaterial||o.material?.fog&&!o.isSprite)lit.add(o.material);
+  });
+  for(const m of lit){
+    const custom=m.onBeforeCompile,cacheKey=m.customProgramCacheKey();
+    const rig=actors.has(m);
+    m.customProgramCacheKey=()=>cacheKey+(rig?'/rig':'/lit');
+    m.onBeforeCompile=(sh,ren)=>{
+      custom.call(m,sh,ren);
+      Object.assign(sh.uniforms,uniforms);
+      if(m.isMeshStandardMaterial){
+        const dynamic=rig?'#define RIG_SURFACE\n':'#define JOINTS '+blockers.length+'\n'+occlusion;
+        sh.fragmentShader=fieldGLSL+`uniform vec4 panes[${panes.length}], bulbs[${bulbs.length}];\n`
+          +lampVisibility+leaves.glsl+reflection+dynamic+sh.fragmentShader
+          .replace('#include <lights_fragment_end>',localLights+'\n#include <lights_fragment_end>');
+      }
+      if(m.fog&&sh.vertexShader.includes('#include <fog_vertex>')){
+        const delta='varying vec3 fieldDelta;\n';
+        sh.vertexShader=delta+sh.vertexShader.replace('#include <fog_vertex>','#include <fog_vertex>\nfieldDelta=mvPosition.xyz;');
+        sh.fragmentShader=delta+sh.fragmentShader.replace('#include <tonemapping_fragment>',aerial+'\n#include <tonemapping_fragment>');
+      }
+      sh.fragmentShader=sceneValues+sh.fragmentShader;
+    };
+  }
+  return {uniforms,capture(renderer){
+    uniforms.bulbDepth.value=captureBulbs(renderer,scene,sources).depthTexture;
+  },update(view,sky,circuit){
+    uniforms.keyRay.value.set(view.sun.x,view.sun.y,view.sun.z,sky.key.intensity);
+    uniforms.keyTint.value=sky.key.color;
+    uniforms.beamBounce.value=sky.bounce;
+    uniforms.primaryBeam.value=sky.beam;
+    uniforms.lightDarkness.value=smooth(.25,.8,view.night);
+    uniforms.stereoHaze.value=view.xr;
+    uniforms.lanternPower.value=.35*(1+.063*Math.sin(view.time*9)*Math.sin(view.time*2.6));
+    uniforms.mains.value=circuit*(.257+.138*uniforms.lightDarkness.value);
+    leaves.update();
+    for(const {pane,door,half} of moving)pane.w=half*door.amount;
+    if(creature.root.visible&&creature.root.position.distanceToSquared(view.eye)<1600){
+      for(let i=0;i<blockers.length;i++){
+        const {joint,radius}=creature.shadows[i];
+        joint.updateWorldMatrix(true,false);
+        const m=joint.matrixWorld.elements;
+        blockers[i].set(m[12],m[13],m[14],radius);
+      }
+    }else blockers[0].w=0;
+  }};
+}

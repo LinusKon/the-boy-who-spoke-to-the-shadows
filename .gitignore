@@ -1,0 +1,43 @@
+# Environments and caches (regenerable)
+.venv/
+node_modules/
+dist/
+# The runtime pack and films ship with GitHub Releases, not in git history.
+/public/
+# Private production sources and workspace notes.
+/assets/
+/film/
+/docs/
+/AGENTS.md
+/CLAUDE.md
+*.blend1
+__pycache__/
+.pytest_cache/
+.remotion/
+.vercel/
+
+# Secrets never go into a file; these names stay ignored in case a tool creates one
+.env
+.env.*
+.dev.vars
+*.key
+*.pem
+
+# macOS
+.DS_Store
+
+# Large media and weights: finals go to ~/Projects/Renders/<project>/, training data to the bucket (tigris-storage)
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.aiff
+*.flac
+*.safetensors
+*.ckpt
+*.zip
+*.tar
+*.tar.zst
+*.npy
+*.npz

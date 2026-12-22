@@ -1,0 +1,810 @@
+import { places } from './atlas.js';
+import { fetchAsset } from './assets.js';
+import { makeScore } from './score.js';
+import { rimStrike, strikes } from './tins.js';
+import { impact, prepareImpacts } from './impacts.js';
+import { PREP, smooth } from './rules.js';
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const shores = [places.jetty, places.water, places.reed];
+const beds = ['day', 'night', 'abend', 'lauschen'];
+const target = (param, value, time, glide = .065) => param.setTargetAtTime(value, time, glide);
+
+function position(node, p) {
+  node.positionX.value = p.x;
+  node.positionY.value = p.y;
+  node.positionZ.value = p.z;
+}
+
+async function file(name) {
+  const response = await fetchAsset(`/sounds/${name}`);
+  if (!response.ok) throw new Error(`Sound ${name}: ${response.status}`);
+  return response;
+}
+
+// Very short, asymmetric wood-wall returns. Keep the direct signal intact for localization.
+function reflections(ctx) {
+  const ir = ctx.createBuffer(2, Math.ceil(.68 * ctx.sampleRate), ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = ir.getChannelData(ch);
+    let last = 0;
+    for (let i = Math.round(.021 * ctx.sampleRate); i < data.length; i++) {
+      last = .6 * last + rand(-1, 1);
+      data[i] = last * .017 * Math.exp(-9.6 * i / ctx.sampleRate);
+    }
+    for (const ms of [9, 17, 26, 39, 53, 82, 108, 147]) {
+      data[Math.round((ms + rand(0, 3)) * ctx.sampleRate / 1000)] += .32 * Math.exp(-ms / 74);
+    }
+  }
+  return ir;
+}
+
+export async function makeSound(space) {
+  const cuts = await (await file('cuts.json')).json();
+  const bytes = new Map();
+  const buffers = new Map();
+  const loading = new Map();
+  const active = new Set();
+  const last = new Map();
+  let mouth, rasp, ambience;
+  const waveform = new Float32Array(1024);
+  let ctx, master, limiter, ir, world, air, outdoor, reflection, roomSend, score, cues, music = 1;
+  let loops = [], ear = null, paused = true, volume = 1, revision = 0, reel = null;
+  let speechUntil = 0, tapeId = 0, innerId = 0, nextBreath, nextThroat, nextWind, nextBank, nextBird, held, foot, nextFlex, mixTick;
+  let huntedUntil, nextPass, lastRange, lastMix, hush, wasUnder;
+
+  // Only opening cues compete with graphics at startup. Decode at the first
+  // gesture, then fetch night & dawn; leave cassette audio until first play.
+  await Promise.all(['voice', 'sundown', 'contact', 'detail', 'day'].map(async key => {
+    bytes.set(key, await (await file(`${key}.mp3`)).arrayBuffer());
+  }));
+
+  function decode(key) {
+    if (buffers.has(key)) return buffers.get(key);
+    if (!loading.has(key)) {
+      const raw = bytes.get(key) || file(`${key}.mp3`).then(r => r.arrayBuffer());
+      bytes.delete(key);
+      loading.set(key, Promise.resolve(raw).then(b => ctx.decodeAudioData(b)).then(buffer => {
+        buffers.set(key, buffer);
+        loading.delete(key);
+        return buffer;
+      }));
+    }
+    return loading.get(key);
+  }
+
+  function gain(amount, out) {
+    const node = ctx.createGain();
+    node.gain.value = amount;
+    if (out) node.connect(out);
+    return node;
+  }
+
+  function lowpass(out) {
+    const node = ctx.createBiquadFilter();
+    node.type = 'lowpass';
+    node.frequency.value = 19000;
+    node.Q.value = -3;
+    node.connect(out);
+    return node;
+  }
+
+  function buses() {
+    air = lowpass(limiter);
+    world = gain(1, air);
+    roomSend = gain(0, air);
+    reflection = ctx.createConvolver();
+    reflection.normalize = false;
+    reflection.buffer = ir;
+    reflection.connect(roomSend);
+    world.connect(reflection);
+    ambience = gain(1, air);
+    outdoor = lowpass(ambience);
+    score = gain(music, air);
+    cues = makeScore(ctx, buffers, score);
+  }
+
+  function startBeds() {
+    const current = revision;
+    beds.forEach(async (key,i) => {
+      const buffer = await decode(key);
+      if (revision !== current) return;
+      const src = ctx.createBufferSource();
+      src.loop = true;
+      src.buffer = buffer;
+      const bus = gain(0, i < 2 ? outdoor : score);
+      src.connect(bus);
+      src.start();
+      loops[i] = {src, level: bus.gain};
+      mixTick = 0;
+    });
+  }
+
+  function resume() {
+    if (!ctx) {
+      ctx = new AudioContext({latencyHint: 'interactive'});
+      master = gain(volume, ctx.destination);
+      limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -10;
+      limiter.knee.value = 12;
+      limiter.ratio.value = 6;
+      limiter.attack.value = .003;
+      limiter.release.value = .22;
+      // Web Audio's compressor adds makeup gain and can overshoot on a
+      // close snarl + simultaneous wooden impacts. Keep a clean linear
+      // range, then ease into a bounded ceiling even at full volume.
+      const ceiling = ctx.createWaveShaper();
+      ceiling.curve = Float32Array.from({length:513}, (_, i) => {
+        const x = i/256-1, over = Math.max(0, Math.abs(x)-.72);
+        return x - Math.sign(x)*over*over/.56;
+      });
+      limiter.connect(gain(.8, ceiling));
+      ceiling.connect(master);
+      ir = reflections(ctx);
+      prepareImpacts(ctx, buffers, cuts);
+      rasp = Float32Array.from({length:513}, (_, i) => Math.tanh(2.55*(i/256-1))*.81);
+      mouth = ctx.createAnalyser();
+      mouth.fftSize = waveform.length;
+      buses();
+      decode('voice');
+      decode('contact');
+      decode('detail');
+      decode('sundown');
+      decode('dry-rot');
+      startBeds();
+    }
+    paused = false;
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setValueAtTime(volume, ctx.currentTime);
+    return ctx.resume();
+  }
+
+  function pause() {
+    paused = true;
+    if (!ctx) return;
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setValueAtTime(0, ctx.currentTime);
+    return ctx.suspend();
+  }
+
+  function reset() {
+    revision++;
+    tapeId++;
+    ear = reel = null;
+    speechUntil = 0;
+    held = nextFlex = nextPass = huntedUntil = 0;
+    lastRange = lastMix = 0;
+    hush = wasUnder = false;
+    foot = 1;
+    mixTick = 0;
+    nextBreath = .5;
+    nextThroat = .1;
+    nextWind = 2;
+    nextBird = .6;
+    nextBank = .2;
+    last.clear();
+    if (!ctx) return;
+    for (const voice of active) {
+      voice.bus.disconnect();
+      for (const src of voice.sources) src.stop();
+    }
+    active.clear();
+    loops.forEach(({src}) => src.stop());
+    loops = [];
+    // Discard tails too. A catch must never echo into a fresh run.
+    reflection.disconnect();
+    cues.reset();
+    buses();
+    startBeds();
+  }
+
+  function vary(key) {
+    const spans = cuts[key][1];
+    if (spans.length === 1) return spans[0];
+    const previous = last.get(key);
+    let i = Math.floor(Math.random() * (spans.length - (previous === undefined ? 0 : 1)));
+    if (i >= previous) i++;
+    last.set(key, i);
+    return spans[i];
+  }
+
+  function acoustics(v, initial) {
+    const p = v.follow && ear?.monster || v.point;
+    if (v.follow || initial) position(v.pan, p);
+    if (!ear) return;
+    const d = distance(ear.eye, p);
+    const hit = d > .7 ? space.ray(ear.eye, p) : 1;
+    const muffled = hit < 1 && (1 - hit) * d > .1;
+    const hz = muffled ? (v.answer ? 2300 : v.carry ? 1660 : 1040) : Math.max(2700, 18000 / (1 + .046*d));
+    const amplitude = v.level * (muffled ? v.carry ? .72 : .49 : 1);
+    if (initial) {
+      v.bus.gain.value = amplitude;
+      v.filter.frequency.value = hz;
+    } else {
+      target(v.bus.gain, amplitude, ctx.currentTime);
+      target(v.filter.frequency, hz, ctx.currentTime);
+    }
+  }
+
+  // The dry performance stays intact. Its thin double drifts behind it by
+  // a few cents, passing the listener's other ear. A dropped recorder or
+  // distant reply keeps both voices at the physical source.
+  function double(bus, out, spatial, amount) {
+    const now = ctx.currentTime;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = rand(1080, 1570);
+    band.Q.value = .59;
+    const delay = ctx.createDelay(.17);
+    const lag = rand(.028, .056);
+    delay.delayTime.setValueAtTime(lag, now);
+    delay.delayTime.linearRampToValueAtTime(lag+.053, now+1.46);
+    delay.delayTime.linearRampToValueAtTime(lag-.014, now+3.81);
+    delay.delayTime.linearRampToValueAtTime(lag+.079, now+8.8);
+    bus.connect(band).connect(delay);
+    const wet = gain(amount, out);
+    if (spatial) delay.connect(wet);
+    else {
+      const pan = ctx.createStereoPanner();
+      const side = Math.random() < .5 ? -.82 : .82;
+      pan.pan.setValueAtTime(side, now);
+      pan.pan.linearRampToValueAtTime(-side, now+2.7);
+      pan.pan.linearRampToValueAtTime(side, now+7.3);
+      delay.connect(pan).connect(wet);
+    }
+  }
+
+  // All layers of one physical event share a panner, obstruction and spreading
+  // loss, but have independent recordings, rate and contact time.
+  function play(point, level, layers, opts = {}) {
+    let pending;
+    for (const [key] of layers) {
+      const bank = cuts[key][0];
+      if (!buffers.has(bank)) (pending ??= new Set()).add(decode(bank));
+    }
+    if (pending) {
+      const current = revision;
+      const at = ctx.currentTime;
+      if (point && !opts.follow) point = {x: point.x, y: point.y, z: point.z};
+      Promise.all(pending).then(() => {
+        if (current !== revision || (opts.tape && opts.tape !== tapeId) || (opts.inner && opts.inner !== innerId)) return;
+        if (!opts.tape && !opts.speech && ctx.currentTime - at > .24) return;
+        play(point, level, layers, opts);
+      });
+      return;
+    }
+    const bus = gain(level);
+    const voice = {bus, level, sources: [], follow: opts.follow, answer: opts.answer, breath: opts.breath, carry: opts.carry};
+    let travel = 0, output = opts.breath || opts.dry ? limiter : world;
+    if (point) {
+      voice.point = {x: point.x, y: point.y + (opts.ground ? .09 : 0), z: point.z};
+      const pan = voice.pan = ctx.createPanner();
+      pan.panningModel = opts.spatial ? 'HRTF' : 'equalpower';
+      pan.distanceModel = 'inverse';
+      pan.refDistance = opts.carry ? 4 : opts.answer || opts.scare ? 3 : 1.65;
+      pan.rolloffFactor = opts.answer || opts.carry ? .105 : .32;
+      pan.connect(opts.nature ? ambience : world);
+      output = voice.filter = lowpass(pan);
+      acoustics(voice, true);
+      if (ear) travel = Math.min(.37, distance(ear.eye, point)/343);
+    } else if (opts.side) {
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = opts.side;
+      pan.connect(output);
+      output = pan;
+    }
+    if (opts.low) {
+      output = lowpass(output);
+      output.frequency.value = opts.low;
+    }
+    if (opts.rasp) {
+      const grit = ctx.createWaveShaper();
+      grit.curve = rasp;
+      bus.connect(grit).connect(output);
+    } else {
+      bus.connect(output);
+    }
+    if (opts.double) double(bus, output, !!point, opts.double);
+    if (opts.tape) reel = voice;
+    if (opts.inner) voice.inner = true;
+    if (opts.follow) bus.connect(mouth);
+    active.add(voice);
+    const start = ctx.currentTime + travel;
+    let input = bus;
+    if (opts.duration) {
+      input = gain(1, bus);
+      input.gain.setValueAtTime(1, start + opts.duration - .075);
+      input.gain.linearRampToValueAtTime(0, start + opts.duration);
+    }
+    let remaining = layers.length;
+    for (const [key, strength = 1, rate = 1, delay = 0] of layers) {
+      const [offset, length] = vary(key);
+      const src = ctx.createBufferSource();
+      voice.sources.push(src);
+      src.buffer = buffers.get(cuts[key][0]);
+      src.playbackRate.value = rate;
+      src.connect(strength === 1 ? input : gain(strength, input));
+      src.onended = () => {
+        if (--remaining) return;
+        active.delete(voice);
+        if (reel === voice) reel = null;
+        bus.disconnect();
+      };
+      if(opts.speech){
+        speechUntil = Math.max(speechUntil,start+delay+length/(1000*rate)+.1);
+        mixTick = 0;
+      }
+      src.start(start + delay, offset / 1000, length / 1000);
+      if (opts.duration) src.stop(start + opts.duration);
+    }
+  }
+
+  function silence(voice) {
+    active.delete(voice);
+    const now = ctx.currentTime;
+    voice.bus.gain.cancelScheduledValues(now);
+    target(voice.bus.gain, 0, now, .009);
+    for (const src of voice.sources) src.stop(now + .047);
+  }
+
+  function feet(point, {surface = 'grass', speed = 1, limb, crouch}, hunter) {
+    const soft = surface === 'rug' || surface === 'hay';
+    if (!hunter) {
+      const running = !crouch && speed > (surface === 'water' ? 2.4 : 3.4);
+      const pace = Math.min(1, speed / 7.24);
+      foot *= -1;
+      const rate = rand(.94, 1.04) + foot*.021 + .068*pace;
+      const weight = (crouch ? .22 : .65 + .21*pace) * rand(.91, 1.06);
+      const side = foot * rand(.137, .24);
+      const layers = [];
+      if (surface === 'wood') {
+        // A quiet foot loads toe-first. A runner lands nearly flat; walking
+        // leaves time to hear the heel before the board answers under it.
+        const roll = running ? rand(.014, .032) : rand(.048, .084);
+        if (!crouch) layers.push([running ? 'runner' : 'heel', .85, rate]);
+        layers.push(['wood', 1, rate, crouch ? 0 : roll]);
+        if (ctx.currentTime >= nextFlex) {
+          layers.push(['flex', rand(.28, .53), rand(.81, 1.12), roll + rand(.03, .102)]);
+          nextFlex = ctx.currentTime + rand(.72, 1.56);
+        }
+      } else {
+        // Tile takes already contain both strikes. Soft earth and gravel need
+        // the dull compression of a sole underneath the surface recording.
+        layers.push([surface === 'corn' ? 'grass' : surface, 1, rate]);
+        if (surface === 'corn') {
+          play(null, weight * .54, [['corn', 1, rand(.84, 1.18)]], {side:-foot * rand(.43, .78)});
+        }
+        if (running) layers.push(['runner', soft ? .3 : .53, rate]);
+        else if (surface === 'gravel' || surface === 'mud') layers.push(['rug', .54, rate]);
+      }
+      if (running) layers.push(['cloth', .21, rand(.94, 1.18), .024]);
+      const strength = surface === 'wood' ? 1.18 : surface === 'rug' ? .69 : surface === 'hay' ? .85 : 1;
+      play(null, weight * strength, layers, {side});
+      return;
+    }
+    if (ear && distance(ear.eye, point) > 68) return;
+    const hard = surface === 'wood' || surface === 'tile';
+    const pace = Math.min(1, speed / 5.7);
+    const rear = limb.startsWith('H');
+    // The foreclaws meet the ground before the palm. The trailing pads carry
+    // the load, scraping backwards at lift. One panner per animated paw.
+    const layers = [[surface, hard ? .53 : .74, rand(.72, .91)],
+      ['pad', rear ? 1 : .58, rand(.78, 1.04), rear ? .003 : .022]];
+    if (hard || surface === 'gravel') {
+      layers.push(['talon', rear ? .38 : .67, rand(.8, 1.12)],
+        [hard?'skitter':'talon', hard?.54+.22*pace:rear?.29:.51, rand(.8, 1.02), rand(.014, .028)]);
+      if (rear && Math.random() < .49) layers.push(['drag', .37, rand(1, 1.42), .19 - .1*pace]);
+    } else if (surface === 'corn' || surface === 'grass') {
+      layers.push(['hay', .31, rand(.71, .94), .047]);
+    }
+    play(point, (.54 + .33*pace) * (soft ? .74 : 1) * (hush ? .71 : 1), layers, {ground:true, spatial:true});
+  }
+
+  function tins(kind, point, rate) {
+    if (!buffers.has('rim')) {
+      const rim = rimStrike(ctx);
+      buffers.set('rim', rim);
+      cuts.rim = ['rim', [[0, rim.duration * 1000]]];
+    }
+    if (kind === 'lure') {
+      // A spring-driven wooden hammer, not the little bright loose rims
+      // of the tripwire. Six strokes locked to the visible escapement.
+      const layers = [];
+      for (let i = 0; i < 6; i++) {
+        const t = i*.17, pitch = rate*(i%2 ? .56 : .49);
+        layers.push(['knock', .87, pitch*1.28, t], ['rim', .47, pitch, t+.006]);
+        if (i < 5) layers.push(['torch', .31, 1.38*rate, t+.105]);
+      }
+      play(point, 1.02, layers, {spatial:true, scare:true, duration:.98});
+      return;
+    }
+    const broken = kind === 'can';
+    const layers = strikes[kind].map(([time, strength, pitch]) => ['rim', strength, rate * pitch, time]);
+    if (broken) {
+      layers.push(['chain', .43, rate], ['can', .75, rate, .074], ['pail', .32, 1.28, .23]);
+    } else if (kind === 'place') {
+      layers.push(['cloth', .48, .94], ['knock', .16, rate, .18]);
+    }
+    play(point, broken ? 1.12 : kind === 'brush' ? .61 : .43, layers, {ground:true, spatial:true, scare:broken});
+  }
+
+  function emit(kind, point, options = {}) {
+    if (kind === 'stopTape' || kind === 'tape') {
+      tapeId++;
+      if (reel) silence(reel);
+      reel = null;
+    }
+    if (kind==='quiet'||kind==='thought'||kind==='warning'||kind==='attack'||kind==='call'||kind==='tape') {
+      // A deliberate action wins over the boy's thoughts, even if a
+      // previous recording was still being decoded at the first gesture.
+      innerId++;
+      for(const voice of active)if(voice.inner)silence(voice);
+      speechUntil=0; mixTick=0;
+    }
+    if (!ctx || paused || kind === 'stopTape' || kind === 'quiet') return;
+    const rate = rand(.92, 1.07);
+    switch (kind) {
+      case 'step': case 'claw':
+        feet(point, options, kind === 'claw');
+        break;
+      case 'flush':
+        play(point, 1.55, [[kind, 1, rate]], {spatial:true, scare:true});
+        break;
+      case 'door':
+        play(point, .77, [[options.open ? 'open' : 'close', 1, rate]], {spatial:true});
+        break;
+      case 'torch':
+        play(null, .31, [['torch', 1, rate]], {dry:true});
+        break;
+      case 'hide': {
+        mixTick = 0;
+        const sound = {closet:'board', bed:'cloth', sheets:'cloth', hay:'hay', reed:'water', screen:'board', crawl:'cloth'}[options.hide];
+        play(null, .45, [['cloth', .53, rate], [sound, 1, options.enter ? .77 : 1.13, .092]]);
+        break;
+      }
+      case 'sheet':
+        play(point, .46, [['cloth', 1, .72*rate], ['cloth', .54, 1.1, .085]], {spatial:true});
+        break;
+      case 'pump':
+        play(point, .49, [['swing', .89, .62*rate], ['chain', .38, .78, .66]], {spatial:true});
+        break;
+      case 'pail': case 'swing': case 'glass': case 'board': case 'branch': case 'chain':
+        play(point, .71, [[kind, 1, rate]], {spatial:true});
+        break;
+      case 'pickup':
+        play(null, .36, [['cloth', .74, rate], ['deck', .45, 1.26, .044]]);
+        break;
+      case 'place':
+        if (point.kind === 'can') tins(kind, point, rate);
+        else if (point.kind === 'drop') {
+          play(point, .66, [['board', .67, .68*rate], ['chain', 1.2, .92, .09],
+            ['knock', 1, .61, .46], ['flex', .47, .73, .52]], {spatial:true});
+        } else if (point.kind === 'lure') {
+          play(point, .58, [['swing', .58, 1.42], ['torch', .66, 1.32, .07], ['torch', .71, 1.18, .19],
+            ['torch', .74, rate, .33], ['knock', .67, 1.31, .49]], {spatial:true});
+        } else play(point, .43, [['cloth', .8, .94], ['knock', .55, rate, .18], ['torch', .68, .83, .29]]);
+        break;
+      case 'drop':
+        play(point, 1.27, [['chain', 1.45, 1.27*rate], ['drag', .58, 1.24, .054],
+          ['knock', 1, .52*rate, .30], ['slam', .91, .79, .303], ['pad', .86, .59, .31],
+          ['branch', .63, .84, .347], ['chain', 1.43, .83, .42]], {spatial:true, scare:true});
+        break;
+      case 'reed':
+        play(null, .63, [['corn', .72, rate], ['branch', .88, 1.46, .127],
+          ['knock', .46, 1.56, .22], ['cloth', .42, .83, .35]], {side:.34});
+        break;
+      case 'dive':
+        mixTick = 0;
+        play(null, .58, options.under
+          ? [['water', 1, .74], ['lap', .47, 1.73], ['drop', .64, .65, .096]]
+          : [['water', .78, 1.18], ['drop', .52, rate, .14], ['drop', .33, 1.43, .37]]);
+        break;
+      case 'paper':
+        play(null,.44,[['cloth',.86,1.38],['corn',.34,1.31,.17]],{dry:true});
+        break;
+      case 'snare':
+        play(point,1.2,[['cloth',.82,rate],['branch',.66,.86,.11],['drag',.97,.71,.22]],{spatial:true});
+        break;
+      case 'flour':
+        play(point,1.38,[['pad',.84,.59],['cloth',.57,.88,.08],['hay',.9,.58,.13],['gust',.32,1.91,.14]],{spatial:true});
+        break;
+      case 'slam': case 'pound': case 'splinter':
+      case 'key': case 'cabinet': case 'reload': case 'eject': case 'chamber':
+      case 'latch': case 'click': case 'fire': case 'pellets':
+        impact(kind, point, options, rate, play);
+        break;
+      case 'brush': case 'can': case 'lure':
+        tins(kind, point, rate);
+        break;
+      case 'flash':
+        play(point, 1.3, [['flash', 1, rate], ['knock', .8, .51]], {spatial:true});
+        break;
+      case 'shadow':
+        play(point, .74, [['shadow', 1, rate]], {spatial:true});
+        break;
+      case 'arrival':
+        // Keep the brush at the point of entry when the animal moves on.
+        nextPass = ctx.currentTime + 2.6;
+        nextThroat = 1.56;
+        mixTick = 0;
+        play(point, 1.19, [['corn', .79, .62], ['branch', .84, .73*rate, .112],
+          ['shadow', .91, .68*rate, .19], ['drag', .6, .51, .58]], {spatial:true, carry:true, ground:true});
+        break;
+      case 'glass':
+        play(point, .93, [['steel',.36,1.21],['panel',.82,1.68,.211],['knock',.61,1.03,.213],['steel',.29,.78,.221],['lips',.16,.47,1.27]], {spatial:true});
+        break;
+      case 'bite':
+        for(const voice of active)if(voice.follow||voice.breath)silence(voice);
+        play(null,1.11,[['knock',1.08,1.4],['branch',.71,1.24,.007],['panel',1.44,.69,.01],['lips',.82,.62,.053],['drag',.39,.76,.06]],{dry:true,duration:.55});
+        break;
+      case 'wound': case 'kill': case 'grin': case 'attack': case 'sniff': {
+        // The tracker can notice us mid-inhale. One throat, not a chorus;
+        // the child's distant answer is a separate, intelligible cue.
+        for (const voice of active) if (voice.follow && !voice.answer) silence(voice);
+        if (kind === 'kill') {
+          mixTick = 0;
+          // Freeze the final intake at the fallen body. The tracker can
+          // withdraw its moving head immediately after the killing shot.
+          play(point, .87, [['lips', .72, .66, .093], ['breath', .93, .69, .24],
+            ['chatter', .43, .58, .59], ['relief', .42, .57, 1.14]], {spatial:true, carry:true, rasp:true});
+          play(point, .97, [['drag', .55, .72, .36], ['pad', .94, .64, .808],
+            ['panel', .88, .78, .85], ['cloth', .84, .64, .874], ['talon', .48, .63, 1.03]],
+            {spatial:true, ground:true, carry:true});
+          break;
+        }
+        if (kind === 'wound') {
+          nextThroat = 2.42;
+          play(point, .85, [['cry', 1, 1.17*rate, .094], ['chatter', .49, .84, .35]],
+            {follow:true, spatial:true, carry:true, rasp:true});
+          break;
+        }
+        if (kind === 'sniff') {
+          nextThroat = 2.72;
+          const layers=options.second?[['lips',.64,.78],['breath',.95,.75,.09],['chatter',.31,.86,1.44]]:
+            [['breath',1,1.12],['drag',.12,.71,.068]];
+          if(!options.second&&ear?.game.hunter.blind?.kind==='closet')
+            play(ear.game.hunter.blind.entry,.43,[['seam',1,.87,.56]],{spatial:true});
+          play(point,.89,layers,{follow:true,spatial:true,rasp:true,duration:options.second?1.94:1.26});
+          break;
+        }
+        const attack = kind === 'attack';
+        const range = !attack && ear ? distance(ear.eye, point) : 0;
+        if (range > 23) {
+          // Breaking its stare across a field carries further than breathing
+          // over a hiding place. Keep travel time, obstruction and head motion.
+          nextThroat = 2.44/rate + .2;
+          play(point, .91, [['cry', 1, rate], ['drag', .41, .57, .037]], {follow:true, spatial:true, carry:true, rasp:true});
+          break;
+        }
+        nextThroat = 2;
+        const throat = attack
+          ? [['lunge',.83,.975], ['lips', .62, .65], ['pad', .81, .54, .075], ['chatter', .33, .72, .12]]
+          : [['chatter', .88, rate], ['drag', .48, .72], ['snarl', .85, rate, .095]];
+        play(point, attack ? 1.21 : .84, throat, {follow:true, spatial:true, carry:true, rasp:true});
+        break;
+      }
+      case 'dawn':
+        play(null, .53, [['gust', .58, .9], ['chirp', .78, 1.02, .24], ['chirp', .55, .96, 3.86]]);
+        play(null, .85, [['morning', 1, 1, .85]], {dry:true, speech:true});
+        break;
+      case 'thought':{
+        const id=options.id;
+        const urgent=id==='run'||id==='second';
+        play(null,id==='still'?.53:urgent?.98:.87,[['mind.'+id]],
+          {inner:innerId,dry:true,speech:true,double:id==='letter'?.155:urgent?.21:.062});
+        break;
+      }
+      case 'warning': case 'call':
+        play(null, .85, [[kind==='call'&&options.urgent?'panic':kind]],
+          {inner:innerId,dry:true, speech:true, double:kind==='call'?.24:.14});
+        break;
+      case 'answer': {
+        const near=ear&&distance(ear.eye,point)<9.5;
+        play(point, near?.79:1.3, [[near?'near':'answer']], {follow:options.follow !== false, spatial:true, answer:true, speech:true, double:.33});
+        break;
+      }
+      case 'tape':
+        play(options.handheld ? null : point, .74, [[options.id]], {tape:tapeId, spatial:true, double:.26});
+        mixTick = 0;
+        break;
+    }
+  }
+
+  // A real closing distance matters even before the tracker has a line of
+  // sight. The displaced brush stays put; the next sound is further along.
+  function approach(s, now) {
+    const {eye, monster, forward} = s;
+    const range = distance(eye, monster);
+    const closing = lastRange && now > lastMix ? (lastRange-range)/(now-lastMix) : 0;
+    lastRange = range;
+    lastMix = now;
+    const near = smooth(44, 5, range);
+    const coming = smooth(.45, 5.8, closing) * smooth(.2, 2.9, s.speed);
+    if (!s.hide && now >= nextPass && near && range > 5 && coming > .06) {
+      const dot = (monster.x-eye.x)*forward.x+(monster.z-eye.z)*forward.z;
+      if (dot < .73*range || space.ray(eye, monster) < 1) {
+        const strength = .54 + .47*near + .21*coming;
+        play(s.game.hunter.feet, strength, [['hay', .76, rand(.64, .96)],
+          ['branch', .79, rand(.63, .89), rand(.04, .18)], ['drag', .58, .61, .19]],
+          {ground:true, spatial:true, carry:true});
+        nextPass = now + rand(3.7, 6.2);
+      }
+    }
+    return Math.max(s.tension, near*(.52+.48*coming));
+  }
+
+  function mix(s) {
+    const now = ctx.currentTime;
+    const g = s.game;
+    const water = g.under;
+    const hidden = s.hide === 'closet' || s.hide === 'hay' || s.hide === 'crawl';
+    const talking = now < speechUntil;
+    const duck = talking ? .29 : reel ? .38 : 1;
+    const insulate = s.room ? .43 : 1;
+    const returning = g.phase === 'morning' || g.phase === 'dawn' || g.frozen && g.time > PREP + 4;
+    const sunset = g.phase === 'sunset' && !g.frozen;
+    const still = sunset ? smooth(3.6,1.3,g.evening) : 0;
+    const night = g.phase === 'night';
+    const danger = night && s.monster ? approach(s, now) : 0;
+    const hunt = night && g.hunter.mode === 'hunt' && !g.hunter.stun;
+    if (hunt || danger > .56) huntedUntil = now+5.7;
+    const quiet = night && !!s.hide;
+    const ending = g.phase === 'caught' || g.phase === 'slain';
+    const drop = quiet && (now < huntedUntil || s.holding);
+    if ((quiet && !hush) || ending) {
+      for (const v of active) if (v.breath) silence(v);
+      nextBreath = 1.86;
+    }
+    hush = quiet;
+    target(air.frequency, water ? 780-1200*g.dip : hidden ? 3270 : 19000, now, water?.026:.062);
+    target(outdoor.frequency, s.room ? 1360 : 17400, now, .23);
+    target(roomSend.gain, s.room ? .62 : .063, now, .14);
+    // Only take away the beds and the child's own breath. At the bottom of
+    // the dip a claw or a sniff on the other side of the door is still real.
+    target(ambience.gain, ending ? .03 : drop ? .043 : quiet ? .21 : 1-still, now, quiet||ending?.045:.21);
+    const bed = ending ? 0 : drop ? .014 : quiet ? .093 : water ? .33 : hidden ? .68 : 1;
+    target(score.gain, music*duck*bed, now, quiet||ending?.029:talking||hunt?.048:.23);
+    cues.update(s, danger, hunt);
+    if (loops[0]) target(loops[0].level, (1-s.night)*.44*duck*insulate, now, .72);
+    if (loops[1]) target(loops[1].level, s.night*.22*duck*insulate, now, .72);
+    if (loops[2]) target(loops[2].level, returning ? .116*(1-s.night) : 0, now, .88);
+    if (loops[3]) target(loops[3].level, hunt ? 0 : .14*danger, now, .37);
+    for (const v of active) if (v.pan) acoustics(v, false);
+  }
+
+  function nature(dt, s) {
+    const {eye} = s;
+    if (hush || s.game.phase === 'caught' || s.game.phase === 'slain' || s.game.evening > 0 && s.game.evening < 4) return;
+    nextBank -= dt;
+    if (nextBank <= 0) {
+      let nearest = null, range = 30;
+      for (const place of shores) {
+        const d = Math.hypot(place.x-eye.x, place.z-eye.z);
+        if (d < range) { nearest = place; range = d; }
+      }
+      if (nearest) {
+        const p = {x:nearest.x+rand(-4,4), y:.28, z:nearest.z+rand(-4,4)};
+        play(p, .49, [['lap', 1, rand(.86, 1.16)]], {nature:true});
+      }
+      nextBank = rand(2.41, 4.3);
+    }
+    nextBird -= dt;
+    nextWind -= dt;
+    if (nextBird > 0 && nextWind > 0) return;
+    const wind = nextWind <= 0;
+    const angle = rand(0, 2*Math.PI), radius = rand(7, 18);
+    const p = {x:eye.x+radius*Math.cos(angle), y:wind ? 6 : 3, z:eye.z+radius*Math.sin(angle)};
+    const key = wind ? 'gust' : Math.random() < s.night ? 'frogs' : 'chirp';
+    play(p, (wind ? .36 : .45) * (reel ? .42 : 1), [[key, 1, rand(.89, 1.08)]], {nature:true});
+    if (wind) nextWind = rand(4.78, 10.61);
+    else nextBird = rand(6.8, 15.2);
+  }
+
+  function breathing(dt, s) {
+    const g = s.game;
+    if (g.phase !== 'sunset' && g.phase !== 'night') return;
+    const tube = g.under && g.tube;
+    if (s.holding || g.under && !tube) {
+      if (!held) for (const voice of active) if (voice.breath) silence(voice);
+      held += dt;
+      return;
+    }
+    if (!buffers.has('voice')) return;
+    const night = g.phase === 'night';
+    const effort = Math.max(s.exertion, .8*s.tension);
+    const duck = ctx.currentTime < speechUntil ? .21 : reel ? .34 : 1;
+    if (held) {
+      const need = Math.min(1, held/8);
+      // No full-lung gasp from testing the key or ducking for an instant.
+      if (held > .52 && !tube) {
+        const gasp = need > .46;
+        const layers = [['relief', .79, rand(.92, 1.07), gasp ? .28 : 0]];
+        if (gasp) layers.push(['gasp', .83, rand(.98, 1.055)]);
+        play(null, (.08+.46*need)*duck, layers, {breath:true, side:rand(-.065, .065)});
+      }
+      nextBreath = 1.69;
+      held = 0;
+      return;
+    }
+    nextBreath -= dt;
+    if (nextBreath > 0) return;
+    let key, intensity, rest;
+    if (tube || hush) {
+      key = 'sigh';
+      intensity = tube ? .083 : .048;
+      rest = rand(1.56, 2.94);
+    } else if (!night) {
+      // Footfalls and clothing carry even a full sprint before the letter.
+      // Late twilight admits the odd recovery breath, never the chase loop.
+      const dread = g.frozen ? 0 : smooth(46, 8, g.evening)*smooth(2, 6, g.evening);
+      if ((!g.recognized && !dread) || effort < .51 || !g.frozen && g.evening < 3 || duck < 1) return;
+      key = 'sigh';
+      intensity = (.049+.074*dread)*effort;
+      rest = rand(1.51, 3.26);
+    } else {
+      if (effort < .16) return;
+      key = effort > .66 && s.tension > .47 ? 'pant' : effort > .4 ? 'winded' : 'sigh';
+      intensity = .052 + .21*effort + .18*s.tension;
+      rest = key === 'pant' ? rand(.13, .41) : rand(.42, 1.16);
+    }
+    const rate = rand(.94, 1.045);
+    play(null, intensity*duck, [[key, 1, rate]], {breath:true, side:rand(-.067, .067)});
+    nextBreath = cuts[key][1][0][1]/(1000*rate) + rest;
+  }
+
+  function update(dt, s) {
+    if (!ctx || paused) return;
+    ear = s;
+    const listener = ctx.listener;
+    position(listener, s.eye);
+    listener.forwardX.value = s.forward.x;
+    listener.forwardY.value = s.forward.y;
+    listener.forwardZ.value = s.forward.z;
+    listener.upX.value = s.up.x;
+    listener.upY.value = s.up.y;
+    listener.upZ.value = s.up.z;
+    mixTick -= dt;
+    if (mixTick <= 0 || wasUnder !== s.game.under || hush !== (s.game.phase === 'night' && !!s.hide)) {
+      mix(s);
+      wasUnder = s.game.under;
+      mixTick = .075;
+    }
+    breathing(dt, s);
+    nextThroat -= dt;
+    if (s.game.phase === 'night' && s.monster && s.game.hunter.sniff<0 && nextThroat <= 0) {
+      const range = distance(s.eye, s.monster);
+      const moving = !hush && s.speed > 3.5;
+      const charging = moving && s.game.hunter.mode === 'hunt';
+      if (range < (hush ? 10 : moving ? 41 : 29)) {
+        const growl = !hush && s.alert > .62 && Math.random() < .21;
+        const key = growl ? 'snarl' : charging ? 'chase' : 'breath';
+        const level = (hush ? .38 : .62 + .23*s.alert) * (ctx.currentTime < speechUntil ? .52 : 1);
+        play(s.monster, level, [[key, 1, rand(.81, 1.03)]],
+          {follow:true, spatial:true, carry:moving, rasp:true});
+        nextThroat = growl ? 2.47 : charging ? rand(.87, 1.29) : hush ? rand(3.1, 5.2) : rand(2.4, 3.91);
+      }
+    }
+    nature(dt, s);
+  }
+
+  reset();
+  // Dry mouth bus only: neither distance nor volume changes the animation.
+  // Contact sounds, footsteps and the listener’s own voice never enter it.
+  function jaw() {
+    if (!mouth) return 0;
+    mouth.getFloatTimeDomainData(waveform);
+    let energy = 0;
+    for (let i = 0; i < waveform.length; i += 4) energy += waveform[i] * waveform[i];
+    return Math.min(1, Math.sqrt(energy / (waveform.length / 4)) * 8.5);
+  }
+
+  return {resume, pause, reset, update, emit, jaw, music(value) {
+    music = value;
+    mixTick = 0;
+    if (ctx && paused) score.gain.setValueAtTime(value, ctx.currentTime);
+  }, volume(value) {
+    volume = Math.min(1, Math.max(0, value));
+    if (ctx && !paused) target(master.gain, volume, ctx.currentTime, .024);
+  }};
+}
