@@ -1,3 +1,5 @@
+import {clues} from './heron.js';
+
 // These are thoughts, not sounds in the world: they never mark the boy's
 // position. The subtitle points follow a single, uninterrupted recording.
 const letter=[
@@ -25,10 +27,22 @@ const lines={
   water:[4.4,'One hollow reed. I could stay under for hours.'],
   perch:[2.88,'From up here, I’d see it coming.'],
   shells:[3.87,'Four left. Why are there so many empties?'],
-  glass:[5.55,'It’s holding the glass shut. What if I get it to follow me instead?'],
-  seat:[3.92,'A seat that keeps swinging. I know where that is.'],
+  lock:[3.84,'Shit. Padlock. What does that say?'],
+  riddle:[7.02,clues.cabinet],
+  rush:[3.27,'Shit. Where’s the gun? Think!'],
   key:[2.21,'That’s the same bird.'],
-  clear:[3.44,'The glass. I bet it’s clear now.'],
+  keyHome:[2.62,'Got it. Back to the washhouse. Hurry.'],
+  case:[5.48,'Another lock. '+clues.case],
+  copper:[3.42,'A brass fish. Like the one on that case.'],
+  double:[3.37,'Two barrels. One for each eye.'],
+  trip:[2.88,'It fell! Bought me a few seconds.'],
+  crash:[2.70,'That won’t hold it long.'],
+  gave:[1.84,'It’s getting back up.'],
+  blind:[2.52,'It can’t see me. Move.'],
+  tangle:[1.59,'It’s caught. Go!'],
+  seen:[1.72,'It saw me.'],
+  noticed:[2.06,'I can feel its breath.'],
+  scratched:[2.88,'Those scratches are on the inside.'],
   gun:[2.91,'Single shot. I can’t miss.'],
   second:[2.69,'Come on… come on!'],
   run:[2.08,'Run! Run!'],
@@ -87,19 +101,29 @@ export class Thoughts {
   tick(){
     const g=this.g,h=g.hunter,t=g.time;
     if(this.line==='letter'&&t-this.at>=letter.at(-1)[0])g.recognized=true;
-    if(t>=this.until)this.line=null;
+    if(t>=this.until){
+      const leftOnLock=this.line==='lock'&&!g.gun.key;
+      this.line=null;
+      if(leftOnLock)this.once('riddle',true);
+    }
     if(t<this.check)return;
     this.check=t+.12;
     const danger=g.phase==='night'&&(h.visible||g.tension>.48);
     if(this.next&&(t>=this.expires||danger))this.next=null;
     if(this.next&&!this.busy)this.once(this.next);
+    if(!this.busy&&!this.said.has('scratched')&&g.atMarks)this.once('scratched');
     if(g.phase==='night'){
       const gap=g.player.distanceToSquared(h.feet);
       if(g.hidden&&!h.proof&&g.holding&&gap<63&&!this.said.has('still'))this.once('still',true);
       if(danger&&g.run&&g.speed>4&&h.mode==='hunt'&&gap<28**2&&!this.said.has('run'))this.once('run',true);
-      const gun=g.gun;
-      if(!this.busy&&gun.clearAt>=0&&gun.touched>=0&&gun.unlocked<0&&
-          g.player.distanceToSquared(g.space.quest.cabinet)<13**2)this.once('clear');
+      if(!this.busy){
+        const a=g.gun;
+        if(g.hidden&&g.hidden===h.blind&&h.sniff>1.3&&h.sniff<3.4)this.once('noticed');
+        else if((h.trap==='can'||h.trap==='drop')&&t-h.trapAt<4.4&&h.stun>0&&h.stun<1.1&&gap<21**2&&
+          g.scratch.subVectors(h.muzzle,g.eye).normalize().dot(g.look)>.74&&h.clearLine(g.eye,h.muzzle,1))this.once('gave');
+        else if(!a.taken&&(a.box||a.read||a.caseRead)&&this.said.has('run')&&g.survived>24&&h.stun<.1&&
+          !g.hidden&&g.exertion>.61&&g.run&&danger&&gap<30**2)this.once('rush');
+      }
     }
     if(g.run||g.hidden||g.reading||g.travel||g.building||danger||g.time<5||!g.recognized&&g.phase!=='night'){
       this.spot=null;return;

@@ -86,6 +86,8 @@ export function impact(kind, point, options, rate, play) {
       play(null, .76, [['steel', .92, .86], ['torch', .74, 1.36, .017], ['steel', .45, 1.35, .086]], {side:.09});
       play(null, .42, [['steel', .65, 1.23, .414], ['knock', .26, 1.39, .42],
         ['steel', .45, 1.32, .556], ['steel', .19, 1.26, .62]], {side:.73});
+      if(options.both)play(null,.4,[['steel',.66,1.19,.492],['knock',.31,1.28,.497],
+        ['steel',.37,1.24,.681],['steel',.23,1.29,.753]],{side:-.38});
       break;
     case 'chamber':
       play(null, .72, [['cloth', .34, 1.52], ['steel', .5, .76, .034], ['deck', .68, 1.35, .096],
@@ -102,7 +104,8 @@ export function impact(kind, point, options, rate, play) {
       // At the listener's own shoulder. The two sides of a room come back
       // almost together; outdoors a much darker slap returns from the treeline.
       const inside = options.inside;
-      play(null, 1.17, [['blast', 1, rate], ['steel', .57, .76, .014], ['panel', .51, .86, .027]], {dry:true});
+      play(null, 1.17, [['blast', 1, rate*(options.short?1.19:1)], ['steel', .57, .76, .014],
+        ['panel', options.short?.78:.51, .86, .027]], {dry:true});
       play(null, inside ? .57 : .39, inside
         ? [['blast', 1, .81, .023], ['blast', .37, .68, .108], ['chain', .82, .93, .176]]
         : [['blast', .9, .72, .177], ['blast', .36, .64, .49]], {side:-.62, low:inside ? 2900 : 1320});

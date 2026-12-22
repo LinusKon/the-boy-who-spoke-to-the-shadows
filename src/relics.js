@@ -2,19 +2,20 @@ import * as T from 'three';
 import {Workshop} from './interior/kit.js';
 import {hurricane} from './interior/lanterns.js';
 import {cupboard} from './relics/cabinet.js';
-import {swingKey} from './relics/key.js';
+import {swingKey,jettyKey} from './relics/key.js';
+import {travelCase} from './relics/case.js';
 import {finishes,pinned} from './relics/print.js';
 
 const brass=0xeab760,red=0xa62826,paper=0xc49c68;
 
-function shell(k,spent){
+function shell(k,spent,mark='emblem'){
   k.cyl('metal',brass,0,.012,0,.0138,.022,1,20);
   k.cyl('metal',0xffd88a,0,.0015,0,.015,.003,1,20);
   k.cyl('metal',0x79532a,0,-.0001,0,.006,.0008);
   k.cyl('metal',0xdeb089,0,-.0006,0,.0045,.0007);
   k.cyl('linen',spent?0x803527:red,0,.048,0,.0136,.052,1,20,spent);
   k.cyl('metal',brass,0,.03,0,.0138,.0018,1,20,true);
-  k.panel('emblem',brass,0,.049,.0138,.019,.019);
+  k.panel(mark,brass,0,.049,.0138,.019,.019);
   if(spent){
     k.cyl('linen',0x241613,0,.058,0,.013,.004);
     k.cyl('linen',0x583221,0,.066,0,.013,.016,1.045,20,true);
@@ -77,10 +78,10 @@ function ledge(k){
   return box;
 }
 
-export function makeRelics(scene,space,materials,model,clues){
+export function makeRelics(scene,space,materials,model,fisherModel,clues){
   const k=new Workshop(scene,space,finishes(materials,clues));
   const quest=space.quest={key:new T.Vector3()};
-  let box,slide;
+  let box,slide,open,cord;
   const aisle=space.rooms.find(r=>r.id==='barn.aisle');
   k.at(aisle.x1-.11,aisle.y0,aisle.z0+12.775,-Math.PI/2,()=>{
     box=ledge(k);
@@ -91,12 +92,19 @@ export function makeRelics(scene,space,materials,model,clues){
     slide=cupboard(k,model,carton);
     quest.cabinet=k.point(-.077,1.304,.46);
   });
+  const net=space.rooms.find(r=>r.id==='mill.net');
+  k.at(net.x0+3.23,net.y0,net.z1-.61,Math.PI,()=>{
+    open=travelCase(k,fisherModel,shell);
+  });
+  k.at(50.258,.019,91.694,0,()=>{cord=jettyKey(k);});
   const ribbon=swingKey(k,quest.key);
   ribbon(false);
   return (g,view)=>{
     k.update(0,view);
     if(g.gun.box)box.visible=false;
     slide(g.gun,g.time);
+    open(g.gun,g.time);
+    cord(g.gun.copper);
     ribbon(g.gun.key);
   };
 }

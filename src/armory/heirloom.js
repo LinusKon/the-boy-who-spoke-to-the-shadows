@@ -1,10 +1,10 @@
 import * as T from 'three';
 import {shapes} from './shapes.js';
 
-const blue=0x455061,caseBlue=0x6d7988,pewter=0xc4c3b5,brass=0xf6c573,shadow=0x17171b;
+const blue=0x565b63,caseBlue=0x85857f,pewter=0xcfccc0,brass=0xe3b266,shadow=0x1d1d1f;
 const half=Math.PI/2;
 const hingeY=-29,hingeZ=-56;
-export const muzzle=-700;
+const heron={stock,latch,front,brackets,muzzle:-700,centre:110,bore:0,chamber:0};
 
 function stock({loft,box,disk,ring,wire,sweep}){
   // Curved comb, narrow wrist, rounded pistol heel and layered recoil pad.
@@ -69,11 +69,14 @@ function front({loft,box,ring,disk,wire,put}){
   box(0,-38,-282,13,5,50,2.4,blue);
   for(const z of [-267,-296])disk(0,-37,z,4,2,pewter);
 }
-function torch({disk,ring,wire,box}){
+function torch({disk,ring}){
   // A little battered two-cell penlight strapped under the muzzle.
   disk(0,-28,-451,12,154,caseBlue);disk(0,-28,-520,15.3,25,shadow);
   disk(0,-28,-533,13,2,pewter);
   for(let i=0;i<5;i++)ring(0,-28,-528+i*4.5,15.35,.94,i===0?pewter:blue);
+  ring(0,-28,-377,12.3,1.4,pewter);
+}
+function brackets({ring,wire,box}){
   for(const z of [-487,-405]){
     for(let i=-3;i<=3;i++){
       ring(0,0,z+i*1.56,13.3,1.2,shadow);ring(0,-28,z+i*1.56,12,1.2,shadow);
@@ -81,25 +84,44 @@ function torch({disk,ring,wire,box}){
     box(0,-14,z,17,12,13,1.5,blue);
     wire([[-10,-9,z],[-12,-16,z],[-10,-22,z]],1.8,brass);
   }
-  ring(0,-28,-377,12.3,1.4,pewter);
 }
-function cartridge({loft,ring,disk}){
-  loft('paper',[[-64,0,0,0],[-63.5,9,-9,9],[-62,10.4,-10.4,10.4],[-12,10.5,-10.5,10.5]]);
+function cartridge({loft,ring,disk},spent=false){
+  if(spent){
+    // Soot inside the unfurled paper mouth, and a struck primer.
+    loft('paper',[[-70,9.8,-9.8,9.8,shadow],[-69,10.4,-10.4,10.4,0x836058],
+      [-62,10.4,-10.4,10.4],[-12,10.5,-10.5,10.5]]);
+    loft('steel',[[-20,0,0,0],[-65,9.4,-9.4,9.4],[-70,9.8,-9.8,9.8]],shadow);
+    disk(0,0,.91,1.44,.28,shadow);
+  }else loft('paper',[[-64,0,0,0],[-63.5,9,-9,9],[-62,10.4,-10.4,10.4],[-12,10.5,-10.5,10.5]]);
   disk(0,0,-8,10.8,15,brass);disk(0,0,-1,11.95,2,brass);
   ring(0,0,-15,10.6,.39,pewter);ring(0,0,-2,11.6,.52,pewter);
   ring(0,0,-.1,9.8,.42,blue);disk(0,0,.25,3.9,.6,caseBlue);disk(0,0,.72,3.3,.35,pewter);
 }
-export function heirloom(mats){
+export function heirloom(mats,pattern=heron){
+  const {stock,latch,front,brackets,hammer,muzzle,centre,bore,chamber}=pattern;
   const model=new T.Group(),body=new T.Group(),barrel=new T.Group();
   body.add(shapes(mats,stock));
   const lever=shapes(mats,latch);lever.position.z=23;body.add(lever);
+  const hammers=[];
+  if(hammer){
+    const left=shapes(mats,hammer),right=left.clone();
+    left.position.set(-19,2,34);right.position.set(19,2,34);
+    hammers.push(left,right);body.add(left,right);
+  }
   barrel.position.set(0,hingeY,hingeZ);
   const tube=shapes(mats,front);tube.position.copy(barrel.position).negate();barrel.add(tube);body.add(barrel);
-  model.scale.setScalar(.001);model.add(body.clone());model.children[0].position.z=110;
+  model.scale.setScalar(.001);model.add(body.clone());model.children[0].position.z=centre;
   model.traverse(o=>{if(o.isMesh)o.castShadow=true;});
-  const light=shapes(mats,torch);tube.add(light);
+  tube.add(shapes(mats,brackets));
+  body.scale.setScalar(.001);body.visible=false;
+  return {body,tube,barrel,lever,model,hammers,muzzle,bore,chamber};
+}
+
+// The same penlight, paper cartridges and pair of gloves follow either gun.
+export function fieldKit(mats){
+  const light=shapes(mats,torch);
   const lens=new T.Mesh(new T.CircleGeometry(11.9,24),new T.MeshStandardMaterial({color:0xccc7b6,emissive:0xffdda4}));
   lens.rotation.y=Math.PI;lens.position.set(0,-28,-535);light.add(lens);
-  const shell=shapes(mats,cartridge),spent=shell.clone();tube.add(shell);
-  return {body,tube,barrel,lever,model,lens,shell,spent};
+  const shell=shapes(mats,cartridge),hull=shapes(mats,tools=>cartridge(tools,true));
+  return {light,lens,shells:[shell,shell.clone()],hulls:[hull,hull.clone()]};
 }

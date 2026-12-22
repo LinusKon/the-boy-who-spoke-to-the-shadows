@@ -27,7 +27,7 @@ export async function makeLandscape(scene,space,load) {
   const water=bayou(group,detail,field,mat);
   scene.add(group);
   const {time,night,sun,eye,travel}=mat.weather;
-  return {update(dt,view) {
+  return {bark:mat.bark,fruit:mat.fruit,update(dt,view) {
     time.value=view.time;
     night.value=view.night;
     sun.value.copy(view.sun);

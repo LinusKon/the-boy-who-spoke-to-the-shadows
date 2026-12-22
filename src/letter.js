@@ -17,17 +17,21 @@ export async function makeLetter(scene,space,load){
     side:DoubleSide,alphaTest:.43,emissiveMap:map,emissive:0xffe2be,emissiveIntensity:0});
   // A little pigment soaks through, rather than a second full-strength
   // copy of the warning printed backwards on the underside.
-  const bend={value:0};
+  const bend={value:0},spill={value:0};
   page.onBeforeCompile=shader=>{
-    shader.uniforms.bend=bend;
+    shader.uniforms.bend=bend;shader.uniforms.spill=spill;
     shader.vertexShader='uniform float bend;\n'+shader.vertexShader
       .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
         vec2 freeEdge=position.xy+vec2(.125,.113);
         objectNormal.xy-=2.*bend*freeEdge*vec2(.41,-.22);`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         transformed.z+=bend*dot(freeEdge*freeEdge,vec2(.41,-.22));`);
-    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-      if(!gl_FrontFacing)diffuseColor.rgb=mix(vec3(.68,.57,.41),diffuseColor.rgb,.23);`);
+    shader.fragmentShader='uniform float spill;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+      if(!gl_FrontFacing)diffuseColor.rgb=mix(vec3(.68,.57,.41),diffuseColor.rgb,.23);`)
+      // The lamp in the other hand grazes the near edge of the sheet.
+      .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      vec2 beside=vEmissiveMapUv-vec2(1.08,.21);
+      totalEmissiveRadiance+=spill*vec3(1.,.95,.86)*diffuseColor.rgb*exp(-.94*dot(beside,beside));`);
   };
   const note=new Mesh(leaf,page);
   note.name='The warning';note.receiveShadow=true;
@@ -78,6 +82,7 @@ export async function makeLetter(scene,space,load){
     note.quaternion.slerpQuaternions(flat,turn,t);
     // Thin paper catches transmitted room light, even with the bulb behind it.
     page.emissiveIntensity=t*(.061-.046*g.night);
+    spill.value=g.lamp?.074*t*g.night:0;
   }
   return materials=>{
     grip=paperHand(materials);note.add(grip);return hold;

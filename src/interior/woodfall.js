@@ -237,7 +237,7 @@ function leafParts(k,root,{w,h,barn,gate,screen,hinges,latch},hits){
     }
     ends[hit]=chips.idx.length;
   }
-  const mat=k.mats[barn?'oak':'trim'];
+  const mat=k.mats[barn?'timber':'trim'];
   wood.mesh(frame,mat,w,h);if(barn)boards.mesh(frame,k.mats.barn,w,h);
   if(metal.count)metal.mesh(frame,k.mats.iron,w,h);
   chips.mesh(root,k.mats.trim,w,h);cuts.mesh(root,mat,w,h,false);

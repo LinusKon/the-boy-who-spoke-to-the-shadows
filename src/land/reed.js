@@ -67,6 +67,23 @@ function roots(group,hides,material) {
   for(const h of hides) {
     const base=h.reed.clone().add(point(-.01,-.535,-.033).applyAxisAngle(point(0,1,0),h.angle));
     b.twig([point(base.x+.035,waterY-.81,base.z),base],[.022,.015],7,0x614c29);
+    // Two submerged crowns and their clotted runners sit beyond the cane,
+    // never between the player and the break, even during a full dive.
+    const local=(x,y,z)=>point(h.x,waterY+y,h.z).addScaledVector(h.right,x).addScaledVector(h.forward,z);
+    for(const side of [-1,1]) {
+      const foot=local(.265*side,-.51,.638),fork=local(.211*side,-.028,.579);
+      b.twig([foot,local(.237*side,-.16,.621),fork,local(.163*side,.039,.56),local(.034*side,.009,.552)],
+        [.044,.057,.047,.023,.004],8,0x62452d,.17);
+      for(let i=0;i<13;i++) {
+        const x=side*r(.151,.351),z=r(.52,.657),y=r(-.041,.014);
+        const root=local(x,y,z),tip=local(x*1.13,y-r(.071,.234),z-.034);
+        b.twig([fork,root,local(x*.9,y-.053,z-.031),tip],[.012,.007,.003,.0004],5,i%2?0x685732:0x8d7442);
+        if(i%3)continue;
+        const height=h.id==='jetty.reed'?r(.26,.542):r(.453,.871);
+        b.twig([root,local(x,.119,z),local(x*1.32,height,z+.085)],
+          [.014,.009,.002],6,0x82723e);
+      }
+    }
     for(const side of [-1,1])for(let j=0;j<4;j++) {
       const a=h.yaw-side*r(.64,1.24),d=r(.71,.99);
       const start=point(h.x-Math.sin(a)*d,waterY+.006,h.z-Math.cos(a)*d);

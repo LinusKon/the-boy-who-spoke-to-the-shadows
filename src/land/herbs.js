@@ -18,18 +18,23 @@ function blade(b,p,a,len,w,rise,arch,tint,light) {
 }
 
 // A rose petal cups at the base, then flares to a soft, nicked lip.
-function petal(b,p,a,len,w,rise,color) {
+function petal(b,p,a,len,w,rise,color,rows=2) {
   const start=b.pos.length/3,n=point(-rise*Math.cos(a),len,-rise*Math.sin(a)).normalize();
-  b.vertex(p,n,.125,.21,color,.84);
-  for(let row=1;row<=2;row++) {
-    const i=b.pos.length/3,t=row*.5;
-    for(let side=-1;side<=1;side++) {
-      const edge=Math.abs(side),q=radial(p,a,len*t*(1-edge*.15),rise*t*t+.008*edge);
-      const v=radial(q,a+tau/4,w*side*(row===1?.84:1),row===2?-.009*edge:0);
-      b.vertex(v,n,.125+side*.09,.21+.44*t,color,1.05+t*.41+side*.09);
+  b.vertex(p,n,.125,.21,color,rows>2?.52:.84);
+  for(let row=1;row<=rows;row++) {
+    const i=b.pos.length/3,t=row/rows;
+    const rose=rows>2,half=rose?2:1,wide=rose?Math.sin(.42+2.05*t):row===1?.84:1;
+    for(let j=-half;j<=half;j++) {
+      const side=j/half,edge=Math.abs(side);
+      const q=radial(p,a,len*t*(1-(rose?.36*edge**2.4*t:edge*.15)),rise*t*t+.008*(rose?edge*edge*t*1.4:edge));
+      const v=radial(q,a+tau/4,w*side*wide,row===rows?-.009*edge:0);
+      b.vertex(v,n,.125+side*.06,.21+.3*t,color,rose?.55+.68*t-.12*edge*t:1.05+t*.41+side*.09);
     }
-    if(row===1)b.index.push(start,i,i+1,start,i+1,i+2);
-    else for(let k=i;k<i+2;k++)b.quad(k-3,k-2,k+1,k);
+    const span=2*half+1;
+    for(let k=i;k<i+2*half;k++) {
+      if(row===1)b.index.push(start,k,k+1);
+      else b.quad(k-span,k-span+1,k+1,k);
+    }
   }
 }
 
@@ -38,16 +43,24 @@ function petal(b,p,a,len,w,rise,color) {
 export function briar(b,p,a,scale) {
   const from=b.pos.length/3;
   const q=radial(p,a,.093*scale,.124*scale),top=radial(q,a,.096*scale,.046*scale);
-  const bud=radial(q,a+1.48,.097*scale,.076*scale);
-  b.twig([p,q,top],[.006,.004,.002],4,0x817d3e);
-  b.twig([q,bud,radial(bud,a,.007,.025)],[.003,.013,.003],4,0xc57163);
+  const bud=radial(q,a+1.48,.071*scale,.076*scale);
+  b.twig([p,q,top],[.0045,.0032,.002],4,0x6b7040);
+  b.twig([q,bud],[.0021,.0017],3,0x6b7a45);
+  b.twig([bud,radial(bud,a,.002,.008),radial(bud,a,.004,.019),radial(bud,a,.007,.031)],[.003,.0085,.0075,.0007],6,0x966668);
   for(let i=0;i<5;i++) {
-    const dir=a+i*2.4;
-    blade(b,p.clone().lerp(q,.26+i*.18),dir,.134*scale,.045*scale,.026,.038,0x699149,1.18);
-    petal(b,top,dir,.053*scale,.029*scale,.021+.018*Math.sin(dir),0xe7a399);
-    petal(b,top,dir+.51,.029*scale,.019*scale,.035,0xffd0b0);
+    const dir=a+i*2.4,s=(.8+.09*i)*scale;
+    // Five toothed leaflets on a short stalk, never one broad leaf.
+    const from=p.clone().lerp(q,.2+i*.17),tip=radial(from,dir,.062*s,.026*s);
+    b.twig([from,tip],[.0014,.0009],3,0x6b7a45);
+    blade(b,tip,dir,.053*s,.0165*s,-.006,.006,0x55743f,1.12);
+    for(const side of [-1,1])for(const f of [.45,.93]) {
+      blade(b,from.clone().lerp(tip,f),dir+side*(1.22-.2*f),.041*s,.0135*s,.004-.012*f,.005,f<.5?0x5c7a44:0x4c6b3b,1.06);
+    }
+    petal(b,top,dir,.05*scale,.0265*scale,.014+.012*Math.sin(dir),0xd9a19d,3);
+    petal(b,top,dir+.63,.037*scale,.021*scale,.024,0xe2b0a8,3);
+    petal(b,top,dir+1.1,.021*scale,.0135*scale,.028,0xe8c1b2,3);
   }
-  b.twig([top,radial(top,a,.004,.023)],[.015,.009],5,0xe8af49);
+  b.twig([top,radial(top,a,.002,.013)],[.0065,.0045],6,0xc29a4e);
   for(let i=from;i<b.pos.length/3;i++)b.wind.push(Math.max(0,b.pos[3*i+1]-p.y)*.16);
 }
 
@@ -61,7 +74,7 @@ function fern() {
       const p=radial(point(0,-.035,0),angle,span*t*(.51+.49*t),h*t*(1.49-arch*t));
       stem.push(p);radii.push(.006-.005*t);
       if(k<2)continue;
-      const len=.17*(1.18-t*t),color=j===1?0x98a350:0x779644;
+      const len=.17*(1.18-t*t),color=j===1?0x838f4e:0x6b8845;
       for(const side of [-1,1]) {
         const base=side===1?p:p.clone().lerp(stem[k-1],.29);
         blade(b,base,angle+side*(1.46-.67*t),len*r(.81,1.18),.019*(1.27-.6*t),
@@ -85,11 +98,12 @@ function fleabane() {
     if(j)b.twig([knee,q],[.003,.002],3,0x859444);
     const head=radial(q,1.57,.004,.014);
     b.twig([q,head,radial(head,0,0,.008)],[.005,.013,.001],6,j===2?0xaf9353:0xffb542);
-    const petals=j===2?5:10;
+    const petals=j===2?7:16;
     for(let i=0;i<petals;i++) {
-      const a=i*tau/petals+.19*j;
-      blade(b,head,a,j===2?.014:.037+.005*Math.cos(4*a),.009,
-        j===2?.023:.013*Math.cos(a+j)-.003,.006,j===2?0xd8bc87:0xfff4dc,1.37);
+      const a=i*tau/petals+.034*Math.sin(i*7)+.19*j;
+      const open=j!==2;
+      petal(b,head,a,open?.026+.004*Math.cos(5*a):.016,.0047,
+        open?.008*Math.cos(a+j)-.003+.004*Math.sin(i*3.61):.017,open?0xfff4dc:0xd8bc87);
     }
   }
   return b;
@@ -102,10 +116,12 @@ function oats() {
     const p=point(.043+.003*j*j,.72+.046*j-.0024*j*j,.006*j);
     stem.push(p);
     const a=2.4*j,len=r(.06,.13)*(1-.09*j),q=radial(p,a,len,.033);
-    b.twig([p,q],[.0017,.0008],3,0xdbb472);
-    for(const side of [-1,1])blade(b,q,a+side*.56,.024,.007,-.044,.004,0xe1be77,1.25);
+    b.twig([p,q],[.0013,.0006],3,0xb7a87d);
+    // Paired glumes hang nearly closed, with a hair-thin awn between them.
+    for(const side of [-1,1])blade(b,q,a+side*.34,.011,.0036,-.026,.002,side>0?0xcbbd94:0xb9a87a,1.12);
+    b.twig([q,radial(q,a,.014,-.03),radial(q,a+.3,.031,-.043)],[.0007,.0004,.0002],3,0xa3925f);
   }
-  b.twig(stem,[.0038,.0032,.0025,.002,.0019,.0017,.0015,.0012,.0006],3,0xc7ad6b);
+  b.twig(stem,[.0032,.0027,.0021,.0018,.0016,.0014,.0012,.001,.0005],3,0xa9a06c);
   return b;
 }
 

@@ -1,6 +1,6 @@
 import {clamp,trapKeys} from './rules.js';
 
-const actions={KeyF:'light',KeyE:'use',KeyQ:'call',KeyT:'listen',KeyG:'gun',KeyX:'fire'};
+const actions={KeyF:'light',KeyE:'use',KeyQ:'call',KeyT:'listen',KeyG:'gun',KeyH:'swap',KeyX:'fire'};
 trapKeys.forEach((kind,i)=>actions['Digit'+(i+1)]=kind);
 
 export function makeInput(app,canvas){
@@ -26,7 +26,7 @@ export function makeInput(app,canvas){
       let i=items.findIndex(b=>b.classList.contains('on'));
       if(['ArrowDown','ArrowUp'].includes(code)){
         ev.preventDefault();items[(i+items.length+(code==='ArrowUp'?-1:1))%items.length].focus();
-      }else if((code==='Enter'||code==='Space')&&!ev.target.closest('button,input,select')){
+      }else if((code==='Enter'||code==='Space')&&!ev.target.closest('a,button,input,select')){
         ev.preventDefault();items[i].click();
       }
     }

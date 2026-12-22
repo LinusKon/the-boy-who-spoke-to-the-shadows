@@ -2,6 +2,7 @@ import {Data3DTexture, DataUtils, HalfFloatType, LinearFilter, Vector3, Vector4}
 import {places, plans} from './atlas.js';
 import {smooth} from './rules.js';
 import {captureBulbs,doorShadows,lampVisibility} from './lamp-shadows.js';
+import {glassPoint,glassRay} from './interior/silver.js';
 
 // Per house: smooth skylight and diffuse return, then exact tags for panes
 // and nearby lamps. Direct light is evaluated at the actual surface, not
@@ -63,15 +64,40 @@ void roomLight(vec3 coord,vec3 point,vec3 n,vec3 ray,float roughness,
                inout vec3 irradiance,inout vec3 radiance){
   ivec3 cell=ivec3(int(coord.x*${W}.0),${H},int(coord.z*${N}.0));
   vec4 ids=texelFetch(probes,cell,0);
-  if(ids.w<=.0)return;
+  if(ids.w<0.){
+    // Under an open-sided roof, reflection of the sky stops at the eave
+    // and the rail. The sharp highlights break at the nearest real posts.
+    radiance*=.54;
+    bool alongZ=ids.w<-1.5;
+    vec3 relative=ids.xyz-point;
+    float facing=alongZ?ray.x:ray.z;
+    if(roughness>.70||abs(facing)<.05)return;
+    float t=(alongZ?relative.x:relative.z)/facing;
+    if(t<.02)return;
+    float pen=.032+t*1.12*roughness*roughness;
+    vec3 hit=ray*t-relative;
+    float y=abs(hit.y);
+    float mask=smoothstep(-pen,pen,.714-y)-smoothstep(-pen,pen,-.714-y);
+    vec4 poles=abs(texelFetch(probes,cell+ivec3(0,1,0),0)-(alongZ?hit.z:hit.x));
+    float post=min(min(poles.x,poles.y),min(poles.z,poles.w));
+    mask*=1.-.98*(smoothstep(-pen,pen,.076-post)-smoothstep(-pen,pen,-.076-post));
+    mask*=smoothstep(.05,.38,abs(facing))*(1.-smoothstep(.46,.70,roughness));
+    vec3 outdoor=mix(vec3(.757,.798,.882),vec3(.042,.079,.124),lightDarkness);
+    outdoor+=keyTint*keyRay.w*.822*pow(max(dot(keyRay.xyz,ray),0.),8.);
+    radiance+=outdoor*mask*(1.03+.54*smoothstep(-.04,.262,ray.y));
+    return;
+  }
+  if(ids.w==0.)return;
   if(point.y>=ids.w)ids=texelFetch(probes,cell+ivec3(0,1,0),0);
   if(point.y>=ids.w)return;
   radiance*=.20+.30*roughness;
   vec3 skyLight=mix(vec3(1.22,1.59,2.18),vec3(.064,.109,.185),lightDarkness);
   for(int i=0;i<3;i++){
-    int index=int(ids[i]) - 1;
-    if(index<0)break;
-    vec4 pane=panes[index];
+    // Two low bits distinguish a sash, barred light, door and double gate.
+    int tag=int(ids[i]);
+    if(tag==0)break;
+    int form=tag&3;
+    vec4 pane=panes[(tag>>2)-1];
     if(abs(pane.w)<.015)continue;
     bool westEast=pane.w<0.;
     vec3 rel=pane.xyz-point;
@@ -79,7 +105,7 @@ void roomLight(vec3 coord,vec3 point,vec3 n,vec3 ray,float roughness,
     float cosWindow=abs(westEast?wi.x:wi.z);
     float glint=pow(max(dot(wi,keyRay.xyz),0.),6.);
     vec3 color=skyLight+keyTint*keyRay.w*.57*glint;
-    vec2 size=vec2(abs(pane.w),abs(pane.w)>.76?1.35:.79);
+    vec2 size=vec2(abs(pane.w),form==0?.78:form==1?.60:form==2?1.125:1.6275);
     float solidAngle=4.*cosWindow*size.x*size.y/(dot(rel,rel)+1.3);
     irradiance+=color*max(dot(wi,n),0.)*solidAngle*.414;
     if(roughness>.85)continue;
@@ -89,9 +115,18 @@ void roomLight(vec3 coord,vec3 point,vec3 n,vec3 ray,float roughness,
     if(t<.02||t>22.)continue;
     vec3 hit=abs(ray*t-rel);
     vec2 uv=westEast?hit.zy:hit.xy;
-    float cone=.037+1.7*t*roughness*roughness;
+    float cone=.013+1.38*t*roughness*roughness;
     vec2 penumbra=vec2(cone/max(.37,cosWindow),cone);
+    if(form<2)size-=form==0?.086:.046;
     vec2 mask=smoothstep(-penumbra,penumbra,size-uv)-smoothstep(-penumbra,penumbra,-size-uv);
+    if(form==0&&cone<.31){
+      // Horizontal meeting rail, narrow putty bars in the upper and lower
+      // lights. Convolve at the gloss footprint, not a fixed texture scale.
+      vec2 gap=abs(uv-vec2(.22,uv.y<.195?0.:.39));
+      vec2 bar=vec2(.019,uv.y<.195?.046:.019);
+      vec2 cover=smoothstep(-penumbra,penumbra,bar-gap)-smoothstep(-penumbra,penumbra,-bar-gap);
+      mask*=1.-.83*cover*(1.-smoothstep(.09,.31,penumbra));
+    }
     radiance+=1.34*color*mask.x*mask.y*(1.-smoothstep(.62,.85,roughness));
   }
 }
@@ -149,6 +184,7 @@ const localLights=`
       vec3 ray=worldDir*reflect(-geometryViewDir,geometryNormal);
       roomLight(lightCoord,hitPoint,worldDir*geometryNormal,ray,material.roughness,irradiance,radiance);
     }
+    ${glassRay}
     vec3 returns=wick*lanternPower*min(1.45,sqrt(diffuse.r))+filament*mains*min(1.85,sqrt(diffuse.g));
     irradiance+=(.175-.14*open)*returns;
     if(beamBounce.w>.001){
@@ -206,13 +242,14 @@ function openings(space,buf,panes,moving){
         if(x<r.x||z<r.z||x>r.x+r.w||z>r.z+r.d)return;
         const half=span*(dir==='x'?.5:-.5);
         const pane=new Vector4(site.x+x,room.y0+h,site.z+z,half);
-        if(door)moving.push({pane,door,half});
-        ids.push(panes.push(pane));
+        const form=door?(door.parts.length===2?3:2):id==='barn'?1:0;
+        if(door)moving.push({pane,door,half,dir,centre:pane[dir],latch:form===2?span*.5:0});
+        ids.push(panes.push(pane)*4+form);
       }
       for(const [x,z,dir] of plan.windows)add(x,z,dir,1.32,id==='barn'?1.76:1.58);
       for(const d of plan.doors)if(d.a===r.id&&d.b.startsWith('@')){
         const door=space.doors.find(o=>o.id===id+'.'+r.id+'.'+d.b);
-        add(d.x,d.z,d.axis,d.width,d.width>2?1.5:1.17,door);
+        add(d.x,d.z,d.axis,d.width,(door.box.y1-door.box.y0)*.5,door);
       }
       const tag=[ids[0]||0,ids[1]||0,ids[2]||0,room.y1].map(DataUtils.toHalfFloat);
       const x0=(room.x0-cx+width/2)*N/width;
@@ -220,6 +257,27 @@ function openings(space,buf,panes,moving){
       for(let z=z0;z<z0+r.d*N/width;z++)for(let x=x0;x<x0+r.w*N/width;x++){
         buf.set(tag,4*((z*rows+H+level)*W+s*N+x));
       }
+    }
+  }
+}
+// No rooms are stacked over the verandas. Reuse both tag rows here:
+// opening centre and axis, then four post offsets from that centre.
+function awnings(space,buf){
+  const half=DataUtils.toHalfFloat,shaded=half(.69);
+  for(const {house,deck,halfX,halfZ,posts,opening,alongZ} of space.porches){
+    const s=sites.indexOf(places[house]),[cx,cz]=centre[s];
+    const index=p=>Math.round((p/width+.5)*N);
+    const x1=index(deck.x+halfX-cx),z1=index(deck.z+halfZ-cz);
+    const tag=[opening.x,opening.y,opening.z,alongZ?-2:-1].map(half);
+    const axis=alongZ?'z':'x',origin=DataUtils.fromHalfFloat(tag[alongZ?2:0]);
+    const poles=posts.map(p=>p[axis]-origin);
+    for(let z=index(deck.z-halfZ-cz);z<z1;z++)for(let x=index(deck.x-halfX-cx);x<x1;x++){
+      const pos=(alongZ?cz:cx)+((alongZ?z:x)+.5-.5*N)*width/N-origin;
+      poles.sort((a,b)=>Math.abs(a-pos)-Math.abs(b-pos));
+      const k=4*(z*rows*W+s*N+x);
+      for(let y=0;(y+.5)*ceiling/H<deck.y+2.52;y++)buf[k+y*4*W+3]=shaded;
+      buf.set(tag,k+H*4*W);
+      for(let j=0;j<4;j++)buf[k+(H+1)*4*W+j]=half(poles[j]??100);
     }
   }
 }
@@ -269,6 +327,7 @@ function bake(space,panes,moving,sources){
       if(inside)buf[k+2]=f(site==='barn'?.013:.0025);
     }
   }
+  awnings(space,buf);
   openings(space,buf,panes,moving);
   const tex=new Data3DTexture(buf,W,rows,N);
   tex.type=HalfFloatType;tex.minFilter=tex.magFilter=LinearFilter;tex.needsUpdate=true;
@@ -284,7 +343,7 @@ export function lightField(scene,space,creature){
   const bulbs=sources.map(l=>new Vector4(l.x,l.y,l.z,l.oil?l.power:-l.power));
   const uniforms={probes:{value:probes},lanternPower:{value:1},mains:{value:1},
     bulbDepth:{value:null},bulbs:{value:bulbs},...leaves.uniforms,
-    panes:{value:panes},blockers:{value:blockers},stereoHaze:{value:false},keyRay:{value:new Vector4()},
+    panes:{value:panes},blockers:{value:blockers},glassPoint,stereoHaze:{value:false},keyRay:{value:new Vector4()},
     keyTint:{value:null},beamBounce:{value:null},primaryBeam:{value:null},lightDarkness:{value:0}};
   const lit=new Set();
   scene.traverse(o=>{
@@ -299,7 +358,7 @@ export function lightField(scene,space,creature){
       Object.assign(sh.uniforms,uniforms);
       if(m.isMeshStandardMaterial){
         const dynamic=rig?'#define RIG_SURFACE\n':'#define JOINTS '+blockers.length+'\n'+occlusion;
-        sh.fragmentShader=fieldGLSL+`uniform vec4 panes[${panes.length}], bulbs[${bulbs.length}];\n`
+        sh.fragmentShader=fieldGLSL+`uniform vec4 glassPoint,panes[${panes.length}], bulbs[${bulbs.length}];\n`
           +lampVisibility+leaves.glsl+reflection+dynamic+sh.fragmentShader
           .replace('#include <lights_fragment_end>',localLights+'\n#include <lights_fragment_end>');
       }
@@ -311,19 +370,26 @@ export function lightField(scene,space,creature){
       sh.fragmentShader=sceneValues+sh.fragmentShader;
     };
   }
-  return {uniforms,capture(renderer){
-    uniforms.bulbDepth.value=captureBulbs(renderer,scene,sources).depthTexture;
+  return {uniforms,capture(renderer,buildings){
+    uniforms.bulbDepth.value=captureBulbs(renderer,buildings,sources).depthTexture;
   },update(view,sky,circuit){
     uniforms.keyRay.value.set(view.sun.x,view.sun.y,view.sun.z,sky.key.intensity);
     uniforms.keyTint.value=sky.key.color;
     uniforms.beamBounce.value=sky.bounce;
     uniforms.primaryBeam.value=sky.beam;
     uniforms.lightDarkness.value=smooth(.25,.8,view.night);
-    uniforms.stereoHaze.value=view.xr;
+    uniforms.stereoHaze.value=view.xr||!scene.userData.hdr;
     uniforms.lanternPower.value=.35*(1+.063*Math.sin(view.time*9)*Math.sin(view.time*2.6));
     uniforms.mains.value=circuit*(.257+.138*uniforms.lightDarkness.value);
     leaves.update();
-    for(const {pane,door,half} of moving)pane.w=half*door.amount;
+    // A screen admits light even shut. A timber door uncovers its opening
+    // from the latch inwards; a pair of gates opens from the middle.
+    for(const {pane,door,half,dir,centre,latch} of moving){
+      const shut=door.amount>=1?0:door.amount<=0?1:Math.cos(door.amount*Math.PI*.5);
+      const cover=door.box.opaque?shut:.21*shut;
+      pane.w=half*(1-cover);
+      pane[dir]=centre+latch*cover;
+    }
     if(creature.root.visible&&creature.root.position.distanceToSquared(view.eye)<1600){
       for(let i=0;i<blockers.length;i++){
         const {joint,radius}=creature.shadows[i];

@@ -25,24 +25,29 @@ function include(bounds,axis,m,x,y,z,w,h,d){
 
 export function bodyFit(root,meshes,mask,jaw){
   const limit=2.44,room=new Vector4(limit,limit,limit,limit),next=new Vector4();
+  const handRoom=new Vector4(),ahead=new Vector4();
+  let fx=0,fz=0;
   const stem=new Vector3(),p=root.position,near=[];
   const skull=new Matrix4(),hinge=new Matrix4(),bounds=new Float64Array(4);
   const forward=new Vector3(),straight=new Quaternion(),wanted=new Quaternion(),up=new Vector3(0,1,0);
   // Authoring keys stay neck-local. The evaluated matrix cancels the
   // *whole* inherited stretch, not just the X/Y scales after a head turn.
   mask.matrixAutoUpdate=false;
-  const clearance={value:room};
+  const clearance={value:room},reach={value:handRoom};
   function constrain(material){
     const prior=material.onBeforeCompile,key=material.customProgramCacheKey();
     material.customProgramCacheKey=()=>key+'|body-contact';
     material.onBeforeCompile=(s,r)=>{
       prior.call(material,s,r);
-      s.uniforms.bodyRoom=clearance;
-      s.vertexShader='uniform vec4 bodyRoom;\n'+s.vertexShader.replace('#include <skinning_vertex>',`
+      s.uniforms.bodyRoom=clearance;s.uniforms.bodyReach=reach;
+      s.vertexShader='uniform vec4 bodyRoom, bodyReach;\n'+s.vertexShader.replace('#include <skinning_vertex>',`
         #include <skinning_vertex>
         mat2 axes=mat2(modelMatrix[0].xz,modelMatrix[2].xz);
         vec2 bodyPoint=axes*transformed.xz;
-        vec2 gap=mix(bodyRoom.xy,bodyRoom.zw,step(vec2(0.),bodyPoint));
+        vec2 side=step(vec2(0.),bodyPoint);
+        vec2 gap=mix(bodyRoom.xy,bodyRoom.zw,side);
+        vec2 past=-sign(axes[1].yx)*bodyPoint.yx;
+        gap+=smoothstep(1.,1.46,past)*mix(bodyReach.xy,bodyReach.zw,side);
         vec2 over=max(vec2(0.), abs(bodyPoint)-gap+.105);
         transformed.xz-=(sign(bodyPoint)*over*over/(over+.105))*axes;
       `);
@@ -54,11 +59,20 @@ export function bodyFit(root,meshes,mask,jaw){
     if(m.castShadow)m.customDepthMaterial=depth;
   }
 
+  // Fit two overlapping corridors. A door leaf at the shoulder must
+  // not squeeze fingers a metre *past* its edge into a line. The second
+  // corridor still obeys every obstacle that extends into it.
+  function plane(i,gap,extent){
+    next.setComponent(i,Math.min(next.getComponent(i),gap));
+    const extra=1.25*MathUtils.smoothstep(1-extent,0,.32);
+    ahead.setComponent(i,Math.min(ahead.getComponent(i),gap+extra));
+  }
   function prepare(space,dt,width,attack){
-    if(!space){room.setScalar(limit);return;}
+    if(!space){room.setScalar(limit);handRoom.setScalar(0);return;}
     space.solids(p,2.03,attack>0?2.02:1.66,near);
-    next.setScalar(limit);
-    const x=Math.abs(Math.sin(root.rotation.y)),z=Math.abs(Math.cos(root.rotation.y));
+    next.setScalar(limit);ahead.setScalar(limit);
+    fx=-Math.sin(root.rotation.y);fz=-Math.cos(root.rotation.y);
+    const x=Math.abs(fx),z=Math.abs(fz);
     const sizeX=x*1.42+z*width, sizeZ=z*1.42+x*width;
     for(const o of near){
       const left=p.x-o.x1,right=o.x0-p.x,front=p.z-o.z1,back=o.z0-p.z;
@@ -67,22 +81,26 @@ export function bodyFit(root,meshes,mask,jaw){
       // with more room for the LONG axis, so a jamb folds the shoulders
       // rather than pushing the snout back while passing through.
       if(a<=0&&b<=0)continue;
-      if(a*sizeZ>b*sizeX){
-        if(left>0)next.x=Math.min(next.x,left);
-        else next.z=Math.min(next.z,right);
-      }else if(front>0)next.y=Math.min(next.y,front);
-      else next.w=Math.min(next.w,back);
+      if(a*sizeZ>b*sizeX)plane(left>0?0:2,a,fz>0?-front:-back);
+      else plane(front>0?1:3,b,fx>0?-left:-right);
     }
     // Contact is immediate; let the body unfold instead of popping on exit.
     for(let i=0;i<4;i++){
       const clear=Math.max(.035,next.getComponent(i)-.019);
       room.setComponent(i,Math.min(clear,room.getComponent(i)+dt*6.4));
     }
+    // Only use that slice if contact on the other axis cannot push a
+    // vertex back inside the first metre. Fade out before swapping sides.
+    const ax=MathUtils.smoothstep(fz<0?room.y:room.w,1.105,1.38)*MathUtils.smoothstep(z,.24,.66);
+    const az=MathUtils.smoothstep(fx<0?room.x:room.z,1.105,1.38)*MathUtils.smoothstep(x,.24,.66);
+    handRoom.set((ahead.x-next.x)*ax,(ahead.y-next.y)*az,(ahead.z-next.z)*ax,(ahead.w-next.w)*az);
   }
 
   function point(v){
-    v.x=p.x+yieldAt(v.x-p.x,room.x,room.z,.105);
-    v.z=p.z+yieldAt(v.z-p.z,room.y,room.w,.105);
+    const x=v.x-p.x,z=v.z-p.z;
+    const ax=MathUtils.smoothstep(Math.sign(fz)*z,1,1.46),az=MathUtils.smoothstep(Math.sign(fx)*x,1,1.46);
+    v.x=p.x+yieldAt(x,room.x+ax*handRoom.x,room.z+ax*handRoom.z,.105);
+    v.z=p.z+yieldAt(z,room.y+az*handRoom.y,room.w+az*handRoom.w,.105);
   }
   function envelope(rotation){
     skull.makeRotationFromQuaternion(rotation).scale(mask.scale);

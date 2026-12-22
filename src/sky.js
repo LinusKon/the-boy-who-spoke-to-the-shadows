@@ -20,6 +20,7 @@ float hash(vec2 cell){
   vec3 p=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));
   p+=dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z);
 }
+float mare(vec2 p,vec2 at,float tight){p-=at;return exp(-tight*dot(p,p));}
 void main() {
   vec3 d=normalize(vWorld-cameraPosition);
   vec2 west=normalize(vec2(-.96,-.25))*(1.-2.*morning);
@@ -40,15 +41,34 @@ void main() {
   float darkness=smoothstep(.14,.91,night);
   vec3 noon=clouds*(1.-darkness);
   float sep=length(moon-d);
-  float haze=.2+.8*smoothstep(.63,2.46,intensity);
-  vec3 skyN=vec3(.009,.018,.033)*(.45+.73*low)*(.44+.95*haze);
-  skyN+=vec3(.127,.174,.214)*haze*(exp(-6.2*sep)+exp(-63.*sep)*3.0);
-  // Broken cloud, soft aureole and a disc (about a degree across).
-  skyN+=vec3(1.44,1.82,2.)*(1.-smoothstep(.0078,.0098,sep));
-  vec2 st=vec2(atan(d.x,d.z),lat)*173.;
-  float spark=hash(floor(st));
-  float star=1.-smoothstep(.035,.20,length(fract(st)-.5));
-  skyN+=vec3(.8,.88,1.)*star*smoothstep(.985,.999,spark)*(1.-haze)*smoothstep(.05,.43,lat);
+  float soft=fwidth(sep);
+  vec3 skyN=vec3(0.);
+  if(darkness>0.){
+    // Low cumulus drifts in with the dark. It comes from the same photograph,
+    // turned so that the moon stands in a gap beside its brightest bank. Colour,
+    // not luminance, separates cloud from sky: the sunset must not shine again.
+    vec2 low2=vec2(uv.x-.0365,1.-(.5-(.62*max(lat,0.)+.075)/PI)*2048./1088.);
+    vec3 bank=max(vec3(.02),exp2(7.*(textureGrad(panorama,low2,du,dv*.62).rgb-.21176))-.45);
+    float cover=smoothstep(.74,1.17,bank.r/bank.b);
+    skyN=vec3(.009,.018,.033)*(.45+.73*low)*(.63+.52*cover);
+    // The aureole lights the thin rims from behind; the thick hearts stay slate.
+    float rim=cover*(1.-.72*cover);
+    skyN+=vec3(.127,.174,.214)*((.24+.5*cover)*exp(-6.2*sep)+(.3+2.6*rim)*exp(-15.*sep)+exp(-63.*sep)*2.1);
+    skyN+=vec3(.052,.068,.083)*rim*exp(-1.9*sep);
+    if(sep<.0104){
+      // A degree-wide disc with its grey maria, veiled by passing cloud.
+      vec3 mx=normalize(cross(vec3(0.,1.,0.),moon)),my=cross(moon,mx);
+      vec2 m=vec2(dot(d,mx),dot(d,my))/.0089;
+      float maria=mare(m,vec2(-.31,.36),7.)*.52+mare(m,vec2(.17,.41),13.)*.47
+        +mare(m,vec2(.41,.09),12.)*.45+mare(m,vec2(-.55,-.06),9.)*.38-mare(m,vec2(-.09,-.63),60.)*.24;
+      float limb=sqrt(max(0.,1.-dot(m,m)));
+      skyN+=vec3(1.02,1.16,1.19)*(.66+.34*limb)*(1.-maria)*(1.-.45*cover)*(1.-smoothstep(.0089-soft,.0089+soft,sep));
+    }
+    vec2 st=vec2(atan(d.x,d.z),lat)*173.;
+    float spark=hash(floor(st));
+    float star=1.-smoothstep(.035,.20,length(fract(st)-.5));
+    skyN+=vec3(.8,.88,1.)*star*smoothstep(.985,.999,spark)*(1.-cover)*smoothstep(.05,.43,lat);
+  }
   vec3 twilight=vec3(.17,.087,.145)*4.*darkness*(1.-darkness)*low;
   vec3 col=noon+skyN*darkness+twilight;
   col=mix(horizon,col,smoothstep(-.09,.08,d.y));
@@ -64,9 +84,11 @@ function reflector(){
     const u=x*2/n-1.023,v=y*2/n-1,r=Math.hypot(u,v);
     const theta=Math.atan2(v,u);
     const r2=r*(1+.009*Math.cos(theta*6)+.004*Math.sin(theta*13));
-    const hub=Math.exp(-(r2**2.65)*27),edge=Math.exp(-((r2-.64)**2)*670);
-    const lamp=.073+.825*hub+.037*edge+.051*Math.exp(-((r2-.32)**2)*280);
-    const rings=.008*Math.sin(88*r2)+.006*Math.cos(171*r2)+.004*Math.sin(theta*78);
+    // Decades of handling have dulled the pressed ribs. The rim still gathers
+    // light, but unevenly round the dish; most of it spreads as a soft skirt.
+    const hub=Math.exp(-(r2**2.65)*27),edge=Math.exp(-((r2-.64)**2)*430)*(1+.42*Math.cos(theta*2+.7));
+    const lamp=.073+.825*hub+.0155*edge+.022*Math.exp(-((r2-.32)**2)*190)+.0125*Math.exp(-((r2-.34)**2)*17);
+    const rings=.0036*Math.sin(88*r2)+.0025*Math.cos(171*r2)+.003*Math.sin(theta*78);
     const i=(y*n+x)*4;
     data[i]=255*(lamp+rings);data[i+1]=data[i]*(.96-r*.12);data[i+2]=data[i]*(.90-r*.21);data[i+3]=255;
   }
@@ -149,7 +171,9 @@ export async function makeSky(scene,space){
   const sky={panorama:{value:panorama},night:{value:0},morning:{value:0},elevation:{value:0},moon:{value:moon},horizon:{value:new T.Color()}};
   const dome=new T.Mesh(new T.SphereGeometry(400,16,12),new T.ShaderMaterial({uniforms:sky,vertexShader,fragmentShader,side:T.BackSide,depthWrite:false}));
   dome.renderOrder=999;dome.position.set(133,0,78);dome.frustumCulled=false;scene.add(dome);
-  scene.fog=new T.FogExp2(0xffdbba,.006);scene.environment=skylight(panorama.image);
+  scene.fog=new T.FogExp2(0xffdbba,.006);
+  // PMREM needs float colour attachments. Without them the hemisphere takes over.
+  if(scene.userData.hdr)scene.environment=skylight(panorama.image);
   const hemi=new T.HemisphereLight(0xffefde,0x806843,1);
   const key=new T.DirectionalLight();
   key.name='Sun & Moon'; key.castShadow=true;
@@ -245,6 +269,14 @@ export async function makeSky(scene,space){
       // of the straw and glances off wet teeth without lighting the room.
       const l=lamps[1];l.position.copy(eye);l.position.y-=.105;l.distance=2.9;
       l.color.setHex(0x97b5bd);l.intensity=(game.hidden.kind==='closet'?.105:.041)*night;
+      if(game.hunter.pry>0){
+        // The growing aperture admits more of the room’s cold return.
+        // Sweep it across the teeth, into the same corner as the bite light.
+        const k=smooth(.48,.98,game.hunter.pry),a=game.hunter.yaw;
+        l.position.x-=k*(.127*Math.sin(a)+.152*Math.cos(a));
+        l.position.z+=k*(.152*Math.sin(a)-.127*Math.cos(a));
+        l.color.lerp(tint.setHex(0xd7e6ff),k);l.intensity+=1.335*k;
+      }
     }
   }
 
@@ -289,7 +321,8 @@ export async function makeSky(scene,space){
       scene.fog.color.copy(fogColor);scene.fog.density=view.xr?mix(.0085,.011,night):mix(.0055,.008,night);
       hemi.color.setHex(0xdce5fd).lerp(tint.setHex(0x8daabb),dark);
       hemi.groundColor.setHex(0xb59474).lerp(tint.setHex(0x536574),dark);
-      hemi.intensity=mix(.43,.228,dark);scene.environmentIntensity=mix(.43,.037,dark);
+      hemi.intensity=mix(.43,.228,dark)+(scene.environment?0:mix(.72,.065,dark));
+      scene.environmentIntensity=mix(.43,.037,dark);
       scene.environmentRotation.y=morning?Math.PI:0;
       const indoors=!!space.room(eye.x,eye.y,eye.z);
       const lowLight=indoors&&(g.hidden||!g.lamp)&&g.phase!=='caught';

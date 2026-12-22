@@ -2,6 +2,7 @@ import * as T from 'three';
 import {Space} from './space.js';
 import {Game} from './game.js';
 import {makeHouses} from './houses.js';
+import {reflectRooms} from './interior/silver.js';
 import {surfaces} from './surfaces.js';
 import {assetURL} from './assets.js';
 import {makeLetter} from './letter.js';
@@ -9,6 +10,7 @@ import {makeRefuges} from './refuges.js';
 import {makeLandscape} from './landscape.js';
 import {makeCreature} from './creature.js';
 import {makeSound} from './sound.js';
+import {makeMenuAudio} from './menu-audio.js';
 import {makeEquipment} from './equipment.js';
 import {makeShadows} from './shadows.js';
 import {makeSky} from './sky.js';
@@ -46,9 +48,11 @@ async function boot(){
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   renderer.info.autoReset=false;
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(61,1,.032,258),rig=new T.Group();
+  scene.userData.hdr=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float');
   const space=new Space(),save=loadSettings();
-  scene.matrixAutoUpdate=false;
-  scene.add(rig);rig.add(camera);camera.rotation.order='YXZ';
+  const buildings=new T.Group();
+  scene.matrixAutoUpdate=buildings.matrixAutoUpdate=false;
+  scene.add(buildings,rig);rig.add(camera);camera.rotation.order='YXZ';
   const map=new Image();map.src=assetURL('/weiler.webp');
   const prints={};
   for(const k of ['title','water','morning','threshold']){
@@ -58,33 +62,34 @@ async function boot(){
   stage.textContent='Loading the rooms and grounds…';
   const texture=surfaces(renderer,f=>{load.value=Math.max(load.value,.64*f);});
   const [sound,land,houses,creature,sky,letter]=await Promise.all([
-    makeSound(space), makeLandscape(scene,space,texture), makeHouses(scene,space,texture),
+    makeSound(space), makeLandscape(scene,space,texture), makeHouses(buildings,space,texture),
     makeCreature(scene,texture), makeSky(scene,space), makeLetter(scene,space,texture), map.decode(),
     ...Object.values(prints).map(image=>image.decode())
   ]);
   load.value=.69;stage.textContent='Lighting the farm…';
   const landmarks=skyline(scene,space,houses.mats);
-  makeRefuges(scene,space,houses.mats);
+  makeRefuges(scene,space,{...houses.mats,bark:land.bark,fruit:land.fruit});
   const gear=finishes(houses.mats);
-  const gun=makeGun(scene,space,gear),relics=makeRelics(scene,space,houses.mats,gun.model,clues);
+  const gun=makeGun(scene,space,gear),relics=makeRelics(buildings,space,houses.mats,gun.model,gun.fisherModel,clues);
   const hold=letter(gear);
   const game=new Game(space,sound),equipment=makeEquipment(scene,space,gear);
   const shade=makeShadows(scene,space,sky,creature.root,equipment.rope);
+  reflectRooms(scene,buildings,creature);
   const field=lightField(scene,space,creature);
-  field.capture(renderer);
+  field.capture(renderer,buildings);
   canvas.addEventListener('webglcontextlost',()=>{
     offline=true;app.pause();recovery.hidden=false;
     document.getElementById('menu').inert=true;
   });
   canvas.addEventListener('webglcontextrestored',()=>{
-    field.capture(renderer);sky.key.shadow.needsUpdate=sky.torch.shadow.needsUpdate=true;previous=null;
+    field.capture(renderer,buildings);sky.key.shadow.needsUpdate=sky.torch.shadow.needsUpdate=true;previous=null;
     offline=false;recovery.hidden=true;document.getElementById('menu').inert=false;
   });
   const grade=makeGrade(renderer,scene,camera,sky,field.uniforms);
   renderer.xr.addEventListener('sessionstart',grade.dropDesktopTargets);
   const forward=new T.Vector3(),up=new T.Vector3(),aim=new T.Vector3(),origin=new T.Vector3(),tip=new T.Vector3(),q=new T.Quaternion();
   const sweep=new T.Vector2();const heading=new T.Euler(0,0,0,'YXZ');
-  const view={time:0,night:0,dawn:0,eye:new T.Vector3(),forward,sun:sky.sun,torch:sky.torch,quality:'high',xr:false,hide:null,speed:0};
+  const view={time:0,night:0,dawn:0,eye:new T.Vector3(),forward,up,buildings,sun:sky.sun,torch:sky.torch,quality:'high',xr:false,hide:null,speed:0};
   const dest=[],posture={space},ears={eye:view.eye,forward,up,game};
   let front=true,shake=0,walking=0,autoLow=false,period=0,frames=0,slow=0,previous=null,menuTime=0;
 
@@ -98,7 +103,7 @@ async function boot(){
         if(!renderer.xr.isPresenting)input.lock();
         sound.resume();
       }
-      ui.show(page);xr.changed();previous=null;
+      ui.show(page);xr.changed();this.menuAudio.sync();previous=null;
     },
     begin(mode){
       front=false;this.inRun=true;creature.reset();equipment.reset();
@@ -114,6 +119,7 @@ async function boot(){
       save[key]=value;persist(save);
       if(key==='volume')sound.volume(value);
       if(key==='music')sound.music(value);
+      if(key==='volume'||key==='music')this.menuAudio.sync();
       if(key==='quality'){autoLow=false;slow=0;resize();}
     },
     async command(cmd){
@@ -132,7 +138,7 @@ async function boot(){
       if(['story','explore','endless','again'].includes(cmd)){
         this.begin(cmd==='again'?game.mode:cmd);return;
       }
-      if(cmd==='morning'){game.phase='morning';this.inRun=true;this.show('play');return;}
+      if(cmd==='morning'){game.exploreDawn();this.inRun=true;this.show('play');return;}
       if(cmd==='night'){game.skipEvening();this.show('play');return;}
       if(cmd==='play'){this.show('play');return;}
       if(cmd.includes('tape:')||cmd==='nextTape'){
@@ -140,7 +146,7 @@ async function boot(){
         game.tape=cmd==='nextTape'?tapes[(tapes.indexOf(game.tape)+1)%tapes.length]:cmd.slice(5);
         this.show('map');return;
       }
-      if(cmd.startsWith('make:')||cmd==='listen'||cmd==='record'||cmd==='gun'||cmd==='reload'){
+      if(cmd.startsWith('make:')||cmd==='listen'||cmd==='record'||cmd==='gun'||cmd==='swap'||cmd==='reload'){
         this.show('play');this.act(cmd.replace('make:',''));return;
       }
       if(cmd==='fullscreen'){
@@ -173,6 +179,7 @@ async function boot(){
         case 'call':game.call();break;
         case 'can':case 'flash':case 'snare':case 'flour':case 'brace':case 'drop':case 'lure':game.build(action);break;
         case 'gun':game.gun.toggle();break;
+        case 'swap':game.gun.swap();break;
         case 'reload':game.gun.reload();break;
         case 'fire':game.gun.fire();break;
         case 'cancel':game.build(null);break;
@@ -181,6 +188,7 @@ async function boot(){
       }
     }
   };
+  app.menuAudio=makeMenuAudio(app);
   const xr=makeXR(app,renderer,scene,rig),ui=makeInterface(app),input=makeInput(app,canvas);
   sound.volume(save.volume);sound.music(save.music);
 
@@ -218,6 +226,8 @@ async function boot(){
     posture.speed=h.speed;posture.distance=dt?h.moved:0;posture.tight=h.tight;
     const caught=game.phase==='caught'||game.phase==='lost',search=h.mode==='search'&&h.dwell>0;
     posture.sniff=caught?-1:h.sniff;
+    posture.caught=caught;posture.pry=h.pry;posture.refuge=posture.pry>=0?h.proof:h.blind;
+    posture.trap=h.trap;posture.trapAge=game.time-h.trapAt;posture.trapSide=h.trapSide;
     posture.alert=posture.sniff>=0?.83:h.alert;posture.stunned=smooth(0,.6,h.stun);posture.attack=game.attack;
     posture.voice=sound.jaw();posture.low=h.low;posture.xr=view.xr;posture.eye=view.xr?xr.eye:game.eye;
     posture.target=caught?posture.eye:search||h.mode==='watch'?h.stareAt:h.visible||h.proof?game.eye:null;

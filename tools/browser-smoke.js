@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright-core';
+import build from '../package.json' with {type:'json'};
+
+// Test the Pages artifact, not a dev server with a different URL base.
+const root=new URL(process.argv[2]||'https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/');
+const browser=await chromium.launch({channel:'chrome',args:[
+  '--autoplay-policy=document-user-activation-required',
+  // Hosted Windows runners have no display GPU. This checks compatibility, not FPS.
+  ...(process.platform==='win32'?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']:[])
+]});
+try{
+  const page=await browser.newPage({viewport:{width:720,height:450}}),errors=[];
+  page.setDefaultTimeout(120000);
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+  page.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`)});
+  root.searchParams.set('build',build.version);
+  await page.goto(root.href,{waitUntil:'domcontentloaded'});
+  const play=page.getByRole('button',{name:'Survive the night'});
+  await play.or(page.locator('#retry:not([hidden])')).first().waitFor();
+  assert.deepEqual(errors,[]);
+  assert.ok(await play.isVisible(),'The farm did not load');
+  const sound=page.locator('.enable-sound');
+  if(await sound.isVisible()){
+    await sound.click();
+    await sound.waitFor({state:'hidden'});
+  }
+  await play.click();
+  await page.locator('#hud').waitFor();
+  await page.keyboard.down('w');
+  await page.keyboard.press('f');
+  await page.waitForFunction(()=>document.querySelector('#clock')?.textContent.includes(':'));
+  await page.keyboard.up('w');
+  await page.keyboard.press('m');
+  await page.locator('#atlas').waitFor();
+  assert.equal(await page.locator('button.recipe').count(),7);
+  await page.keyboard.press('m');
+  await page.locator('#hud').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.feedback').waitFor();
+  assert.ok((await page.locator('.feedback').innerText()).includes(`v${build.version}`));
+  const gl=await page.locator('#world').evaluate(c=>{
+    const g=c.getContext('webgl2');
+    return g&&!g.isContextLost()&&g.getError()===g.NO_ERROR&&g.getParameter(g.VERSION);
+  });
+  assert.ok(gl);
+  assert.deepEqual(errors,[]);
+  console.log(`${build.version} · ${process.platform} · Chrome ${browser.version()} · ${gl} · sunset, controls, journal, pause`);
+}finally{
+  await browser.close();
+}

@@ -1,35 +1,65 @@
 import * as T from 'three';
 import {Batch,radial,point,tau,random} from './mesh.js';
+import {upload} from './canopy.js';
+import {sunLayer,torchLayer} from '../sunlight.js';
+
+const stalk=0x77563a;
+
+// The recurved ends and five carpels affect both the silhouette and
+// the direction of the small highlight on the skin. Top at y=.041 m.
+function apple(b,mid,coarse=false) {
+  const warm=new T.Color(0xdbaa45),red=new T.Color(0x962012);
+  const tint=new T.Color(),n=point(),sides=coarse?8:20,rows=coarse?6:16;
+  for(let y=0;y<=rows;y++) {
+    const angle=y*Math.PI/rows,c=Math.cos(angle),s=Math.sin(angle);
+    for(let x=0;x<=sides;x++) {
+      const a=x*tau/sides,i=b.pos.length/3;
+      const ridge=(.014+.059*c*c)*Math.cos(5*a-.76*s);
+      const girth=.053*s*(1+ridge+.098*c);
+      const p=radial(mid,a,girth,.056*c-.015*c**19+.024*ridge*s*c);
+      const tilt=s*(1-4.87*c**18);
+      n.set(tilt*Math.cos(a),c+.082*(2*c*c-1),tilt*Math.sin(a)).normalize();
+      tint.lerpColors(warm,red,T.MathUtils.smoothstep(s*Math.cos(a)-.21*c,-.72,.36));
+      b.vertex(p,n,2+x/sides,y/rows,tint.getHex(),1.-.77*c**40);
+      if(x&&y)b.quad(i-sides-2,i-sides-1,i,i-1);
+    }
+  }
+  if(coarse)return;
+  const calyx=radial(mid,0,0,-.042);
+  for(let j=0;j<5;j++) {
+    const a=j*tau/5;
+    b.twig([calyx,radial(calyx,a,.004,-.002),radial(calyx,a+.31,.007,-.005)],
+      [.0024,.0015,.00012],4,j%2?0x623820:0x9c7945);
+  }
+}
 
 // Low boughs are close enough to look up through. A single instanced
 // growing tip carries its stems, translucent foliage and the ripe fruit.
-function sprig() {
+function sprig(coarse) {
   const b=new Batch(),r=random(927),base=point(0,0,0);
   const axis=[base,point(.28,.134,.007),point(.56,.155,-.023),point(.81,.082,-.11)];
-  const stalk=0x77563a;
   b.twig(axis,[.014,.009,.0054,.0029],5,stalk);
   function leaf(p,heading,slope,len) {
+    const tint=[0x51712e,0x73802f,0x8e9238,0x385832][Math.floor(r(0,4))];
+    const roll=r(-.51,.49),sag=r(.17,.62),w=r(.17,.244)*len;
+    const normal=point(),along=point(),side=point(),q=point();
     const start=b.pos.length/3;
-    const tint=[0x51712e,0x687a31,0x727437,0x43592c][Math.floor(r(0,4))];
-    const side=point(-Math.sin(heading),r(-.42,.42),Math.cos(heading));
-    const sag=r(.24,.59),w=r(.136,.212)*len;
-    const normal=point(),along=point(),q=point();
-    for(const t of [0,.32,.69,1]) {
-      const s=Math.sin(t*Math.PI),span=s*w;
+    for(const t of coarse?[0,.38,.71,1]:[0,.14,.213,.35,.536,.723,.84,1]) {
+      const s=Math.max(0,Math.sin((t-.143)*Math.PI/.857));
+      const span=t<=.14?.0012:Math.max(.00016,w*(1.25-.56*t)*s**.77);
       const mid=radial(p,heading,t*len,(slope*t-sag*t*t)*len);
       along.set(Math.cos(heading),slope-2*sag*t,Math.sin(heading));
-      const sides=t===0||t===1?0:1;
-      for(let j=-sides;j<=sides;j++) {
+      side.set(-along.z,roll+t*Math.sin(heading+t*5)*.52,along.x).normalize();
+      const i=b.pos.length/3;
+      for(let j=-1;j<=1;j++) {
+        const curl=.39-.45*t+.076*Math.sin(19*t+j);
         q.copy(mid).addScaledVector(side,j*span);
-        q.y+=j*j*span*(.38-.51*t);
-        normal.crossVectors(side,along).addScaledVector(side,j*(.51*t-.38)).normalize();
-        // Negative U identifies a leaf; positive U is stationary wood or flesh.
-        b.vertex(q,normal,j-2,t,tint,.6+.37*s+.35*t);
+        q.y+=j*j*span*curl;
+        normal.crossVectors(side,along).addScaledVector(side,-j*curl).normalize();
+        b.vertex(q,normal,j-2,t,t<.14?stalk:tint,.6+.35*s+.33*t);
       }
+      if(i!==start){b.quad(i-3,i-2,i+1,i);b.quad(i-2,i-1,i+2,i+1);}
     }
-    const i=start;
-    b.index.push(i,i+2,i+1,i,i+3,i+2,i+4,i+5,i+7,i+5,i+6,i+7);
-    b.quad(i+1,i+2,i+5,i+4);b.quad(i+2,i+3,i+6,i+5);
   }
   for(let j=0;j<6;j++) {
     const k=Math.floor(j/2),sign=j%2?1:-1,a=sign*r(.64,1.28);
@@ -45,30 +75,20 @@ function sprig() {
     if(j!==3)continue;
     const top=radial(bud,-a,.014,-.036);
     b.twig([bud,radial(bud,-a,.013,-.012),top],[.0019,.0021,.0026],4,stalk);
-    const mid=radial(top,0,0,-.041),warm=new T.Color(0xdeb438),blush=new T.Color(0x99280c);
-    const tint=new T.Color(),n=point();
-    for(let y=0;y<=7;y++) {
-      const angle=y*Math.PI/7,s=Math.sin(angle),c=Math.cos(angle);
-      for(let x=0;x<=12;x++) {
-        const a=x*tau/12,i=b.pos.length/3;
-        n.set(s*Math.cos(a),c,s*Math.sin(a));
-        const p=radial(mid,a,.053*s*(1+.065*c),.056*c-.015*c**19);
-        tint.lerpColors(warm,blush,T.MathUtils.smoothstep(n.x-.3*c,-.41,.3));
-        b.vertex(p,n,2+x/12,y/7,tint.getHex(),y?1:.31);
-        if(x&&y)b.quad(i-14,i-13,i,i-1);
-      }
-    }
+    apple(b,radial(top,0,0,-.041),coarse);
   }
   return b.geometry();
 }
 
-export function fruitwood(group,sites,weather) {
+function surface(weather) {
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.59,side:T.DoubleSide});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.clock=weather.time;
     shader.vertexShader='uniform float clock; varying vec2 blade;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       blade=uv;
+      // Rotate the freckles to avoid a repeated mark on each windfall.
+      if(uv.x>1.9)blade.x+=fract(dot(instanceMatrix[3].xz,vec2(.153,2.319)));
       if(uv.x<0.){
         float phase=dot(instanceMatrix[3].xz,vec2(.67,.48))+position.x*5.;
         transformed.y+=.017*uv.y*uv.y*sin(2.83*clock+phase);
@@ -84,8 +104,19 @@ export function fruitwood(group,sites,weather) {
           float rib=saturate((.038-dist)/w+.5)*min(1.,.076/w);
           float vein=saturate((.04-abs(fract(at)-.5))/fw+.5)*min(1.,.08/fw);
           float ridge=.57*rib+.23*vein;
-          diffuseColor.rgb*=1.+ridge*vec3(1.19,.84,.75);
+          if(dist>1.-.021*abs(fract(blade.y*42.)-.34)*saturate(1.-fw*3.))discard;
+          diffuseColor.rgb*=.98+.07*sin(31.*blade.y+dist*3.1)+ridge*vec3(1.19,.84,.75);
           roughnessFactor=gl_FrontFacing?.44:.74;
+        }else if(blade.x>1.9){
+          vec2 cell=vec2(92.,49.)*blade;
+          float theta=6.283185*blade.x,streak=sin(41.*theta+sin(11.*blade.y));
+          vec2 tile=floor(cell);tile.x=mod(tile.x,92.);
+          vec2 id=fract(vec2(dot(tile,vec2(.7731,.031)),dot(tile,vec2(.3137,.6571))));
+          float d=length(fract(cell)-.18-id*.64);
+          float lint=(1.-smoothstep(.07,.16,d))*step(.27,id.y)*(1.-smoothstep(.22,.97,w*92.));
+          diffuseColor.rgb*=1.+.108*sin(theta*7.+blade.y*9.)+.153*streak*saturate(1.-w*93.);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.59,.21),lint*.53);
+          roughnessFactor=.294+.07*sin(theta*3.+blade.y*13.)+.28*lint;
         }
       `)
       .replace('#include <lights_fragment_end>',`
@@ -106,14 +137,51 @@ export function fruitwood(group,sites,weather) {
         }
       `);
   };
-  const mesh=new T.InstancedMesh(sprig(),mat,sites.length),matrix=new T.Matrix4(),axis=new T.Euler(0,0,0,'YXZ');
-  const r=random(1731);
+  return mat;
+}
+
+export function windfalls(group,sites,mat) {
+  const b=new Batch();
+  apple(b,point());
+  b.twig([point(0,.041,0),point(.003,.056,.001),point(.011,.064,.004)],[.0026,.002,.0017],5,stalk);
+  const mesh=new T.InstancedMesh(b.geometry(),mat.fruit,sites.length),m=new T.Matrix4(),r=random(9531);
+  sites.forEach(([at,s],i)=>{
+    m.makeRotationFromEuler(new T.Euler(r(-.97,1.49),r(0,tau),r(-1.1,1.1)));
+    mesh.setMatrixAt(i,m.scale(point(s,s,s)).setPosition(at));
+    mesh.setColorAt(i,new T.Color(i%5?0xffddb7:0xa78a58));
+  });
+  mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+}
+
+export function fruitwood(group,sites,mat) {
+  mat.fruit=surface(mat.weather);
+  const small=sprig(true);
+  const shade=new T.InstancedMesh(small,mat.fruit,sites.length);
+  shade.layers.set(sunLayer);shade.layers.enable(torchLayer);shade.castShadow=true;
+  const close=new T.InstancedMesh(sprig(false),mat.fruit,sites.length);
+  const far=new T.InstancedMesh(small,mat.fruit,sites.length);
+  for(const m of [close,far]) {
+    m.receiveShadow=true;m.frustumCulled=false;
+    m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  }
+  group.add(close,far,shade);
+  const r=random(1731),matrix=new T.Matrix4(),axis=new T.Euler(0,0,0,'YXZ');
   sites.forEach(([at,a,lift],i)=>{
     axis.set(r(-.21,.21),-a,lift+r(-.13,.036));
     const size=r(.73,1.2);
     matrix.makeRotationFromEuler(axis).scale(point(size,size,size)).setPosition(at);
-    mesh.setMatrixAt(i,matrix);
+    shade.setMatrixAt(i,matrix);
   });
-  mesh.castShadow=mesh.receiveShadow=true;
-  group.add(mesh);
+  return (eye,sector,low)=>{
+    close.count=far.count=0;
+    // Keep centres, stem bearings and colours identical to the shadow
+    // grove. Only the sub-pixel calyx and intermediate rings drop out.
+    for(let i=0;i<sites.length;i++){
+      const p=sites[i][0],d=p.distanceToSquared(eye);
+      if(d>152**2||!sector.includes(p.x-eye.x,p.y-eye.y,p.z-eye.z,2.94))continue;
+      const pool=d<(low?9:16)**2?close:far;
+      shade.getMatrixAt(i,matrix);pool.setMatrixAt(pool.count++,matrix);
+    }
+    upload(close);upload(far);
+  };
 }

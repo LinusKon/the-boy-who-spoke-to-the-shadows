@@ -4,12 +4,12 @@ const gold=0xf2bd62,patina=0x8f5728,edge=0xffe399;
 const ring=new T.TorusGeometry(.034,.0045,7,28),flat=new T.Quaternion();
 
 // Reuse the same bow, medallion and worn bit when the key is in the escutcheon.
-export function key(k){
+export function key(k,mark='emblem'){
   k.stamp(ring,'metal',gold,0,0,0,1,1,1,flat);
   for(const s of [-1,1]){
     k.line('metal',patina,[[0,-.035,0],[s*.024,-.036,0],[s*.035,-.021,0],[s*.034,0,0]],.003);
     k.ball('metal',edge,s*.034,0,0,.011);
-    k.panel('emblem',0xffdf8e,0,-.006,s*.005,.048,.048,s<0?Math.PI:0);
+    k.panel(mark,0xffdf8e,0,-.006,s*.005,.048,.048,s<0?Math.PI:0);
   }
   k.at(0,-.006,0,0,()=>{
     k.cyl('metal',gold,0,0,0,.027,.008,1,26);
@@ -52,6 +52,31 @@ function tie(k){
     k.drape(red,5,18,(u,v)=>[.022*(u-.5),.015-.165*Math.sin(Math.PI*v),-.037+.087*Math.sin(Math.PI*v)+.023*Math.sin(2*Math.PI*v)],'linen',.022,.33);
   });
   k.at(-.66,-.135,-.032,-1.97,()=>key(k),-.24,-.08);
+}
+
+// The plank overhangs the last joist by ten centimetres. An old bent
+// nail holds the cord just past the rough end grain, above the swim steps.
+export function jettyKey(k){
+  const tar=0x3c3328,flax=0xae7742;
+  const peg=k.cluster('fisher.mooring',11,()=>{
+    k.line('iron',0x81502d,[[0,.128,-.134],[0,.087,-.134],[0,.08,-.053],
+      [0,.072,-.017],[0,.083,-.007]],.008);
+    k.ball('iron',0xcc8849,0,.084,-.007,.022,.011,.023);
+    for(let i=0;i<4;i++)k.at(0,.075,-.022-i*.008,0,()=>{
+      k.stamp(ring,'linen',tar,0,0,0,.31,.31,.72,flat);
+    });
+    k.line('linen',tar,[[-.009,.079,-.041],[-.009,.053,-.023],[-.002,.034,-.027],
+      [.011,.018,-.017],[.004,.032,-.01],[.008,.055,-.013],[.011,.075,-.03]],.0044);
+    for(let i=0;i<5;i++)k.cyl('linen',i===2?tar:flax,0,.054+i*.003,-.021,.011,.0032);
+    for(let i=0;i<6;i++)k.line('linen',i%2?flax:tar,[[.007,.055,-.02],[.023,.04,-.012],
+      [.023+k.rand()*.02,.011+k.rand()*.024,-.034+k.rand()*.038]],.0016);
+  },true);
+  const bow=k.cluster('fisher.key',0,()=>key(k,'fish'),true);
+  peg.add(bow);
+  bow.position.set(0,.005,-.003);
+  bow.rotation.set(-.57,-.26,-.136,'YXZ');
+  k.space.quest.copper=k.point(0,0,0);
+  return taken=>{bow.visible=!taken;};
 }
 
 export function swingKey(k,anchor){

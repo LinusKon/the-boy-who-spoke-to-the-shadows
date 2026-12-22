@@ -6,10 +6,10 @@ export const start = {x:50.68, y:.22, z:91.4, yaw:.95, pitch:-.09};
 export const warning = 'It’s getting dark. I should get ready for the night.';
 export const materials = {cord:'Twine', can:'Tins', flash:'Flash cube', flour:'Flour', wedge:'Oak wedges'};
 export const recipes = {
-  can: {name:'Tin tripwire', hint:'Crouch to cross your wire silently.', parts:{cord:1,can:1}, delay:2.8},
+  can: {name:'Tin tripwire', hint:'Knock it flat. Crouch to cross silently.', parts:{cord:1,can:1}, delay:3.65},
   flash: {name:'Flash trap', hint:'Blind it. Make it lose your trail.', parts:{cord:1,flash:1}, delay:6.5},
-  snare: {name:'Braided snare', hint:'Slow it down while you run.', parts:{cord:2}, delay:.58},
-  flour: {name:'Flour sack', hint:'Block its view. Follow the prints.', parts:{cord:1,flour:1}, delay:.47},
+  snare: {name:'Braided snare', hint:'Catch a claw. Leave it limping.', parts:{cord:2}, delay:1.65},
+  flour: {name:'Flour sack', hint:'Block its view. Follow the prints.', parts:{cord:1,flour:1}, delay:.76},
   brace: {name:'Door jam', hint:'Hold a shut door until it breaks in.', parts:{cord:1,wedge:1}},
   drop: {name:'Deadfall', hint:'Hang oak above a single door. It strikes from overhead.', parts:{cord:1,wedge:1}, delay:4.4},
   lure: {name:'Wall knocker', hint:'Lure it away. Four knocks after dark.', parts:{can:1,wedge:1}}

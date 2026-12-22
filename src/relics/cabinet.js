@@ -1,9 +1,26 @@
-import * as T from 'three';
+import {padlock} from './lock.js';
 import {hurricane} from '../interior/lanterns.js';
 import {pinned} from './print.js';
-import {key} from './key.js';
 
 const walnut=0x985d3b,dark=0x623825,honey=0xc28755,brass=0xd8a25c,iron=0x45392c;
+
+// Bath sheets, pillow slips and one odd tea towel, never two the same. Each
+// row: cloth, colour, layers, middle, width, height, depth, angle.
+const laundry=[
+  [['linen',0xcdbd9c,3,.612,.392,.083,.243,-.021],['ticking',0xb3b2a2,2,.634,.341,.049,.226,.064]],
+  [['linen',0xd8ccb0,4,.768,.401,.094,.246,.012],['linen',0xa9b1a4,2,.781,.374,.052,.231,-.038],
+    ['ticking',0xbdb297,3,.762,.388,.071,.24,.041],['linen',0xb99b88,2,.79,.305,.038,.198,-.107]],
+  [['ticking',0xa7afae,2,.655,.364,.058,.235,.03],['linen',0xdccfae,3,.641,.327,.067,.219,-.052],
+    ['linen',0xc2ab8c,1,.676,.246,.024,.184,.151]],
+];
+function folded(k,y,cloth,color,layers,x,w,h,d,turn){
+  for(let i=0;i<layers;i++){
+    // The open edges step back. The lowest fold is flattened by the rest.
+    const step=i/layers,skew=.011*Math.sin(i*2.3+w*40);
+    k.soft(cloth,color,x+skew,y+h*(i+.5)/layers,.179-.006*step,w*(1-.024*step),h/layers*1.09,d*(1-.03*step),0,turn+skew*.8);
+  }
+  return y+h;
+}
 
 function carcass(k){
   k.shade(.35,.18,2.1,.95);
@@ -47,11 +64,8 @@ function carcass(k){
   for(let i=0;i<3;i++){
     const y=.863+i*.365;
     k.box('varnish',honey,.7,y,.17,.657,.031,.297);
-    const n=i===1?4:2;
-    for(let j=0;j<n;j++){
-      const x=i===1?.775:.621;
-      k.soft(j%2?'ticking':'linen',j%2?0xbab39a:0xd6c49d,x,y+.053+.066*j,.18,.386,.072,.241,0,.045*j);
-    }
+    let top=y+.017;
+    for(const fold of laundry[i])top=folded(k,top,...fold);
   }
   for(const x of [.521,.776]){
     k.cyl('enamel',0xbbceb9,x,.65,.17,.095,.252,.87,24);
@@ -80,8 +94,12 @@ function sconce(k){
 
 function shutter(k){
   const middle=1.226;
-  k.panel('glass',0xb3ccbf,0,middle,.356,.645,1.36);
-  k.panel('streaks',0x8e816d,0,1.774,.358,.59,.247);
+  k.panel('glass',0xc5d8cf,0,middle,.356,.645,1.36);
+  k.panel('streaks',0xafac91,0,1.774,.358,.59,.247);
+  for(const s of [-1,1]){
+    k.panel('glass',0xe6fffb,s*.263,middle,.357,.007,1.22);
+    k.panel('glass',0xd5f1ef,0,middle+s*.605,.357,.531,.009);
+  }
   for(const s of [-1,1]){
     const x=s*.307;
     k.box('varnish',walnut,x,middle,.356,.069,1.382,.044);
@@ -96,63 +114,11 @@ function shutter(k){
       k.ball('metal',iron,x,y,.399,.016);
     }
   }
-  k.at(.112,1.397,.39,0,()=>{
-    k.box('varnish',dark,.086,.068,-.012,.19,.028,.022);
+  k.at(.128,1.408,.39,0,()=>{
+    k.box('varnish',dark,.087,.079,-.012,.19,.028,.022);
     k.panel('shade',0,0,-.007,-.003,.437,.254);
-    pinned(k,'washNote',.327,.155);
-  },0,-.083);
-  // Keeper on the left stile. The loose lock travels with the shutter.
-  k.box('metal',iron,-.31,1.199,.39,.078,.186,.019);
-  k.soft('metal',brass,-.31,1.204,.401,.054,.129,.008);
-  for(const y of [1.12,1.279])k.ball('metal',brass,-.31,y,.399,.011);
-  k.beam('metal',iron,-.31,1.225,.399,-.31,1.225,.448,.011);
-  const arc=[];
-  for(let i=0;i<11;i++)arc.push([-.31+.036*Math.cos(i*.314),1.199+.036*Math.sin(i*.314),.428]);
-  k.line('metal',0xc6b6a0,arc,.009);
-  for(const x of [-.346,-.274])k.cyl('metal',0xc6b6a0,x,1.178,.428,.009,.044);
-  k.soft('metal',brass,-.31,1.119,.428,.119,.097,.051);
-  for(const y of [1.084,1.154])k.box('metal',0x89602d,-.31,y,.454,.106,.005,.004);
-  k.ball('metal',iron,-.31,1.119,.454,.034,.038,.005);
-  k.box('metal',0x211810,-.31,1.112,.458,.008,.023,.005);
-}
-
-// A print on the *inside* of the glass. The first knock throws a hand
-// against the pane; its reflection, the pinned slip and the brass keeper
-// stay in front of it. When the shadow follows the boy the pane clears.
-function silvering(door){
-  const pane=document.createElement('canvas');pane.width=300;pane.height=640;
-  const c=pane.getContext('2d');
-  c.fillStyle='black';c.fillRect(0,0,300,640);
-  const hand=new Path2D(`M134 646 C135 531 106 455 89 419 C71 403 60 397 55 356
-    L31 275 Q27 251 37 259 L53 301 Q57 305 59 317 Q66 332 67 320
-    L52 259 L50 218 Q50 196 60 205 L66 221 L72 257 L86 303 Q92 320 91 294
-    L89 241 L94 186 Q99 163 106 178 L108 202 Q105 223 111 245 L110 300 Q113 312 119 301
-    L129 263 Q132 257 137 251 L149 212 Q157 199 162 213 L156 248 L145 280
-    Q130 341 141 343 Q147 345 158 335 L185 314 Q206 305 204 316 L183 338
-    Q158 356 148 378 Q132 395 134 414 L216 646 Z`);
-  c.fillStyle='white';c.shadowColor='white';c.shadowBlur=10;c.fill(hand);
-  const mat=new T.MeshStandardMaterial({map:new T.CanvasTexture(pane),color:0x716d5e,roughness:.5});
-  const press={value:0};
-  mat.onBeforeCompile=sh=>{
-    sh.uniforms.press=press;
-    sh.fragmentShader='uniform float press;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
-      vec2 uv=vMapUv;
-      vec2 d=(uv-vec2(.4,.49))*vec2(2.,3.);
-      float grey=mix(.094,.73,press)*exp(-.64*dot(d,d));
-      float hand=textureLod(map,uv+vec2(-.014,.106)*(1.-press),mix(4.9,1.18,press)).r;
-      float trace=1.-.97*hand;
-      diffuseColor.rgb*=grey*trace;
-      totalEmissiveRadiance+=vec3(.042,.053,.057)*grey*trace;
-    `);
-  };
-  const back=new T.Mesh(new T.PlaneGeometry(.635,1.329),mat);
-  back.position.set(0,1.226,.349);door.add(back);
-  return (gun,time)=>{
-    back.visible=gun.clearAt<0;
-    if(!back.visible||gun.touched<0){press.value=0;return;}
-    const t=time-gun.touched;
-    press.value=T.MathUtils.smoothstep(t,.106,.244)*(1.-.73*T.MathUtils.smoothstep(t,1.3,5.4));
-  };
+    pinned(k,'washNote',.35,.17);
+  },0,-.053);
 }
 
 export function cupboard(k,model,carton){
@@ -171,16 +137,11 @@ export function cupboard(k,model,carton){
   model.rotation.set(Math.PI/2,Math.PI/2,-.077,'ZYX');
   frame.add(model);
   const door=k.cluster('heron.front',20,()=>shutter(k),true);
-  const lockKey=k.cluster('heron.in-lock',0,()=>key(k),true);
-  lockKey.position.set(-.31,1.119,.573);lockKey.rotation.set(Math.PI/2,0,0);
-  door.add(lockKey);
-  const closed=door.position.x,cast=silvering(door);
+  const lock=padlock(k,frame,door,-.322,1.218,.436);
+  const closed=door.position.x;
   return (gun,time)=>{
-    const opened=gun.unlocked>=0;
-    const slide=opened?T.MathUtils.smoothstep(time-gun.unlocked,.09,.74):0;
+    const slide=lock(gun.unlocked,gun.testedAt,time);
     door.position.x=closed-.695*slide;
-    lockKey.visible=opened;
-    cast(gun,time);
-    model.visible=gun.clearAt>=0&&!gun.taken;
+    model.visible=!gun.heron;
   };
 }

@@ -11,9 +11,9 @@ function support({put}){
     fingers.push([[9-short,-51,z,r,12],[22,-44-short,z-3,r,10.2],[28,-25-short,z-6,r*.96,r],
       [25,-10-h,z-10,r*.86,r*.83],[19,1+h,z-13,r*.86,r*.8]]);
   }
-  glove(put,wrist,axis,[[-51,-75,43,32,22],[-32,-60,19,38,20],[-13,-54,5,40,16],[2,-51,-2,39,14]],fingers);
+  const palm=glove(put,wrist,axis,[[-51,-75,43,32,22],[-32,-60,19,38,20],[-13,-54,5,40,16],[2,-51,-2,39,14]],fingers);
   thumb(put,[[-56,-79,44,14,14],[-47,-65,34,21,19],[-38,-44,18,20,17],[-33,-28,4,15,14],
-    [-30,-17,-10,13,12],[-28,-9,-26,11,11],[-24,-3,-42,10.7,10]],[-1,0,0]);
+    [-30,-17,-10,13,12],[-28,-9,-26,11,11],[-24,-3,-42,10.7,10]],[-1,0,0],undefined,palm);
 }
 function firing({put}){
   const axis=[0,1,0],wrist=sleeve(put,[56,-59,220],[.47,-.38,.79],axis);
@@ -25,38 +25,38 @@ function firing({put}){
   }
   // The forefinger rotates on its own pivot inside this knuckle.
   fingers.push([[32,-29,119,10,13],[32,-29,111,10,11],[31,-30,105,9.6,9]]);
-  glove(put,wrist,axis,[[45,-50,198,32,21],[37,-46,179,39,21],[33,-46,156,41,19],[32,-49,136,38,16]],fingers);
+  const palm=glove(put,wrist,axis,[[45,-50,198,32,21],[37,-46,179,39,21],[33,-46,156,41,19],[32,-49,136,38,16]],fingers);
   thumb(put,[[40,-39,195,11,10],[33,-22,174,17,17],[24,-13,157,18,18],[14,-6,147,16,15.5],
-    [3,-1,138,14,13],[-4,0,134,12,11]],axis,-.48);
+    [3,-1,138,14,13],[-4,0,134,12,11]],axis,-.48,palm);
 }
 function loading({put}){
-  const axis=[0,1,0],wrist=sleeve(put,[-74,-26,79],[-.83,-.51,.25],axis);
+  const axis=[0,1,0],wrist=sleeve(put,[-74,-26,79],[-.3,-.81,.51],axis,480);
   // The index presses the brass head. The opposing thumb bears on the lip,
   // not the red paper, so neither finger has to enter the chamber to seat it.
-  glove(put,wrist,axis,[[-63,-19,69,31,22],[-52,-12,60,34,20],[-36,-7,53,38,19],[-20,-4,47,38,16]],[
+  const palm=glove(put,wrist,axis,[[-63,-19,69,31,22],[-52,-12,60,34,20],[-36,-7,53,38,19],[-20,-4,47,38,16]],[
     [[-22,-30,50,9,12],[-9,-27,46,8.6,9.3],[-1,-23,39,8.3,8.1],[-1,-22,30,7.9,7.7],[-11,-21,24,7.4,7.2]],
     [[-17,-13,51,9.6,13.5],[-2,-11,47,9.3,10.7],[9,-8,39,9,9.1],[10,-8,27,8.4,8.6],[2,-10,20,8.2,8.1]],
     [[-16,5,48,10,14],[-1,7,44,9.8,11],[14,8,37,9.3,9.5],[17,7,25,8.7,8.5],[10,5,16,8.3,8.2]],
     [[-22,22,37,10,12],[-6,26,30,9.8,10.1],[6,25,17,9.7,9.7],[10,17,6,8.9,9.2],[7,6.4,-2.4,8.8,8.5]]
   ]);
   thumb(put,[[-67,-24,69,12,12],[-53,-21,54,19,17],[-40,-19,40,17,16],[-29,-15,29,13,13],
-    [-19,-11,21,11.7,11.3],[-9,-7,18,10.6,10.1]],[0,1,0]);
+    [-19,-11,21,11.7,11.3],[-9,-7,18,10.6,10.1]],[0,1,0],undefined,palm);
 }
 
 // Right hand, lens towards -Z. The fingertips curl around the far cheek
 // of the 58 mm case and the thumb pad settles onto the ridged rocker.
 export function torchHand(mats){
   const grip=shapes(mats,({put})=>{
-    const axis=[0,0,-1],wrist=sleeve(put,[55,-47,55],[.14,-.78,.61],axis,true);
+    const axis=[0,0,-1],wrist=sleeve(put,[55,-47,55],[.14,-.78,.61],axis,110);
     const fingers=[];
     for(let i=0;i<4;i++){
       const z=40-19*i,r=[8.8,9.6,10.1,9.8][i],rise=[-6,2,6,3][i];
       fingers.push([[13,-39,z,r,11.8],[-8,-38,z-1,r,10.3],[-28,-27,z-2,r*.96,9.6],
         [-38,-8+rise*.34,z-4,r*.9,9.1],[-36,9+rise,z-6,r*.88,8.6]]);
     }
-    glove(put,wrist,axis,[[49,-37,39,32,21],[37,-34,25,36,18],[26,-36,16,39,15],[16,-39,11,38,13]],fingers);
+    const palm=glove(put,wrist,axis,[[49,-37,39,32,21],[37,-34,25,36,18],[26,-36,16,39,15],[16,-39,11,38,13]],fingers);
     thumb(put,[[55,-44,51,15,14],[48,-26,34,23,20],[44,-5,15,24,18],[38,17,-3,19,16],
-      [27,33,-18,14.8,13.4],[12,43,-32,12.8,12],[1,47,-46,11.4,10.9]],[0,1,1],-.53);
+      [27,33,-18,14.8,13.4],[12,43,-32,12.8,12],[1,47,-46,11.4,10.9]],[0,1,1],-.53,palm);
   });
   grip.scale.setScalar(.001);return grip;
 }
@@ -72,13 +72,13 @@ export function paperHand(mats){
       fingers.push([[x,y,-9,r,11],[x+14,y+rise,-10,r,r],[x+34,y+rise+7,-8,r*.93,r*.9],
         [end-10,y+rise+8,-7,r*.87,r*.85],[end,y+rise+6,-6,r*.84,r*.82]]);
     }
-    glove(put,wrist,axis,[[-201,-196,23,30,22],[-191,-175,10,32,20],[-182,-157,-2,36,17],[-174,-143,-8,36,14]],fingers);
+    const palm=glove(put,wrist,axis,[[-201,-196,23,30,22],[-191,-175,10,32,20],[-182,-157,-2,36,17],[-174,-143,-8,36,14]],fingers);
     thumb(put,[[-207,-211,30,10,11],[-194,-194,33,17,18],[-181,-174,30,21,17],[-167,-151,24,17,15],
-      [-151,-130,18,13.2,12.6],[-136,-118,14,11.7,10.5],[-119,-110,12.5,11.3,10.1]],[-.64,.77,0],.68);
+      [-151,-130,18,13.2,12.6],[-136,-118,14,11.7,10.5],[-119,-110,12.5,11.3,10.1]],[-.64,.77,0],.68,palm);
   });
   grip.scale.setScalar(.001);grip.visible=false;return grip;
 }
-export function hands(mats,gun){
+export function hands(mats){
   const left=shapes(mats,support),right=shapes(mats,firing),pinch=shapes(mats,loading);
   const index=shapes(mats,({put})=>pivot(put,[[1,2,13,9,9],[0,0,0,10.3,10.6],[-6,-9,-18,9.9,9.8],
     [-17,-15,-34,9.3,9.5],[-30,-18,-39,8.3,8.4],[-42,-19,-34,8.2,8.3]],[0,1,0]));
@@ -86,6 +86,6 @@ export function hands(mats,gun){
     [-17,0,-36,11.6,11.3],[-16,-2,-55,10.8,10.8]],[0,1,0],-.62));
   tip.position.set(-4,1,136);index.position.set(32,-29,100);
   pinch.scale.setScalar(.93);
-  right.add(tip,index);gun.body.add(right);gun.tube.add(left,pinch);
-  return {left,thumb:tip,index,pinch};
+  right.add(tip,index);
+  return {left,right,thumb:tip,index,pinch};
 }

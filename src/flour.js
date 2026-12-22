@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {smooth} from './rules.js';
+import {groundAt} from './struggle.js';
 
 // A single batch per effect. The alpha lives on each vertex so a new print or
 // a second spill never restarts the fade on an old one.
@@ -119,8 +120,9 @@ function vapor(ctx){
 
 export function powder(scene,space,sheet){
   const prints=trail(scene,space,sheet),billows=22;
-  // Each supply can burst once. All live clouds share a single lit draw.
-  const capacity=space.loot.filter(o=>o.kind==='flour').length;
+  // Each supply can burst once. Allow one extra low plume from a body
+  // hitting dry boards or dirt. Both use the same shadowed draw.
+  const capacity=space.loot.filter(o=>o.kind==='flour').length+1;
   const {mesh,p,color,normal}=batch(scene,sheet(192,192,vapor),capacity*billows);
   mesh.renderOrder=2;
   const up=new T.Vector3(),right=new T.Vector3(),towards=new T.Vector3();
@@ -128,8 +130,11 @@ export function powder(scene,space,sheet){
   function update(game){
     prints.update(game);
     mesh.visible=false;
-    if(!game.clouds?.length)return;
-    towards.copy(game.look).negate();right.set(Math.cos(game.yaw),0,-Math.sin(game.yaw));up.crossVectors(towards,right);
+    const h=game.hunter,hit=groundAt(h.trap),t=game.time-h.trapAt-hit;
+    const fall=hit>0&&t>=0&&t<1.44&&game.eye.distanceToSquared(h.feet)<32**2;
+    if(!game.clouds.length&&!fall)return;
+    const yaw=game.yaw+game.shoulder;
+    towards.copy(game.look).negate();right.set(Math.cos(yaw),0,-Math.sin(yaw));up.crossVectors(towards,right);
     let k=0;
     for(const cloud of game.clouds){
       const age=game.time-cloud.time;
@@ -147,7 +152,23 @@ export function powder(scene,space,sheet){
           const u=U[i]*c-V[i]*s,v=(U[i]*s+V[i]*c)*.84;
           p.setXYZ(k,x+u*right.x+v*up.x,y+v*up.y,z+u*right.z+v*up.z);
           normal.setXYZ(k,towards.x*.69+U[i]*right.x*.38,.65+towards.y*.55+V[i]*.29,towards.z*.69+U[i]*right.z*.38);
-          color.setW(k,alpha);
+          color.setXYZW(k,1,1,1,alpha);
+        }
+      }
+    }
+    if(fall){
+      const feet=h.feet,surface=space.surface(feet.x,feet.y,feet.z);
+      const dry=surface!=='water'&&surface!=='mud';
+      const pulse=(1-Math.exp(-12*t))*smooth(1.44,.24,t),spread=1-Math.exp(-3.7*t);
+      for(const seed of seeds){
+        const d=seed.radius*(.22+.96*spread),r=(.13+.35*spread)*(.88+.26*seed.spin);
+        const x=feet.x-.36*Math.sin(h.yaw)+d*Math.sin(seed.angle),z=feet.z-.36*Math.cos(h.yaw)+d*Math.cos(seed.angle);
+        const y=feet.y+.058+pulse*seed.lift*(dry?.21:.14);
+        for(let i=0;i<4;i++,k++){
+          const u=r*U[i],v=r*V[i]*.57;
+          p.setXYZ(k,x+u*right.x+v*up.x,y+v*up.y,z+u*right.z+v*up.z);
+          normal.setXYZ(k,towards.x,.9,towards.z);
+          color.setXYZW(k,dry?.62:.49,dry?.46:.52,dry?.29:.57,pulse*(dry?.18:.09));
         }
       }
     }

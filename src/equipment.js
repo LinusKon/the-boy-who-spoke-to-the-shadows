@@ -6,49 +6,98 @@ import {fieldcraft, snag} from './fieldcraft.js';
 import {contactHeight, powder} from './flour.js';
 import {land, strikes} from './tins.js';
 import {mechanisms} from './ambush-art.js';
-import {nearby} from './armory/finishes.js';
+import {paint} from './armory/finishes.js';
 import {torchHand} from './armory/hands.js';
 
 const HALF=Math.PI/2, TAU=Math.PI*2;
-function sheet(width,height,paint){
+function sheet(width,height,draw){
   const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
-  paint(canvas.getContext('2d'));
+  draw(canvas.getContext('2d'));
   const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
   return tex;
 }
 
-function toolbox(){
-  const scratch=sheet(256,256,ctx=>{
-    ctx.fillStyle='#dddddd';ctx.fillRect(0,0,256,256);
-    for(let i=0;i<4500;i++){
-      ctx.fillStyle=i%2?'#615b521e':'#fffffe44';
-      ctx.fillRect(256*Math.random(),256*Math.random(),Math.random()**10*31+1,1.3);
+// One sheet for everything that isn't metal, so that wood, cord and enamel
+// still share a draw. Timber above, scuffed paint, then three-ply twine that
+// wraps along its length.
+const bay=.9;
+function stock(ctx,rand,oak){
+  ctx.drawImage(oak,210,130,966,483,0,0,1024,512);
+  ctx.fillStyle='#ddd';ctx.fillRect(0,512,1024,256);
+  for(let i=0;i<9000;i++){
+    ctx.fillStyle=i%2?'#615b521e':'#fffffe44';
+    ctx.fillRect(1024*rand(),512+255*rand(),rand()**10*31+1,1.3);
+  }
+  ctx.save();ctx.beginPath();ctx.rect(0,768,1024,256);ctx.clip();
+  ctx.fillStyle='#d6d0c4';ctx.fillRect(0,768,1024,256);
+  const lay=1024/48;
+  function strand(x,y,length,color,width){
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+    ctx.moveTo(x+(y-768)/4,y);ctx.lineTo(x+(y+length-768)/4,y+length);ctx.stroke();
+  }
+  for(let i=-4;i<50;i++)for(const [color,width,shift] of [['#6b5b4766',13,0],['#33271cd9',5,0],['#fffaf09c',4,-9]])
+    strand(i*lay+shift,768,256,color,width);
+  for(let i=0;i<5200;i++)strand(rand()*1100-70,768+rand()*250,12+rand()*50,i%3?'#5a472f3d':'#fffbee6e',.8);
+  ctx.restore();
+}
+function toolbox(finishes){
+  const sheet=paint(1024,1024,(ctx,rand)=>stock(ctx,rand,finishes.oak.map.image));
+  sheet.wrapS=T.RepeatWrapping;
+  const m=[new T.MeshStandardMaterial({map:sheet,bumpMap:sheet,bumpScale:.0011,vertexColors:true,roughness:.79}),finishes.scrap];
+  const size=new T.Vector3(),tint=new T.Color(),bright=new T.Color(0xbdb8ab);
+  let piece=0;
+  // Grain follows the longest side of each stick and closes across the ends.
+  function saw(g,shade){
+    g.computeBoundingBox();g.boundingBox.getSize(size);
+    const low=g.boundingBox.min.toArray(),extent=size.toArray(),{position:p,normal:n,uv}=g.attributes;
+    const length=extent.indexOf(Math.max(...extent)),start=piece*.618%1*Math.max(0,1-extent[length]/bay);
+    const lift=piece*.382%1*Math.max(0,1-2*Math.max(...extent.filter((_,i)=>i!==length))/bay);
+    const at=(i,axis)=>(p.array[i*3+axis]-low[axis])/bay;
+    for(let i=0;i<p.count;i+=3){
+      const face=[0,1,2].map(k=>Math.abs(n.array[i*3+k]+n.array[i*3+3+k]+n.array[i*3+6+k]));
+      const across=face.indexOf(Math.max(...face)),end=across===length;
+      const run=end?(length+1)%3:length,over=3-across-run;
+      for(let j=i;j<i+3;j++){
+        uv.setXY(j,start+at(j,run),.506+.488*(lift+2*at(j,over)));
+        if(end)shade[j]*=.62;
+      }
     }
-  });
-  const m=[new T.MeshStandardMaterial({map:scratch,vertexColors:true,roughness:.74}),
-    new T.MeshStandardMaterial({map:scratch,bumpMap:scratch,bumpScale:.0003,vertexColors:true,metalness:.56,roughness:.35})];
+  }
   return function build(draw){
     const parts=[[],[]];
-    const put=(g,x,y,z,color,metal=0,rx=0,ry=0,rz=0)=>{
-      g.rotateX(rx);g.rotateY(ry);g.rotateZ(rz);g.translate(x,y,z);
+    // finish: 0 paint, 1 metal, 2 timber, 3 cord
+    const put=(g,x,y,z,color,finish=0,rx=0,ry=0,rz=0)=>{
+      const rounded=g instanceof RoundedBoxGeometry,shape=g.parameters;
       // Index-less geometry lets a rounded case and a turned metal axle share a batch.
       if(g.index)g=g.toNonIndexed();
-      const tint=new T.Color(color),v=new Float32Array(g.attributes.position.count*3);
-      for(let n=0;n<v.length;n+=3)tint.toArray(v,n);
-      g.setAttribute('color',new T.BufferAttribute(v,3));parts[metal].push(g);
+      const {position:{count},normal,uv}=g.attributes,shade=new Float32Array(count).fill(1),v=new Float32Array(count*3);
+      piece++;
+      if(finish===2)saw(g,shade);
+      else if(finish===3){
+        const long=shape.path?shape.path.getLength():TAU*shape.radius,thick=shape.path?shape.radius:shape.tube;
+        for(let i=0;i<count;i++)uv.setXY(i,uv.getX(i)*long/(thick*112)+piece*.37,.005+.24*uv.getY(i));
+      }else if(!finish)for(let i=0;i<count;i++)uv.setXY(i,(piece%4+.01+.98*uv.getX(i))/4,.255+.24*uv.getY(i));
+      for(let i=0;i<count;i++){
+        tint.set(color).multiplyScalar(shade[i]);
+        if(rounded){
+          // Handling rubs the arris bright before it touches the face.
+          const edge=2.36*(1-Math.max(Math.abs(normal.getX(i)),Math.abs(normal.getY(i)),Math.abs(normal.getZ(i))));
+          if(finish===1)tint.lerp(bright,.4*edge);else tint.multiplyScalar(1+.42*edge);
+        }
+        tint.toArray(v,i*3);
+      }
+      g.setAttribute('color',new T.BufferAttribute(v,3));
+      g.rotateX(rx);g.rotateY(ry);g.rotateZ(rz);g.translate(x,y,z);
+      parts[finish===1?1:0].push(g);
     };
-    const box=(x,y,z,w,h,d,r,col,metal=0)=>put(r?new RoundedBoxGeometry(w,h,d,1,r):new T.BoxGeometry(w,h,d),x,y,z,col,metal);
-    const ring=(x,y,z,r,t,col,metal,axis=HALF)=>put(new T.TorusGeometry(r,t,5,28),x,y,z,col,metal,axis);
-    const turn=(x,y,z,a,b,h,col,metal,rot=0)=>put(new T.CylinderGeometry(a,b,h,24),x,y,z,col,metal,rot);
-    const wire=(pts,r,col,metal)=>put(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(v=>new T.Vector3(...v))),Math.max(8,pts.length*4),r,6),0,0,0,col,metal);
+    const box=(x,y,z,w,h,d,r,col,finish=0)=>put(r?new RoundedBoxGeometry(w,h,d,1,r):new T.BoxGeometry(w,h,d),x,y,z,col,finish);
+    const ring=(x,y,z,r,t,col,finish,axis=HALF,steps=28)=>put(new T.TorusGeometry(r,t,steps>28?8:5,steps),x,y,z,col,finish||3,axis);
+    const turn=(x,y,z,a,b,h,col,finish,rot=0,steps=24)=>put(new T.CylinderGeometry(a,b,h,steps),x,y,z,col,finish,rot);
+    const wire=(pts,r,col,finish)=>put(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(v=>new T.Vector3(...v))),Math.max(8,pts.length*4),r,6),0,0,0,col,finish||3);
     const group=new T.Group(); draw({put,box,turn,ring,wire});
     parts.forEach((list,i)=>{
       if(!list.length)return;
-      const mesh=new T.Mesh(mergeGeometries(list),m[i]);
-      if(draw===flashlight){
-        mesh.material=m[i].clone();mesh.material.defines.TORCH_BARREL=1;
-        mesh.material.onBeforeCompile=nearby;
-      }
+      const mesh=new T.Mesh(mergeGeometries(list),draw===flashlight?finishes.housing:m[i]);
       mesh.receiveShadow=true;mesh.castShadow=draw!==flashlight;group.add(mesh);
     });
     return group;
@@ -56,14 +105,14 @@ function toolbox(){
 }
 
 const ink=0x282721, steel=0xa9ab9d, brass=0xa38140, linen=0xd0bc8a;
-function tape({box,turn,ring}){
+function tape({box,turn,put}){
   box(0,.011,0,.193,.022,.128,.006,0x2b2b25);
   box(0,.022,-.008,.167,.002,.086,0,0x824531);
   box(0,.023,.003,.113,.002,.032,0,ink);
   box(0,.024,.045,.127,.005,.031,.003,0x302f2d);
   for(let side of [-1,1]){
     const x=side*.043;
-    ring(x,.025,.002,.012,.002,linen,0);
+    put(new T.TorusGeometry(.012,.002,5,28),x,.025,.002,linen,0,HALF);
     turn(x,.025,.002,.009,.009,.003,0x1a1615,1);
     for(let j=0;j<6;j++)box(x+Math.sin(j*TAU/6)*.009,.027,.002+Math.cos(j*TAU/6)*.009,.003,.001,.003,0,linen);
     for(let z of [-.053,.053])turn(side*.084,.023,z,.003,.003,.001,steel,1);
@@ -143,10 +192,10 @@ function shortwave(scene,build){
 function spool({turn,ring,wire}){
   turn(0,.069,0,.069,.066,.114,linen);
   for(const y of [.009,.124]){
-    turn(0,y,0,.079,.079,.013,0x895834);ring(0,y,0,.077,.002,0xdfb56e);
+    turn(0,y,0,.079,.079,.013,0xb0906e,2);
   }
   for(let i=0;i<18;i++)ring(0,.019+i*.0053,0,.067+i*.00013,.0028,i%3?0xbe9d65:linen,0,HALF+Math.cos(i)*.027);
-  turn(0,.13,0,.026,.026,.015,0x704928);turn(0,.139,0,.01,.01,.001,ink);
+  turn(0,.13,0,.026,.026,.015,0x8e7356,2);turn(0,.139,0,.01,.01,.001,ink);
   wire([[.068,.063,.018],[.087,.03,.065],[.09,.004,.102],[.039,.003,.105],[-.065,.003,.080]],.0028,linen);
 }
 function tin({put,turn,ring},s,half){
@@ -162,7 +211,7 @@ function tin({put,turn,ring},s,half){
     const dent=1-.047*Math.sin(Math.PI*p.getY(i)/top)*Math.max(0,Math.sin(a+.47*s))**19;
     p.setXYZ(i,p.getX(i)*dent,p.getY(i),p.getZ(i)*dent);
   }
-  outer.computeVertexNormals();put(outer,0,-half,0,s>0?0xc2bbb0:0x9b8c75,1);
+  outer.computeVertexNormals();put(outer,0,-half,0,s>0?0xe4dfd6:0xc9bda8,1);
   put(new T.LatheGeometry([new T.Vector2(.047,top),new T.Vector2(.045,.006)],36),0,-half,0,0x75664b,1);
   turn(0,.003-half,0,.047,.047,.005,0x4c4031,1);
   for(const k of [.004,top])ring(0,k-half,0,.048,.0026,steel,1);
@@ -234,7 +283,7 @@ function spill(space,model,t,time){
   model.settled=age>=.81;
 }
 function flash({box,turn,put}){
-  box(0,.027,0,.145,.052,.092,.008,0xb04429);
+  box(0,.027,0,.145,.052,.092,.008,0x97402f);
   box(0,.056,0,.103,.029,.094,.009,0x332f27);
   box(0,.109,0,.086,.095,.086,.009,0xbaab87,1);
   for(let i=0;i<4;i++){
@@ -247,24 +296,24 @@ function flash({box,turn,put}){
 }
 
 function flashlight({box,ring,turn}){
-  const barrel=0x454744, collar=0xb8ac91;
-  turn(0,0,0,.028,.029,.235,barrel,1,HALF);
-  turn(0,0,-.108,.03,.048,.073,barrel,1,HALF);
-  turn(0,0,-.161,.047,.048,.043,0x242b2d,1,HALF);
-  turn(0,0,-.184,.042,.042,.003,0xd7dbd2,1,HALF);
-  for(let i=0;i<6;i++)ring(0,0,-.143-i*.0076,.047,.0019,i===0||i===5?collar:barrel,1,0);
-  for(const z of [.105,.115,-.074,-.080])ring(0,0,z,.030,.0023,collar,1,0);
+  const barrel=0x3b3d3b, collar=0xb5b0a4,fine=64;
+  turn(0,0,0,.028,.029,.235,barrel,1,HALF,fine);
+  turn(0,0,-.108,.03,.048,.073,barrel,1,HALF,fine);
+  turn(0,0,-.161,.047,.048,.043,0x343737,1,HALF,fine);
+  turn(0,0,-.184,.042,.042,.003,0xd7dbd2,1,HALF,fine);
+  for(let i=0;i<6;i++)ring(0,0,-.143-i*.0076,.047,.0019,i===0||i===5?collar:barrel,1,0,fine);
+  for(const z of [.105,.115,-.074,-.080])ring(0,0,z,.030,.0023,collar,1,0,fine);
   for(let i=0;i<24;i++){
     const a=TAU*i/24;
-    turn(Math.sin(a)*.027,Math.cos(a)*.027,.026,.002,.002,.15,barrel,1,HALF);
+    turn(Math.sin(a)*.027,Math.cos(a)*.027,.026,.002,.002,.15,barrel,1,HALF,8);
   }
   box(0,.029,-.050,.028,.008,.042,.003,0x918874,1);
-  box(0,.034,-.048,.016,.005,.026,.002,0x302d26);
+  box(0,.034,-.048,.016,.005,.026,.002,0x302d26,1);
   for(let k=0;k<6;k++)box(0,.037,-.058+k*.004,.014,.001,.001,0,collar,1);
 }
 
 function spike({put,ring}){
-  put(new T.CylinderGeometry(.0125,.016,.25,7),0,.128,0,0x88694b);
+  put(new T.CylinderGeometry(.0125,.016,.25,7),0,.128,0,0xb39c80,2);
   for(let i=0;i<3;i++)ring(0,.19+i*.006,0,.016,.003,linen);
 }
 
@@ -279,12 +328,12 @@ function glintMap(){
 }
 
 export function makeEquipment(scene,space,finishes){
-  const build=toolbox(),tune=shortwave(scene,build);
+  const build=toolbox(finishes),tune=shortwave(scene,build);
   const gear=fieldcraft(build,sheet),drag=snag(scene,space,build);
   const flour=powder(scene,space,sheet);
   const pair=tinPair(build),mounted=mechanisms(build);
   const prop={cord:build(spool),can:pair.loose,flash:build(flash),cassette:build(tape),flour:gear.flour,wedge:gear.wedge};
-  const spikeMesh=build(spike),tiedWire=build(({box})=>box(0,.201,0,1,.006,.006,0,linen));
+  const spikeMesh=build(spike),tiedWire=build(({put})=>put(new T.TubeGeometry(new T.LineCurve3(new T.Vector3(-.5,.201,0),new T.Vector3(.5,.201,0)),1,.0032,6),0,0,0,0xe8d9b4,3));
   const recorder=build(deck),torch=build(flashlight);
   torch.add(torchHand(finishes));
   const matte=new T.MeshBasicMaterial({transparent:true,opacity:.63,depthWrite:false});

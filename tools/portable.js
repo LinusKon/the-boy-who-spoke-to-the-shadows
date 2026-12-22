@@ -20,7 +20,7 @@ const mime = {
   '.mp3': 'audio/mpeg', '.json': 'application/json', '.bin': 'application/octet-stream'
 };
 const files = (await readdir('public', {recursive: true, withFileTypes: true}))
-  .filter(file => file.isFile() && !file.name.startsWith('.') && file.name !== 'share.jpg')
+  .filter(file => file.isFile() && !file.name.startsWith('.') && file.name !== 'share.jpg' && file.name !== 'portrait.jpg')
   .map(file => relative('public', join(file.parentPath, file.name)).split(sep).join('/')).sort();
 const inline = new Map();
 const media = [];

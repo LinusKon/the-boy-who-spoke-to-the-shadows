@@ -504,7 +504,9 @@ export async function makeSound(space) {
         play(null,.44,[['cloth',.86,1.38],['corn',.34,1.31,.17]],{dry:true});
         break;
       case 'snare':
-        play(point,1.2,[['cloth',.82,rate],['branch',.66,.86,.11],['drag',.97,.71,.22]],{spatial:true});
+        play(point,.98,[['cloth',.82,rate],['branch',.63,.86,.11],['drag',.55,1.07,.16],
+          ['seam',.56,1.17,.52],['talon',.61,.77,.65],['flex',.69,.77,1.09],
+          ['branch',.85,.68,1.55],['skitter',.74,.89,1.62]],{spatial:true});
         break;
       case 'flour':
         play(point,1.38,[['pad',.84,.59],['cloth',.57,.88,.08],['hay',.9,.58,.13],['gust',.32,1.91,.14]],{spatial:true});
@@ -531,9 +533,31 @@ export async function makeSound(space) {
         play(point, 1.19, [['corn', .79, .62], ['branch', .84, .73*rate, .112],
           ['shadow', .91, .68*rate, .19], ['drag', .6, .51, .58]], {spatial:true, carry:true, ground:true});
         break;
-      case 'glass':
-        play(point, .93, [['steel',.36,1.21],['panel',.82,1.68,.211],['knock',.61,1.03,.213],['steel',.29,.78,.221],['lips',.16,.47,1.27]], {spatial:true});
+      case 'padlock':
+        play(point,.78,[['chain',.79,1.61],['steel',.81,.64,.083],['panel',.54,1.52,.091],
+          ['torch',.56,.93,.23],['steel',.67,.72,.308],['chain',.86,1.29,.35]],{spatial:true});
         break;
+      case 'knuckle':
+        play(point,.54,[['knock',.78,.79],['knock',.55,.72,.15],['knock',.6,.88,.46]],{spatial:true});
+        break;
+      case 'pry':
+        play(point,1,[['panel',1.07,rate],['talon',.72,.79,.032],['steel',.72,.57,.111],
+          ['flex',.88,.91,.18],['seam',.63,.73,.28]],{spatial:true,scare:true});
+        break;
+      case 'rip':
+        play(point,1.08,[['steel',.81,1.32],['branch',.67,1.11,.008],['glass',.28,.52,.045],
+          ['drag',.76,1.42,.099],['slam',.76,1.01,.425],['panel',.6,.81,.43]],{spatial:true,scare:true});
+        break;
+      case 'body': {
+        const s=options.surface,hard=s==='wood'||s==='rug'||s==='tile';
+        const bed=hard?'board':s==='water'?'water':s==='grass'||s==='corn'?'grass':'mud';
+        play(point,1.04,[['panel',hard?.94:.71,hard?.65:.78],['pad',1,.61,.008],
+          [bed,.86,.69,.014],['drag',.51,1.15,.04],[hard?'talon':'gravel',.47,rate,.16]],
+          {spatial:true,carry:true,ground:true});
+        nextThroat=1.76;
+        play(point,.63,[['lips',.67,.78],['gasp',.95,.61,.04]],{spatial:true,follow:true,rasp:true});
+        break;
+      }
       case 'bite':
         for(const voice of active)if(voice.follow||voice.breath)silence(voice);
         play(null,1.11,[['knock',1.08,1.4],['branch',.71,1.24,.007],['panel',1.44,.69,.01],['lips',.82,.62,.053],['drag',.39,.76,.06]],{dry:true,duration:.55});
@@ -590,8 +614,9 @@ export async function makeSound(space) {
         break;
       case 'thought':{
         const id=options.id;
-        const urgent=id==='run'||id==='second';
-        play(null,id==='still'?.53:urgent?.98:.87,[['mind.'+id]],
+        const urgent=id==='run'||id==='second'||id==='rush'||id==='trip';
+        const whisper=id==='still'||id==='noticed'||id==='scratched';
+        play(null,whisper?.63:urgent?.98:.87,[['mind.'+id]],
           {inner:innerId,dry:true,speech:true,double:id==='letter'?.155:urgent?.21:.062});
         break;
       }

@@ -1,17 +1,17 @@
 import * as T from 'three';
 import {Batch, point, radial, random, tau} from './mesh.js';
 import {waterY} from './terrain.js';
-import {fernFan} from './understory.js';
+import {windfalls} from './sprig.js';
 
 function thickets(group,field,space,mat,r) {
   const {x0,z0,x1,z1}=space.limits;
-  const leaves=new Batch(), logs=new Batch();
+  const logs=new Batch();
   const hedge=(x,z)=>{
     const y=field.height(x,z);
     if(y<waterY-.2)return;
     const h=r(1.9,4.1),a=r(0,tau);
-    for(let i=0;i<3;i++)leaves.spray(i?0:8,x,y-.31,z,4.5,h,a+i*1.07,0xa7b98a,r(.43,.81),.16,r(-.66,.66));
-    fernFan(leaves,x,field.surface(x,z)-.06,z,2.3,1.32,a+.36,.91,.19);
+    mat.crown.add(point(x,y-.06,z),a,1.93,h,0,.12);
+    mat.crown.add(point(x,field.surface(x,z)-.06,z),a+.36,1.57,1.32,3,.11);
   };
   for(let x=x0;x<=x1;x+=.91){hedge(x,z0-r(.35,1.86));hedge(x,z1+r(.42,1.85))}
   for(let z=z0;z<=z1;z+=.92){hedge(x0-r(.45,1.89),z);hedge(x1+r(.45,1.93),z)}
@@ -25,36 +25,51 @@ function thickets(group,field,space,mat,r) {
       logs.twig([q,radial(q,a,.08,r(.11,.57))],[.069,.008],4,0xd0a374);
       const foot=radial(p,a,r(.66,1.79),0);
       logs.twig([foot,radial(p,a,.61,.27),radial(p,a,.29,.81)],[.05,.13,.09],5,0x8a7660);
-      fernFan(leaves,foot.x,field.surface(foot.x,foot.z)-.04,foot.z,1.1,.78+.18*Math.sin(3*a),a,.95,.12);
+      foot.y=field.surface(foot.x,foot.z)-.04;
+      mat.crown.add(foot,a,.84,.78+.18*Math.sin(3*a),3,.12);
     }
     field.shade(x,z,2.2,.94);
   }
-  logs.add(group,mat.bark);leaves.add(group,mat.leaves,false);
+  logs.add(group,mat.bark);
 }
 
 function orchard(group,field,space,mat,r) {
-  const basket=new Batch(),bits=new Batch();
-  const y=field.height(94.8,117.4)+.26;
-  // The basket is lying on its side, wider at the open end.
-  const p=(t,a)=>point(94.8+t*.58,y+(.21+.095*t)*Math.cos(a),117.4+(.21+.095*t)*Math.sin(a));
-  for(let j=0;j<24;j++) {
-    const a=tau*j/24;
-    basket.twig([p(0,a),p(1,a)],[.029,.035],5,0xe5b47a);
+  const basket=new Batch(),sites=[];
+  const low=field.surface(94.8,117.4)+.218,high=field.surface(95.38,117.4)+.291;
+  // A tipped picker’s basket. The stakes bow outward; the rolled hoops
+  // and the thin cross-weave pass alternately inside and outside them.
+  const centre=t=>point(94.8+t*.58,low+t*(high-low),117.4);
+  const p=(t,a,d=0)=>{
+    const w=.21+.079*t+.035*Math.sin(2.93*t)+d,Y=w*Math.cos(a);
+    return centre(t).add(point(-Y*(high-low)/.58,Y,w*Math.sin(a)));
+  };
+  for(let j=0;j<28;j++) {
+    const a=tau*j/28;
+    basket.twig([p(0,a),p(.32,a),p(.63,a),p(1,a)],[.008,.009,.01,.011],5,0xe7bc7c);
   }
-  for(const t of [0,.065,.35,.84,.95,1]) {
-    const ring=[];
-    for(let j=0;j<=24;j++)ring.push(p(t,tau*j/24));
-    basket.twig(ring,ring.map(()=>.018),5,t===1?0xf4cb81:0x91715f);
+  for(let i=0;i<35;i++) {
+    const t=i/34,bound=i<2||i>31,radius=bound?.013:.009,ring=[];
+    for(let j=0;j<=56;j++){
+      const a=tau*j/56;
+      ring.push(p(t,a,bound?.006:Math.cos(14*a+i*Math.PI)*.015));
+    }
+    basket.twig(ring,ring.map(()=>radius),4,bound?0xb78b51:i%5===2?0xde9653:0xf9c782);
   }
-  basket.twig([point(94.78,y,117.4),point(94.81,y,117.4),point(94.82,y,117.4)],[.003,.23,.002],18,0xaa8e62);
+  for(const a of [1.12,1.12+Math.PI]){
+    const path=Array.from({length:13},(_,i)=>p(.887+.317*Math.sin(Math.PI*i/12),a+.34*Math.cos(Math.PI*i/12),.015));
+    basket.twig(path,path.map(()=>.012),6,0xf4c794);
+  }
+  basket.twig([centre(-.003),centre(.012),centre(.031)],[.002,.212,.002],24,0xb28c56);
   basket.add(group,mat.wood);
+  field.shade(95.12,117.4,1.34,.82);
+  field.flattened.push({body:{x0:94.83,x1:95.62,z0:117.21,z1:117.57}});
   for(let i=0;i<41;i++) {
-    const x=95.43+r(0,1.53),z=117.4+r(-.87,.89),y=field.height(x,z),s=r(.039,.064);
-    bits.twig([point(x,y,z),point(x,y+s,z),point(x,y+1.68*s,z),point(x,y+1.9*s,z)],
-      [.007,s,s*.81,.006],7,r()<.5?0xa64519:0xdeb438);
-    field.shade(x,z,.2,.87);
+    const x=95.47+r(0,1.47),z=117.4+r(-.69,.81),s=r(.039,.064),at=point(x,field.surface(x,z)+s*.83,z);
+    if(sites.some(([p,u])=>p.distanceToSquared(at)<(.052*u+s)**2))continue;
+    sites.push([at,s/.053]);field.shade(x,z,.21,.93);
   }
-  bits.add(group,new T.MeshStandardMaterial({vertexColors:true,roughness:.56}));
+  for(let i=0;i<3;i++)for(let j=-1;j<=1;j++)sites.push([p(.24+i*.26+.056*j,Math.PI+j*.53,-.074),.94]);
+  windfalls(group,sites,mat);
   const shards=new Batch();
   for(let j=0;j<26;j++) {
     const x=116.25+r(-.45,.52),z=84.55+r(-.6,.52),p=point(x,field.height(x,z)+.019,z);

@@ -45,8 +45,8 @@ function submerged(material,weather) {
   material.customProgramCacheKey=()=>`marsh.${shaderHook}`;
 }
 
-// Nymphaea. Keep the cheap atlas on the far bank. At a wader's eye
-// height the split, waxy rim and all the way down to the stem are visible.
+// Large Nymphaea have a rolled rim and submerged stem. The smaller pads
+// can share their wax, pigmentation and veins in the same draw call.
 function waterLilies(group,field,mat){
   const r=random(583),leaves=new Batch(),up=point(0,1,0);
   function flower(p,scale){
@@ -86,9 +86,15 @@ function waterLilies(group,field,mat){
           float turn=2.86479*atan(p.y,p.x+.00001)+(.28+.16*r)*r;
           float w=max(.014,fwidth(turn));
           float vein=smoothstep(.5-w,.5,abs(fract(turn)-.5))*.014/w;
-          diffuseColor.rgb*=.49+.95*cells+.73*vein;
+          diffuseColor.rgb*=.4+1.11*cells+.73*vein;
+          // Grazed, sun-scorched and splashed: brown lesions gather towards
+          // the rim, and a film of mud dries where the pad dips.
+          vec3 scar=texture2D(mottle,p*.137+diffuseColor.rb*2.7).rgb;
+          float worn=smoothstep(.612,.705,scar.b*.72+cells*.28+.085*r*r);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.074,.047,.019)*(.5+cells),.82*worn);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.095,.064),.24*(1.-smoothstep(.4,.52,scar.b))*(1.-.5*r));
           diffuseColor.rgb*=gl_FrontFacing?vec3(1.):vec3(1.6,.32,.59);
-          roughnessFactor=.18+.34*cells;
+          roughnessFactor=.18+.34*cells+.31*worn;
         }
       `);
   };
@@ -115,7 +121,7 @@ function waterLilies(group,field,mat){
       path.push(p);
       leaves.twig(path,[.004,.004,.004,.0038,.0036,.0036],3,0x312c18);
       if(spots.length===4||spots.length===17){flower(p,.08+r()*.041);continue;}
-      const tint=r()<.16?0xa79447:r()<.47?0x719147:0x4a702f;
+      const tint=r()<.16?0x91824a:r()<.47?0x69824b:0x4a6638;
       const cut=r(.02,.47),base=leaves.pos.length/3,roll=r(.017,.35);
       leaves.vertex(p,up,-2,0,tint,.63);
       for(let j=0;j<=17;j++){
@@ -132,13 +138,149 @@ function waterLilies(group,field,mat){
       }
     }
   }
+  const scatter=random(8805);
+  function small(x,z,radius) {
+    if(field.surface(x,z)>waterY-.016)return;
+    const p=point(x,waterY+scatter(.003,.009),z),a=scatter(0,tau),cut=scatter(.08,.58);
+    const base=leaves.pos.length/3,tint=scatter()<.17?0x8f784b:scatter()<.51?0x566c3e:0x6b7d48;
+    leaves.vertex(p,up,-2,0,tint,.56);
+    for(let j=0;j<=12;j++) {
+      const b=cut*.5+(tau-cut)*j/12,t=b+a;
+      const roll=.031+.124*Math.max(0,Math.sin(t*3))**6;
+      const width=radius*(1.-.092*Math.cos(b))*scatter(.96,1.04);
+      leaves.vertex(radial(p,t,width,roll*width),radial(up,t,-2*roll).normalize(),
+        Math.cos(b)-2,Math.sin(b),tint,scatter(.72,1.04));
+      if(j)leaves.index.push(base,base+j+1,base+j);
+    }
+  }
+  for(let i=0;i<127;i++) {
+    const a=scatter(39,65),b=scatter(27,119);
+    if(b>73&&b<95||field.height(a,b)>waterY-.06)continue;
+    for(let j=0;j<8;j++)small(a+scatter(-.78,.78),b+scatter(-.78,.78),scatter(.053,.162));
+  }
+  // In the lee of the pilings. Keep the swim steps and air intakes clear.
+  for(const [x,z] of [[46.35,89.16],[44.95,88.6],[47.54,83.27],[51.29,84.42],
+    [54.44,79.38],[56.26,79.02],[55.38,94.7],[53.69,106.06],[58.19,110.52]]){
+    for(let i=0;i<19;i++){
+      const d=scatter(-.65,.65);
+      small(x+d,z+d*.48+scatter(-.25,.25),scatter(.022,.087));
+    }
+  }
   leaves.add(group,wax,false);
+}
+
+// Salvinia and duckweed drift into the lee of the bank. The sheet lies in the
+// surface film; its cover is decided per vertex, single leaves per fragment.
+function floatingWeed(detail,field,mat,clear){
+  const step=.64,pos=[],normal=[],cover=[],index=[],ids=new Map();
+  const ring=[.55,1.15,1.9,2.8,3.9].map(d=>[d,Array.from({length:9},(_,i)=>[d*Math.cos(i*tau/9+d),d*Math.sin(i*tau/9+d)])]);
+  function lee(x,z){
+    if(field.height(x,z)>waterY+.07)return 0;
+    let reach=9;
+    for(const [d,offsets] of ring)if(offsets.some(([a,b])=>field.height(x+a,z+b)>waterY)){reach=d;break;}
+    // Coves fill up; a clean gap remains wherever the bank is exposed.
+    const cove=.5+.31*Math.sin(x*.21+1.3*Math.sin(z*.13))+.27*Math.sin(z*.29-x*.11+.8);
+    let k=1-T.MathUtils.smoothstep(reach,.3+3.1*cove,.9+4.3*cove);
+    for(const [a,b,inner,outer] of clear)k*=T.MathUtils.smoothstep(Math.hypot(x-a,z-b),inner,outer);
+    return k;
+  }
+  const memo=new Map();
+  function at(i,j){
+    const key=i*1000+j;
+    if(!memo.has(key))memo.set(key,lee(i*step,j*step));
+    return memo.get(key);
+  }
+  function vertex(i,j){
+    const key=i*1000+j;
+    if(!ids.has(key)){
+      ids.set(key,pos.length/3);
+      pos.push(i*step,waterY+.0025,j*step);normal.push(0,1,0);cover.push(at(i,j));
+    }
+    return ids.get(key);
+  }
+  for(let i=0;i<172/step;i++)for(let j=12;j<122/step;j++){
+    if(i*step>70&&j*step>36)continue;
+    if(Math.max(at(i,j),at(i+1,j),at(i,j+1),at(i+1,j+1))<.02)continue;
+    const a=vertex(i,j),b=vertex(i,j+1),c=vertex(i+1,j+1),d=vertex(i+1,j);
+    index.push(a,b,d,b,c,d);
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
+  g.setAttribute('cover',new T.Float32BufferAttribute(cover,1));
+  g.setIndex(index);
+  const weed=new T.MeshStandardMaterial({roughness:.6,side:T.DoubleSide,transparent:true,depthWrite:false,
+    polygonOffset:true,polygonOffsetUnits:-4});
+  weed.onBeforeCompile=shader=>{
+    shader.uniforms.mottle={value:mat.siltN};
+    shader.uniforms.eye=mat.weather.eye;shader.uniforms.time=mat.weather.time;
+    shader.vertexShader='attribute float cover;varying vec3 raft;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      raft=vec3(position.xz,cover);
+    `);
+    shader.fragmentShader=`varying vec3 raft;uniform sampler2D mottle;uniform vec3 eye;uniform float time;
+      // One leaf per cell: signed distance, tilt and a private seed. The pixel
+      // footprint replaces the outline by its mean before a leaf can shimmer.
+      vec4 leafAt(vec2 p,float cell,float density,float px){
+        // Slide each row by its own amount: no columns to line up along.
+        vec2 q=p/cell;q.x+=fract(floor(q.y)*.618034)*3.;
+        vec2 id=floor(q),f=q-id-.5;
+        vec4 h=fract(vec4(id.xyx,id.y)*vec4(.1031,.1030,.0973,.1099));
+        h+=dot(h,h.wzxy+33.33);h=fract((h.xxyz+h.yzzw)*h.zywx);
+        f-=(h.xy-.5)*.27;
+        float a=6.2831853*h.z,c=cos(a),s=sin(a);
+        f=vec2(c*f.x+s*f.y,c*f.y-s*f.x);
+        float w=px/cell,r=.2+.21*h.w;
+        // A pair of round lobes folded along the shared midrib.
+        float d=length(vec2(abs(f.x)*1.22-.085,f.y*1.13))-r;
+        float inside=mix(1.-smoothstep(-.6*w,.6*w,d),.55,smoothstep(.35,.9,w));
+        float fold=sign(f.x)*smoothstep(0.,.07+w,abs(f.x))*(.34-f.x*f.x)*(1.-smoothstep(.2,.7,w));
+        float seed=fract(h.x*7.13+h.w*3.7);
+        return vec4(inside*smoothstep(seed-.09,seed+.09,density),vec2(c,s)*fold+(h.yx-.5)*.23,seed);
+      }
+      \n`+shader.fragmentShader
+      .replace('#include <map_fragment>',`
+        vec2 weedPos=raft.xy+.012*vec2(sin(time*.61+raft.y*2.1),cos(time*.53+raft.x*1.9));
+        float weedPx=max(length(dFdx(raft.xy)),length(dFdy(raft.xy)));
+        vec3 clump=texture2D(mottle,weedPos*.153+.31).rgb,crumb=texture2D(mottle,weedPos*.83).rgb;
+        // A body or a boat pushes the carpet aside and leaves black water.
+        vec2 loose=weedPos+(crumb.rg-.5)*.062+(clump.rg-.5)*.13;
+        float parted=1.-smoothstep(.31,.74,distance(raft.xy,eye.xz));
+        parted*=1.-smoothstep(1.35,1.7,eye.y-(${waterY}));
+        float crowd=raft.z*1.55-.74+(clump.b-.53)*5.1+(crumb.b-.53)*1.9-1.7*parted;
+        crowd*=smoothstep(.0,.09,raft.z);
+        vec4 big=leafAt(loose,.0173,min(.86,crowd),weedPx);
+        vec4 small=leafAt(mat2(.81,.586,-.586,.81)*loose+3.7,.0101,min(.8,crowd*1.27+.09),weedPx);
+        float carpet=smoothstep(.61,.96,crowd);
+        float top=max(big.x,small.x);
+        diffuseColor.a=max(top,carpet);
+        if(diffuseColor.a<.012)discard;
+        float picked=step(small.x*.8,big.x);
+        vec2 leafTilt=mix(small.yz,big.yz,picked)*top;
+        float leafSeed=mix(small.w,big.w,picked);
+        // New growth is grey green. Crowded leaves rust from the rim inward.
+        vec3 green=mix(vec3(.041,.081,.019),vec3(.087,.142,.041),leafSeed);
+        float old=smoothstep(.54,.75,clump.r*.6+crumb.g*.4+.19*leafSeed);
+        green=mix(green,vec3(.115,.074,.031)*(.6+.8*leafSeed),.7*old);
+        diffuseColor.rgb=mix(vec3(.021,.026,.0085)*(.55+crumb.b),green,top)*(.62+.72*crumb.b);
+      `)
+      .replace('#include <normal_fragment_maps>',`
+        leafTilt+=(crumb.rg-.5)*.34;
+        normal=normalize(mat3(viewMatrix)*vec3(leafTilt.x,1.,leafTilt.y))*faceDirection;
+        roughnessFactor=mix(.41,.69+.2*leafSeed,top);
+      `);
+  };
+  submerged(weed,mat.weather);
+  const sheet=new T.Mesh(g,weed);
+  sheet.name='Floating weed';sheet.receiveShadow=true;sheet.renderOrder=1;
+  detail.add(sheet);
 }
 
 const shader={
   name:'Oxbow',
   uniforms:{...T.UniformsLib.fog,tDiffuse:{value:null},textureMatrix:{value:null},color:{value:null},
-    drift:{value:null},planar:{value:0},pulse:{value:0},center:{value:point()},stereo:{value:0},captureEye:{value:point()}},
+    drift:{value:null},planar:{value:0},pulse:{value:0},center:{value:point()},stereo:{value:0},captureEye:{value:point()},
+    lampAt:{value:point()},lampPower:{value:0},lampMatrix:{value:null},lampDepth:{value:null}},
   vertexShader:`
     uniform mat4 textureMatrix;
     uniform float stereo;
@@ -167,8 +309,10 @@ const shader={
   fragmentShader:`
     uniform sampler2D tDiffuse, drift;
     varying float depth;
-    uniform float time,night,planar,travel,pulse;
-    uniform vec3 sun,eye,center;
+    uniform float time,night,planar,travel,pulse,lampPower;
+    uniform vec3 sun,eye,center,lampAt;
+    uniform mat4 lampMatrix;
+    uniform highp sampler2DShadow lampDepth;
     varying vec4 projected;
     varying vec3 world;
     #include <common>
@@ -247,6 +391,28 @@ const shader={
         float pollen=driftLine*smoothstep(.62,.81,capillary.b);
         water=mix(water,mix(vec3(.12,.109,.046),vec3(.009,.013,.008),night),pollen);
         alpha=mix(alpha,1.,pollen);
+        // The flashlight enters a suspension, not a black mirror. Its patch
+        // glows tea-brown below the film and breaks into glints on the ripples.
+        if(lampPower>0.){
+          vec4 q=lampMatrix*vec4(world,1.);
+          vec3 st=q.xyz/max(.001,q.w);
+          float ring=dot(st.xy-.5,st.xy-.5);
+          if(q.w>.1&&ring<.25){
+            vec3 ray=lampAt-world;
+            float d2=dot(ray,ray);
+            ray*=inversesqrt(d2);
+            float pool=lampPower*(exp(-42.*ring)+.14)*(1.-smoothstep(.12,.25,ring))
+              *texture(lampDepth,vec3(st.xy,st.z-.0002))*pow(d2+.4,-.64);
+            // Waist deep, the lens nearly touches the surface.
+            pool/=1.+pool*.041;
+            float enter=1.-pow(1.-clamp(ray.y,0.,1.),4.);
+            vec3 murk=vec3(.0071,.0056,.0024)*(.52+.96*smoothstep(.36,.71,capillary.b*.45+gust.b*.55))*(.4+.6*openWater);
+            float facet=max(0.,dot(R,ray));
+            vec3 back=murk*enter+vec3(1.,.96,.87)*(.011*pow(facet,26.)+.34*pow(facet,900.));
+            water+=pool*back/alpha;
+            water+=pool*pollen*vec3(.05,.047,.021);
+          }
+        }
       }else{
         // The real underside of the jetty and the gaps between boards show
         // through Snell's window. Beyond the critical angle the bed reflects.
@@ -294,16 +460,23 @@ export function bayou(group,detail,field,mat) {
     new T.Box3(point(52,waterY,7),point(89,waterY,42)),
     new T.Box3(point(89,waterY,7),point(172,waterY,30))
   ];
-  let allow=false,clock=0,last=-1,interval=1/30;
+  let allow=false,unreflected=null,clock=0,last=-1,interval=1/30;
   const lastCamera=point(),lastRotation=new T.Quaternion();
   const cyclops=new T.PerspectiveCamera(),target=pond.getRenderTarget();
   let xrPass=false,nextCapture=0;
   function capture(renderer,scene,camera) {
     frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     if(!basins.some(box=>frustum.intersectsBox(box))) {u.planar.value=0;return false}
+    // Without float colour attachments the mirror clips to eight bits. Let the
+    // sRGB curve spend them on the night, before the target is first allocated.
+    if(!scene.userData.hdr&&target.texture.type!==T.UnsignedByteType) {
+      target.texture.type=T.UnsignedByteType;
+      target.texture.colorSpace=T.SRGBColorSpace;
+    }
     detail.visible=false;
+    if(unreflected)unreflected.visible=false;
     try { render.call(pond,renderer,scene,camera) }
-    finally { detail.visible=true }
+    finally { detail.visible=true;if(unreflected)unreflected.visible=true; }
     u.planar.value=1;
     return true;
   }
@@ -345,33 +518,18 @@ export function bayou(group,detail,field,mat) {
     }
   };
   group.add(pond);
-  const r=random(8805),pads=new Batch();
-  for(let i=0;i<127;i++) {
-    const a=r(39,65),b=r(27,119);
-    if(b>73&&b<95||field.height(a,b)>waterY-.06) continue;
-    for(let j=0;j<8;j++) {
-      const x=a+r(-.78,.78),z=b+r(-.78,.78),w=r(.13,.38);
-      pads.spray(14,x,waterY+r(.008,.02),z,w,.003,r(0,6.28),0xcabb8d,r(.58,.95),.004,w);
-    }
-  }
-  // Smaller colonies in the lee of pilings and cypress knees; keep the
-  // swim steps and the openings around the two breathing reeds clear.
-  for(const [x,z] of [[46.35,89.16],[44.95,88.6],[47.54,83.27],[51.29,84.42],
-    [54.44,79.38],[56.26,79.02],[55.38,94.7],[53.69,106.06],[58.19,110.52]]){
-    for(let i=0;i<19;i++){
-      const dx=r(-.65,.65),a=x+dx,b=z+dx*.48+r(-.25,.25);
-      if(field.surface(a,b)>waterY-.018)continue;
-      const w=r(.042,.19);
-      pads.spray(14,a,waterY+r(.004,.012),b,w,.002,r(0,6.28),i%4?0xc1b682:0xffb036,r(.81,1.46),.003,w);
-    }
-  }
-  pads.add(group,mat.leaves,false);
   waterLilies(group,field,mat);
+  // The hides, the swim steps and what lies below them stay open water.
+  floatingWeed(detail,field,mat,[[49.26,86.73,1.5,3.1],[57.32,109.45,1.25,2.3],[50.26,92.94,1.1,2.4]]);
   return (dt,view,straw)=>{
     clock+=dt;
     const x=view.eye.x,z=view.eye.z;
     u.depthBelow.value=T.MathUtils.smoothstep(waterY-view.eye.y,0,.045);
     allow=x<92&&z<139||z<58&&x<184;
+    // All four buildings and this eye lie in a convex patch of dry land.
+    // No segment between them can reflect across the water. Keep the real
+    // buildings, light and shadows; omit the duplicate geometry pass.
+    unreflected=x>67&&z>40?view.buildings:null;
     xrPass=view.xr;
     if(u.stereo.value!==+view.xr){
       u.stereo.value=+view.xr;
@@ -380,6 +538,11 @@ export function bayou(group,detail,field,mat) {
       nextCapture=0;
     }
     interval=view.quality==='high'?1/30:1/12;
+    const {torch}=view;
+    u.lampPower.value=torch.shadow.map?torch.intensity:0;
+    u.lampAt.value.copy(torch.position);
+    u.lampMatrix.value=torch.shadow.matrix;
+    u.lampDepth.value=torch.shadow.map?.depthTexture??null;
     if(straw)u.center.value.copy(straw);
     u.pulse.value=straw?1:0;
   };

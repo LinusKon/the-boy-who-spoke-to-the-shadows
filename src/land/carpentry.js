@@ -2,6 +2,8 @@ import * as T from 'three';
 import {Batch,point,random,tau} from './mesh.js';
 import {waterY} from './terrain.js';
 import {litter} from './understory.js';
+import {ropes} from './rope.js';
+import {troughFooting} from './trough.js';
 
 const rails=[
   [[108,36],[108,29],[143,31],[143,36],[140,38]],[[143,40],[143,46],[133,46]],[[117,46],[108,45],[108,40],[111,38]],
@@ -52,7 +54,7 @@ export class Timber extends Batch {
   cut=[];
   grain=random(380419);
   axis=point(); side=point(); top=point(); local=point();
-  beam(a,b,w,h=w,tint,shade,bevel=Math.min(.004,w*.065,h*.065)) {
+  stock(a,b,w,h) {
     this.axis.subVectors(b,a);
     this.half=this.axis.length()*.5;
     this.axis.normalize();
@@ -63,7 +65,42 @@ export class Timber extends Batch {
     this.origin=a;
     this.w=w*.5;this.h=h*.5;
     this.u=this.grain();this.v=this.grain();
+  }
+  beam(a,b,w,h=w,tint,shade,bevel=Math.min(.004,w*.065,h*.065)) {
+    this.stock(a,b,w,h);
     super.beam(a,b,w,h,tint,shade,bevel);
+    this.origin=null;
+  }
+  // Hand-split stock: one run of grain, bowed and worn unevenly along its
+  // length, with the two weather edges rounded off. `tone` follows t=0..1.
+  rail(a,b,w,h,tint,tone,r) {
+    this.stock(a,b,w,h);
+    const rings=5,bow=r(-.017,.017),sag=r(-.019,.006),phase=r(0,tau),turn=r(-.05,.05);
+    const section=[[-1,-1],[1,-1],[1,.72],[.8,1],[-.8,1],[-1,.72]];
+    const p=point(),n=point();
+    const corner=([x,y],t,i)=>{
+      const wear=1+.055*Math.sin(5.3*t+phase+i*1.7)+.035*Math.sin(13*t+2.1*i+phase);
+      const s=Math.sin(Math.PI*t),twist=turn*(t-.5);
+      return p.lerpVectors(a,b,t).addScaledVector(this.side,x*w*.5*wear+bow*s-twist*y*h)
+        .addScaledVector(this.top,y*h*.5*wear+sag*s+twist*x*w);
+    };
+    for(let i=0;i<6;i++){
+      const j=(i+1)%6,u=section[i],v=section[j],start=this.pos.length/3;
+      n.copy(this.side).multiplyScalar((v[1]-u[1])*h).addScaledVector(this.top,(u[0]-v[0])*w).normalize();
+      const face=(i===0?.55:i===3?1.06:i===2||i===4?1.13:.86);
+      for(let k=0;k<rings;k++){
+        const t=k/(rings-1);
+        this.vertex(corner(u,t,i),n,0,0,tint,face*tone(t));
+        this.vertex(corner(v,t,j),n,0,0,tint,face*tone(t));
+        if(k){const m=start+2*k;this.quad(m-1,m-2,m,m+1);}
+      }
+    }
+    for(const t of [0,1]){
+      const start=this.pos.length/3;
+      n.copy(this.axis).multiplyScalar(t?1:-1);
+      section.forEach((q,i)=>this.vertex(corner(q,t,i),n,0,0,tint,.8*tone(t)));
+      for(let i=1;i<5;i++)t?this.index.push(start,start+i+1,start+i):this.index.push(start,start+i,start+i+1);
+    }
     this.origin=null;
   }
   vertex(p,n,u,v,tint,k) {
@@ -79,7 +116,8 @@ export class Timber extends Batch {
         u=(broad?x*Math.sign(n.dot(this.top)):-y*Math.sign(n.dot(this.side)))/.67;
         v=z/1.46;
       }
-      u+=this.u;v+=this.v;
+      // Turn half the boards round: one scan has only so many scars.
+      u=(this.v>.5?-u:u)+this.u;v=(this.u>.5?-v:v)+this.v;
     }else this.cut.push(0,0,1,1);
     super.vertex(p,n,u,v,tint,k);
   }
@@ -124,6 +162,30 @@ function sawn(mat) {
         float film=1.-smoothstep(.622,.707,pore*.58+stain*.42+.044*sin(dot(woodPos.xz,vec2(1.2,1.47)))
           +.022*sin(dot(woodPos.zx,vec2(4.6,7.86)))+.047*rim);
         float soaked=max(tide,film*(1.-smoothstep(.38,2.28,woodPos.y))*(.42+.58*max(0.,faceDir.y)));
+        // Both shoes are dry. Five bare, wet prints lead back up the pier.
+        // Darken the fibres and change their gloss, leaving the gaps between
+        // the uneven planks empty. At eye height the toes need an AA edge.
+        if(woodPos.z>89.7&&woodPos.z<91.32&&woodPos.x>49.4&&woodPos.x<50.45
+            &&woodPos.y<.235&&faceDir.y>.7){
+          float i=clamp(floor((91.16-woodPos.z)/.313+.5),0.,4.);
+          float side=mod(i,2.)*2.-1.;
+          vec2 d=woodPos.xz-vec2(50.30+.067*side-i*.156,91.16-i*.313);
+          vec2 forward=normalize(vec2(-.493+side*.144,-1.));
+          vec2 p=vec2(side*dot(d,vec2(-forward.y,forward.x)),dot(d,forward));
+          float heel=length((p+vec2(.002,.065))*vec2(1.,.84))-.027;
+          float ball=length((p-vec2(0.,.038))*vec2(1.,1.52))-.038;
+          float arch=length((p-vec2(.016,-.008))*vec2(1.,.34))-.0185;
+          float edge=min(heel,min(arch,ball));
+          for(int j=0;j<5;j++){
+            float k=float(j);
+            vec2 toe=vec2(-.0215+k*(.019-.00125*k),.083-.0018*k*k);
+            edge=min(edge,length(p-toe)-(j==0?.0115:.0076-.00067*k));
+          }
+          float aa=.001+.53*pixelSpan;
+          float print=(1.-smoothstep(-aa,aa,edge+.008*(pore-.61)))*(1.-.085*i);
+          soaked=mix(soaked,1.,print);
+          diffuseColor.rgb*=1.-.61*print;
+        }
         vec3 salt=mix(vec3(.93,.97,.99),vec3(1.21,1.36,1.51),smoothstep(.53,.71,stain));
         diffuseColor.rgb*=salt*(.59+.69*pore)*(1.-.31*end+.24*rim);
         diffuseColor.rgb*=mix(vec3(1.),vec3(.47,.52,.55),soaked);
@@ -149,7 +211,9 @@ function sawn(mat) {
 export function carpentry(group,space,field,mat) {
   const r=random(59241),wood=new Timber(),oak=new Timber(),fence=new Timber(),hardware=new Batch();
   mat.sawn=sawn(mat);
-  const scatter=random(2736),iron=new Batch();
+  const scatter=random(2736),iron=new Batch(),split=random(88117);
+  // Never painted: silvered by the sun, dark and green where it meets the soil.
+  const post=k=>t=>1.9*k*(.42+.58*Math.min(1,t*2.6));
   // Each span follows the local grade; posts and rails remain a single batch.
   for(const chain of rails) {
     for(let k=1;k<chain.length;k++) {
@@ -160,13 +224,14 @@ export function carpentry(group,space,field,mat) {
         const a=x+(X-x)*i/n,b=z+(Z-z)*i/n,y=field.height(a,b);
         const p=point(a,y,b),q=point(a+r(-.07,.07),y+r(1.18,1.36),b+r(-.06,.06));
         if(i||k===1) {
-          fence.beam(point(a,y-.12,b),q,.144,.151,0xf4e1c7,r(.67,1.03),0);field.shade(a,b,.78,.72);
+          fence.rail(point(a,y-.12,b),q,.144,.151,0xe9ebe6,post(r(.67,1.03)),split);field.shade(a,b,.78,.72);
         }
         if(prev) {
           for(const h of [.39,.78,1.1]) {
             if(h>.9&&r()<.045) continue;
             const t=point(0,h,0);
-            fence.beam(prev.clone().add(t),p.clone().add(t),.055,.115,0xc1af9a,r(.63,1.02),0);
+            const k=1.86*r(.63,1.02);
+            fence.rail(prev.clone().add(t),p.clone().add(t),.055,.115,0xeceae6,()=>k,split);
           }
           boundary(space,prev.x,prev.z,a,b,Math.min(prev.y,y)-.09,Math.max(prev.y,y)+1.14);
         }
@@ -174,13 +239,7 @@ export function carpentry(group,space,field,mat) {
       }
     }
   }
-  // Timber watering trough with a recessed dark waterline.
-  const ty=field.height(115,32);
-  for(const x of [113,117])fence.beam(point(x,ty+.34,31),point(x,ty+.34,32.43),.11,.83,0x93877a);
-  for(const z of [31,32.43])fence.beam(point(113,ty+.34,z),point(117,ty+.34,z),.11,.83,0x93877a);
-  fence.beam(point(113,ty+.47,31.72),point(117,ty+.47,31.72),1.39,.12,0x364344);
-  space.block(112.94,ty-.18,30.95,117.06,ty+.75,32.48);
-  field.shade(115,31.7,3.2,.95);
+  troughFooting(space,field);
   fence.add(group,mat.sawn);
 
   // The shanks are buried. A six-triangle crown gives a glancing highlight
@@ -341,17 +400,38 @@ export function carpentry(group,space,field,mat) {
     oak.beam(point(140.63,8.81,z),point(145.61,8.38,z),.255,.074,0xac9c89,r(.63,1.14));
     if(i%6===0)oak.beam(point(140.79,8.64,z),point(145.5,8.21,z),.145,.19,0x9b876d);
   }
-  for(const z of [134.35,139.61])oak.beam(point(146.4,2.62,137.44),point(141,5.79,z),.28,.3,0x907a65);
+  // Looking up from the rope and the woodpile: long joists run across
+  // the floorboards; two bearers transfer their load to the tree knees.
+  for(const z of [134.35,139.61]) {
+    oak.beam(point(140.93,5.564,z),point(145.33,5.564,z),.22,.293,0xbca184);
+    oak.beam(point(146.4,2.62,137.44),point(141.11,5.491,z),.28,.3,0x907a65);
+    oak.beam(point(146.4,3.672,137.44),point(144.99,5.527,z),.211,.23,0xb09980);
+    const end=z<137?-1:1;
+    for(const x of [141.18,145.02]){
+      bolt(x,5.514,z+end*.11,0,end);bolt(x,5.624,z+end*.11,0,end);
+    }
+  }
+  for(let i=1;i<=6;i++){
+    const x=141.18+i*.5485;
+    oak.beam(point(x,5.81,134.013),point(x,5.81,139.973),.078,.205,i===3?0xcdb18c:0xac9579);
+    const z=137+(i%2)*.125;
+    oak.beam(point(x-.5485,5.816,z),point(x,5.816,z),.061,.189,0xa28971);
+  }
+  oak.beam(point(144.47,5.816,137.125),point(145.02,5.816,137.125),.061,.189,0xa28971);
   for(const x of [142.52,143.48])oak.beam(point(x,-.1,140.68),point(x,6.2,140),.09,.095,0xf1d4af);
   for(let i=1;i<=18;i++) {
     const y=i/3,z=140.68-y*.114;
     oak.beam(point(142.47,y,z),point(143.53,y,z),.108,.059,0xf3d4a8);
   }
   boundary(space,142.52,140.42,143.48,140.42,0,5.86,.16);
-  oak.twig([point(140.66,.015,138.35),point(140.68,6.6,138.35),point(140.68,8.63,138.35),point(141.14,8.72,138.35)],[.032,.031,.031,.03],9,0xf3d1a6);
-  for(let i=0;i<13;i++) {
-    const y=.38+i*.49;
-    oak.twig([point(140.66,y,138.35),point(140.67,y+.035,138.35),point(140.67,y+.089,138.35)],[.04,.067,.035],8,0xe1c69a);
+  for(const x of [142.53,143.47])for(let i=1;i<=18;i++)bolt(x,i/3,140.734-i*.038,0,1);
+  // Short knee braces leave the centre clear even when standing on the
+  // ladder landing. Through-bolts belong to the same weathered hardware.
+  for(const x of [141.14,145.05])for(const z of [134.16,139.83]){
+    const h=8.61-(x-141)*.086,dir=z<137?1:-1,s=x<143?1:-1;
+    oak.beam(point(x,h-.685,z),point(x,h,z+dir*.83),.105,.14,0xb8966e);
+    bolt(x+s*.079,h-.621,z+dir*.025,s,0);
+    bolt(x+s*.09,h-.047,z+dir*.757,s,0);
   }
   space.links.push({id:'oak.ladder',name:'Ladder',a:{x:143,y:field.height(143,141.24),z:141.24},b:{x:143,y:6,z:139.42}},
     {id:'oak.rope',name:'Knotted rope',a:{x:140.22,y:field.height(140.22,138.35),z:138.35},b:{x:141.52,y:6,z:138.35}});
@@ -361,13 +441,20 @@ export function carpentry(group,space,field,mat) {
   oak.add(group,mat.sawn);hardware.add(group,mat.bark,false);
   lamps(group,space,iron);
   iron.add(group,new T.MeshStandardMaterial({color:new T.Color(1.8,1.8,1.8),metalness:.58,roughness:.44,vertexColors:true,map:mat.bark.map}),false);
-  const swing=new Batch();
-  swing.beam(point(-.62,-8.53,0),point(.62,-8.53,0),.42,.078,0xf0cfab);
-  for(const x of [-.46,.46])for(const z of [-.134,.134]) {
-    swing.twig([point(x,0,0),point(x,-7.86,0),point(x,-8.64,z)],[.013,.013,.013],6,0xd2b489);
-    swing.twig([point(x,-8.54,z),point(x,-8.61,z),point(x,-8.67,z)],[.016,.044,.023],6,0xbd9f77);
+  const swing=new Timber();
+  swing.beam(point(-.62,-8.53,0),point(.62,-8.53,0),.42,.078,0xffcd97,1.08,.012);
+  // Three grooves showing raw wood where something has caught the front.
+  for(let i=0;i<3;i++){
+    const x=.228-i*.07,z=.028-i*.005;
+    for(const s of [0,1]){
+      const u=x+.003*s;
+      swing.twig([point(u,-8.49,z),point(u-.037,-8.489,-.116),point(u-.053,-8.49,-.198),
+        point(u-.054,-8.501,-.211),point(u-.066,-8.523,-.211)],
+        [.0007,.002,.003,.0027,.0003],3,s?0xffdeaa:0x4e2319);
+    }
   }
-  const seat=swing.add(group,mat.wood);seat.position.set(135,9.02,133);
+  const seat=swing.add(group,mat.sawn);seat.position.set(135,9.02,133);
+  ropes(group,seat);
   space.swingSeat=seat;
   let impulse=0;
   space.rattles.push({x:135,y:.48,z:133,radius:1.05,kind:'swing',shake(){impulse=.155}});

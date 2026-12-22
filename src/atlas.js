@@ -26,7 +26,7 @@ export const plans = {
         room("stairs", "Stairwell", 0, 0, 6, 5, "chest .4 .4;boots .5 3.7;coat 2 .4"),
         room("hall", "Hall", 6, 0, 5, 5, "boots .32 .43;bench 2.7 4.22;coat 3.8 .28"),
         room("bath", "Bath", 11, 0, 5, 5, "tub 2.7 .3;basin .3 .29;wc 3.89 3.8;towel 2 4.3"),
-        room("kitchen", "Kitchen", 0, 5, 6, 7, "stove .42 4.9;counter 2.3 5.95;towel 4.4 6.08;table 1.64 3.32;pots 4.9 .34"),
+        room("kitchen", "Kitchen", 0, 5, 6, 7, "stove .35 5.88;counter 2.3 5.95;towel 4.4 6.08;table 1.64 3.32;pots 4.9 .34"),
         room("dining", "Dining room", 6, 5, 5, 7, "table 1.45 1.55;cupboard .37 6;cupboard 2.5 6;bottles 3.9 .4"),
         room("living", "Living room", 11, 5, 5, 7, "sofa .5 5.55;radio 3.6 5.5;rug .85 3;chair 3.9 .4"),
       ],

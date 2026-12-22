@@ -34,12 +34,22 @@ function hamper(batch,linen,x,y,z,color) {
   // Clean pillow cases bunched in the hamper; the top one trails over the near rim.
   for(let i=0;i<=24;i++)for(let j=0;j<=24;j++){
     const u=i/24,v=j/24,a=Math.PI*(u-.5);
-    const crease=.021*sin(33*u-7*v)+.026*cos(13*v+19*u)+.013*sin(32*v+14*u);
-    const lip=Math.max(0,(v-.68)/.32),t=lip*lip;
-    const px=x+(.32-.11*t)*sin(a),pz=z+(-.216+.71*v-.154*t)*(.24+.76*cos(a));
-    const py=y+.44+(.093+.054*sin(6*u))*sin(v*4.1)*cos(a)+crease-.135*t;
+    const phase=z*5,crease=.018*sin(33*u-7*v+phase)+.025*cos(13*v+19*u)+.013*sin(32*v+14*u);
+    const lip=Math.max(0,(v-.65)/.35),t=lip*lip;
+    const px=x+(.307-.117*t)*sin(a)+.042*t*sin(phase);
+    const pz=z+(-.203+.781*v-.189*t)*(.21+.79*cos(a))+.023*t*sin(23*u+phase);
+    const py=y+.417+(.121+.035*sin(6*u+phase))*sin(v*3.17)*cos(a)+crease-.211*t;
     const k=linen.pos.length/3;
     linen.vertex(point(px,py,pz),up,u,v,color,.78+.17*cos(a));
+    if(i&&j)linen.quad(k-26,k-25,k,k-1);
+  }
+  // A rolled towel tucked against the far handle; the spiral is visible
+  // on the ends of the roll, not painted onto the top sheet.
+  for(let i=0;i<=10;i++)for(let j=0;j<=24;j++){
+    const u=i/10,v=j/24,r=.023+.061*v+.009*cos(u*9+z),a=v*tau*1.8;
+    const p=point(x+(.424+.028*sin(a))*(u-.5),y+.537+sin(a)*r+.032*cos(4*u+z),z-.098+cos(a)*r);
+    const k=linen.pos.length/3;
+    linen.vertex(p,up,u,v,color===0xddd5bf?0xaab3a5:0xe6d6b9,.51+.49*v);
     if(i&&j)linen.quad(k-26,k-25,k,k-1);
   }
 }
@@ -108,6 +118,14 @@ function laundry(group,space,field,mat) {
       timber.beam(point(x,y-.15,z),point(x,top+.132,z),.109,.136,0xd6bd9c,1,.007);
       timber.beam(point(x-.33,top-.09,z),point(x+.33,top-.09,z),.102,.105,0xc9ae91);
       for(let i=-2;i<=2;i++)loop(timber,x,top+.019*i,z,.096,.087,.012,0xffcd95);
+      for(const side of [-1,1]){
+        timber.beam(point(x,top-.422,z),point(x+side*.275,top-.127,z),.042,.049,0xb4986c,1,.004);
+        const stud=point(x+side*.131,top-.088,z-.065);
+        cord(timber,[stud,point(stud.x,stud.y,z+.066)],.013,0x836752,6);
+      }
+      const end=z===z0?1:-1;
+      cord(timber,[point(x+.097,top,z),point(x+.116,top-.092,z+.092*end),point(x+.077,top-.156,z+.098*end),
+        point(x+.049,top-.243,z+.127*end),point(x+.1,top-.326,z+.137*end)],.012,0xebbd8c);
       space.block(x-.06,y-.1,z-.072,x+.06,top+.132,z+.072);
       field.shade(x,z,.65,.83);
     }
@@ -123,8 +141,13 @@ function laundry(group,space,field,mat) {
       for(const f of pegU) {
         const z=start+width*f,y=line(z);
         const lean=r(-.035,.035);
-        for(const sign of [-1,1])timber.beam(point(x+sign*.013,y-.058,z),point(x+sign*.023,y+.099,z+lean),.023,.019,0xfbe3ae);
-        timber.beam(point(x-.035,y+.024,z),point(x+.035,y+.024,z),.012,.013,0x6a5744);
+        for(const sign of [-1,1]){
+          const pivot=point(x+sign*.013,y+.023,z+.5*lean);
+          timber.beam(point(x+sign*.011,y-.052,z),pivot,.022,.017,0xfbe3ae,1,.003);
+          timber.beam(pivot,point(x+sign*.026,y+.087,z+lean),.021,.016,0xe7bf8f,1,.003);
+          timber.beam(point(x+sign*.021,y+.023,pivot.z),point(x+sign*.025,y-.006,z),.005,.005,0x837361);
+        }
+        cord(timber,[point(x,y+.024,z+.5*lean-.017),point(x,y+.024,z+.5*lean+.017)],.009,0xb4a798,6);
       }
       const n=48,m=22;
       for(let j=-3;j<=m;j++)for(let i=0;i<=n;i++) {
@@ -190,6 +213,32 @@ function laundry(group,space,field,mat) {
   };
 }
 
+// A spoon with a raised spine and a narrow copper shoe. The same tangent
+// carries the leather sleeve and the blade so the pair can lean differently.
+function oar(wood,rig,p,q,turn) {
+  const at=f=>p.clone().lerp(q,f);
+  const axis=point().subVectors(q,p).normalize();
+  const span=point(-axis.y,axis.x,0).normalize().applyAxisAngle(axis,turn);
+  const face=point().crossVectors(axis,span);
+  wood.twig([p,at(.004),at(.039),at(.052),at(.062),at(.39),at(.71),at(.76)],
+    [.003,.034,.031,.034,.025,.036,.039,.024],10,0xfed49e);
+  rig.twig([.305,.309,.317,.321,.4,.405].map(at),[.035,.046,.046,.038,.039,.034],10,0x985a32);
+  for(const f of [.325,.392])cord(rig,[at(f),at(f+.005)],.041,0xbf9d66,10);
+  const profile=[[.684,.035,.036],[.729,.041,.033],[.762,.063,.03],[.816,.091,.024],
+    [.903,.103,.019],[.971,.102,.015],[.996,.089,.014],[1,.074,.012],[1.001,.001,.001]];
+  const v=point(),normal=point(),sides=10;
+  for(let j=0;j<profile.length;j++){
+    const [f,w,h]=profile[j],center=at(f).addScaledVector(face,.032*((f-.68)/.32)**3);
+    for(let i=0;i<=sides;i++){
+      const a=tau*i/sides,c=cos(a),s=sin(a);
+      v.copy(center).addScaledVector(span,c*w).addScaledVector(face,s*h);
+      normal.copy(span).multiplyScalar(c*h).addScaledVector(face,s*w).normalize();
+      const k=wood.pos.length/3;
+      wood.vertex(v,normal,c*w+.36,f*3.2,j>=6?0x8bb5a8:j===5?0xb77649:0xf1c599,1+.11*s);
+      if(i&&j)wood.quad(k-sides-2,k-sides-1,k,k-1);
+    }
+  }
+}
 // The strakes follow one loft from the fine bow to a squared transom. Hull, knees,
 // seats, net supports and collision all use the same section profile.
 function boat(group,space,field,mat) {
@@ -259,11 +308,51 @@ function boat(group,space,field,mat) {
       diffuseColor.rgb=mix(primer, chalk, enamel);
     `);
   };
+  // Close the run of the keel. The bottom board laps under the garboards.
+  for(let i=0;i<=n;i++){
+    const u=i/n,k=skins.pos.length/3;
+    for(const s of [-1,1])skins.vertex(sect(u,0,s,.018),up,s*.24,u*len/1.18,0x913821,.71);
+    if(i)skins.quad(k-2,k,k+1,k-1);
+  }
   const shell=skins.add(group,paint);
   shell.geometry.computeVertexNormals();
-  for(let i=0;i<7;i++)wood.beam(sect(1,(i+.5)/7,-1),sect(1,(i+.5)/7,1),.052,.126,0xb9b3a1);
+  for(let i=0;i<7;i++)wood.beam(sect(1,(i+.5)/7,-1),sect(1,(i+.5)/7,1),.052,.131,i===6?0x638e85:0xb9b3a1);
+  const stern=(h,d=0,x=.042)=>point(x0+len+x,base+curve(1)+h,center(1)+d);
+  wood.beam(stern(.912,-.628,0),stern(.912,.628,0),.116,.059,0xe2bf84,1,.009);
+  for(const s of [-1,1]){
+    wood.beam(stern(.081,.139*s),stern(.89,.478*s),.063,.072,0xc8a172);
+    for(const f of [.17,.57,.93]){
+      const p=stern(.081+.809*f,s*(.139+.339*f),.071);
+      rig.twig([p,point(p.x+.014,p.y,p.z),point(p.x+.021,p.y,p.z)],[.021,.021,.006],7,0xc18f58);
+    }
+    wood.beam(stern(.864,.553*s,-.023),sect(.929,.922,s,-.066),.088,.061,0xc09467);
+  }
+  rig.twig([stern(.073,0,.02),stern(.073,0,.042),stern(.073,0,.05),stern(.073,0,.056)],
+    [.047,.047,.032,.001],12,0xab8253);
+  rig.beam(stern(.073,-.019,.065),stern(.073,.019,.065),.024,.016,0x726150);
   const stem=sect(0,0,1);wood.beam(stem,point(x0-.112,base+1.31,stem.z),.134,.135,0xb88b64,1,.006);
-  wood.beam(sect(0,0,-1),sect(1,0,-1),.21,.138,0xaa8058);
+  wood.beam(stem,stern(0,0,0),.146,.126,0xaa8058);
+  // The painter is made fast to an eye through the stem. Slack hangs
+  // off a two-horn cleat, close to the hull and above the grass.
+  const eye=point(x0-.154,base+.917,stem.z),cleat=sect(.128,1,1);
+  rig.twig([point(eye.x+.117,eye.y,eye.z),eye,point(eye.x-.046,eye.y,eye.z)],
+    [.018,.034,.012],8,0xbe8a54);
+  const ring=[];
+  for(let i=0;i<=12;i++)ring.push(point(eye.x-.084+.057*cos(i*tau/12),eye.y+.057*sin(i*tau/12),eye.z));
+  cord(rig,ring,.009,0xb89e76);
+  const tie=(a,b,c)=>point(cleat.x+a,cleat.y+b,cleat.z+c);
+  for(const s of [-1,1])rig.beam(tie(s*.053,0,s*.029),tie(s*.068,.113,s*.04),.039,.039,0x726048);
+  rig.twig([tie(-.164,.12,-.087),tie(-.075,.104,-.04),tie(.075,.104,.04),tie(.164,.12,.087)],
+    [.009,.028,.028,.009],8,0xb99571);
+  cord(net,[ring[8],point(x0-.116,eye.y-.039,eye.z+.114),sect(.037,.719,1,.072),sect(.085,.825,1,.079),
+    tie(-.124,-.005,.009),tie(-.081,.079,-.027),tie(.086,.074,.018),tie(.066,.063,.067)],.016,0xf6c88a,6);
+  const coils=[];
+  for(let i=0;i<=60;i++) {
+    const a=tau*i/20,v=(1-cos(a))*.5;
+    coils.push(tie(.061+.152*sin(a)+.036*v,.078-v*(.603+.0017*i),.069+.058*sin(a)+.011*cos(2*a)+.0016*i));
+  }
+  coils.push(tie(.122,-.094,.18),tie(.185,-.292,.198),tie(.168,-.512,.19),tie(.22,-.778,.206));
+  cord(net,coils,.013,0xd8ab75,5);
   for(const u of [.23,.51,.81])wood.beam(sect(u,.72,-1,-.012),sect(u,.72,1,-.012),.32,.054,0xe0c199,1,.008);
   for(const u of [.24,.77]) {
     const x=x0+len*u,z=center(u),y=field.surface(x,z),top=base+curve(u)-.04;
@@ -279,10 +368,7 @@ function boat(group,space,field,mat) {
   for(const side of [-1,1]) {
     const p=point(206.37+.32*side,base+1.68,z0+.87);
     const q=point(208.42+.14*side,field.surface(208.42,57.01)+.043,57.01+.18*side);
-    const at=f=>p.clone().lerp(q,f);
-    wood.twig([p,at(.046),at(.061),at(.73),at(.87)],[.031,.038,.029,.041,.04],10,0xfed49e);
-    wood.beam(at(.72),q,.185,.043,0xdab387,1,.01);
-    wood.beam(at(.943),at(.98),.188,.046,0x78908c);
+    oar(wood,rig,p,q,.33*side);
   }
   space.block(206.8,base-.77,56.28,207.79,base+1.22,56.88,{opaque:false});
   space.block(207.79,base-.81,56.62,208.63,base+.23,57.17,{opaque:false});
@@ -314,7 +400,14 @@ function boat(group,space,field,mat) {
       const a=meshPoint(i,j);border.push(a);
       if(i%3===0&&j===0) {
         const b=meshPoint(i+.93,j);
-        rig.twig([a,a.clone().lerp(b,.14),a.clone().lerp(b,.86),b],[.013,.052,.052,.013],10,i%2?0xfbc475:0xbd5638);
+        rig.twig([a,a.clone().lerp(b,.16),a.clone().lerp(b,.36),a.clone().lerp(b,.7),a.clone().lerp(b,.88),b],
+          [.012,.046,.054,.054,.043,.012],9,i%2?0xfbc475:0xbd5638);
+        const u=.258+.476*(i/24)+.028*sin(i*.22);
+        const rail=sect(u,1,1);
+        cord(net,[a,point(rail.x,rail.y+.076,rail.z),sect(u,.94,1,-.069),sect(u,.84,1,-.121)],.009,0xddb97b);
+      }else if(j===20&&i%2===0&&i<24){
+        const b=meshPoint(i+.57,j);
+        rig.twig([a,a.clone().lerp(b,.14),a.clone().lerp(b,.86),b],[.012,.024,.024,.012],6,0x888780);
       }
     }
     cord(net,border,.015,0xc0996a);
@@ -327,6 +420,28 @@ function boat(group,space,field,mat) {
       const t=i*tau/25,c=cos(t),s=sin(t);
       wood.beam(trap(-.56,c*.31,s*.31),trap(.56,c*.31,s*.31),.042,.032,0xdeae78,r(.7,1.2));
       cord(net,[trap(.56,c*.31,s*.31),trap(.22,c*.08,s*.08)],.008,0xae9a76,4);
+    }
+    // Cane hoops brace the funnel and close the blind end of the trap.
+    for(const t of [0,.35,.72]){
+      const band=[],rad=.08+.23*t;
+      for(let i=0;i<=20;i++)band.push(trap(.22+.34*t,rad*cos(i*tau/20),rad*sin(i*tau/20)));
+      cord(net,band,t?.008:.014,0xc89b65,4);
+    }
+    for(let i=-4;i<=4;i++){
+      const dx=i*.061,h=Math.sqrt(.31**2-dx**2);
+      wood.beam(trap(-.541,dx,-h),trap(-.541,dx,h),.031,.021,0xc79861);
+    }
+    if(lift>.5){
+      const lead=[];
+      for(let i=0;i<=40;i++){
+        const t=i*tau/20;
+        const v=.172*sin(t);
+        lead.push(trap(.159*cos(t),v,Math.sqrt(.338**2-v*v)+.001*i));
+      }
+      lead.push(trap(.3,-.11,.337),trap(.45,-.236,.262),trap(.476,-.339,.075),trap(.481,-.349,-.112));
+      cord(net,lead,.012,0xe3bb7e,5);
+      rig.twig([trap(.483,-.348,-.092),trap(.483,-.346,-.14),trap(.482,-.344,-.221),trap(.482,-.344,-.263)],
+        [.012,.046,.046,.009],8,0xcc6238);
     }
     for(const u of [-.53,-.22,.22,.53]) {
       const band=[];

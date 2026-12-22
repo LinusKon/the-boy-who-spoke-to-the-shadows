@@ -1,9 +1,13 @@
 import * as T from 'three';
 import {heron} from '../armory/heron.js';
+import {fish} from '../armory/fish.js';
 
 // A short, impatient hand, drawn the same way on every platform. Coordinates
 // are pen widths; the x-height is ten, with six above and below the line.
 const hand={
+  E:[10,'M10 -5L1 -5L1 10L10 9M1 2L8 2'],L:[10,'M1 -6L1 10L10 9'],
+  O:[12,'M7 -6C-1 -6 -3 10 5 10C13 10 14 -6 7 -6'],W:[17,'M0 -5L4 10L9 -4L12 10L17 -5'],
+  ',':[4,'M2 9Q2 12 -1 14'],
   I:[8,'M0 -5L7 -6M4 -5L3 10M0 10L7 10'],T:[11,'M-1 -5Q6 -6 12 -5M6 -5L5 10'],
   S:[10,'M9 -4C5 -9 -3 -2 5 1C16 5 6 14 0 8'],
   a:[10,'M8 1C0 -4 -3 15 5 9Q8 6 8 0Q7 11 10 10'],b:[9,'M1 -6L1 10C0 -4 12 -2 8 6Q6 11 1 10'],
@@ -19,14 +23,16 @@ const hand={
   y:[9,'M0 0L4 10M9 0L3 14Q2 17 -1 15'],'.':[4,'M1 10L1 9.4'], ' ':[6,'']
 };
 
-function ink(c,rand,text){
+function ink(c,rand,text,limit=244){
   const styles=new Map();
   const words=text.split(' '),lines=[];
   let width=0,line='';
   for(const word of words){
     let next=0;
     for(const ch of word) next+=hand[ch][0]+1.5;
-    if(width+next>244){lines.push(line);line='';width=0;}
+    if(width+next>limit||limit<244&&width>120&&line.endsWith('.')){
+      lines.push(line);line='';width=0;
+    }
     line+=(line?' ':'')+word;
     width+=next+7.5;
   }
@@ -49,7 +55,39 @@ function ink(c,rand,text){
   }
 }
 
-function paper(c,rand,text,h){
+// A rough plan seen from the water: slats in perspective, posts, a lamp,
+// the steps, and a second pass in pencil under the end board.
+function sketch(c,rand){
+  c.save();c.translate(0,306);
+  c.strokeStyle='#352722eb';c.lineWidth=3;
+  c.stroke(new Path2D(`M50 124 Q210 75 464 118 T914 115
+    M395 23L149 209L147 233L794 248L798 215L589 24Z
+    M150 209L798 215M160 218L795 225M386 237L348 288L601 294L565 240
+    M364 264L586 269M376 252L579 256M357 277L597 282`));
+  for(let i=0;i<10;i++){
+    const t=i/10,y=35+161*t*t;
+    c.beginPath();c.moveTo(380-219*t*t,y);
+    c.lineTo(603+180*t*t,y+t*5+rand()*4);c.stroke();
+  }
+  for(const x of [192,745]){
+    c.strokeStyle='#4d3730';c.fillStyle='#d9c7a1';
+    const post=new Path2D(`M${x} 127q13 -9 26 0l-3 155q-14 8 -24 -2Z`);
+    c.fill(post);c.stroke(post);
+    c.stroke(new Path2D(`M${x} 128q11 6 25 2M${x+5} 133l-1 142M${x+10} 161l2 84`));
+  }
+  c.stroke(new Path2D('M186 122L220 122L216 85L192 85ZM190 83Q204 45 219 83M193 117Q206 86 211 117Z'));
+  for(let i=0;i<62;i++){
+    const x=52+rand()*805,y=rand()*135+161;
+    if(x>145&&x<800&&y<250)continue;
+    c.strokeStyle='#4330298c';c.lineWidth=1+rand()*1.5;
+    c.stroke(new Path2D(`M${x} ${y}q14 4 ${rand()*40+18} -2`));
+  }
+  c.strokeStyle='#963622';c.lineWidth=4;
+  c.stroke(new Path2D('M619 248l41 -27M623 220l29 36M595 241C609 198 694 213 679 246S578 274 597 232'));
+  c.restore();
+}
+
+function paper(c,rand,text,h,limit){
   const color=c.createLinearGradient(0,0,960,h);
   for(const [u,hex] of [[0,'#d8bc88'],[.19,'#f9efd3'],[.56,'#e9ddbc'],[.85,'#f5eccc'],[1,'#c8a26a']])color.addColorStop(u,hex);
   c.fillStyle=color;c.fillRect(0,0,960,h);
@@ -67,7 +105,7 @@ function paper(c,rand,text,h){
     const x=rand()*960,y=rand()**3*h*.22,r=rand()**2*14;
     c.fillStyle='#71351120';c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
   }
-  ink(c,rand,text);
+  ink(c,rand,text,limit);
 }
 
 function print(w,h,draw,params){
@@ -78,14 +116,27 @@ function print(w,h,draw,params){
 }
 
 export function finishes(mats,clues){
-  // Keep surface wear separate from the patina tint in the vertex colours.
-  const metal=new T.MeshStandardMaterial({vertexColors:true,metalness:.64,roughness:.34,
-    normalMap:mats.enamel.normalMap,normalScale:new T.Vector2(.076,.076),emissive:0x1c0e02});
   let seed=6641;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  const note=(text,h)=>print(960,h,c=>paper(c,rand,text,h),{side:T.DoubleSide});
-  const emblem=print(256,256,c=>{
-    c.fillStyle='#fff1bd';heron(c,128,128,244);
+  // Water spots, pitting and the horizontal scoring of brushed lock plates.
+  const metal=print(384,256,c=>{
+    c.fillStyle='#fff';c.fillRect(0,0,384,256);
+    for(let i=0;i<63;i++){
+      const x=384*rand(),y=256*rand(),r=rand()**2*63+3;
+      const spot=c.createRadialGradient(x,y,0,x,y,r);
+      spot.addColorStop(0,'#362a181b');spot.addColorStop(.8,'#593f2911');spot.addColorStop(1,'#50362600');
+      c.fillStyle=spot;c.fillRect(x-r,y-r,r*2,r*2);
+    }
+    c.fillStyle='#30180725';
+    for(let i=0;i<1900;i++)c.fillRect(rand()*384,rand()*256,1+rand()**7*95,.4+rand()**4);
+  },{metalness:.63,roughness:.56,roughnessMap:mats.iron.roughnessMap,
+    normalMap:mats.iron.normalMap,normalScale:new T.Vector2(.14,.14),emissive:0x1c0e02});
+  const note=(text,h,limit,illustrate)=>print(960,h,c=>{
+    paper(c,rand,text,h,limit);
+    illustrate?.(c,rand);
+  },{side:T.DoubleSide});
+  const die=draw=>print(256,256,c=>{
+    c.fillStyle='#fff1bd';draw(c,128,128,244);
   },{alphaTest:.39,roughness:.33,metalness:.39});
   const carton=print(512,256,c=>{
     c.fillStyle='#17504c';c.fillRect(0,0,512,256);
@@ -106,8 +157,31 @@ export function finishes(mats,clues){
     c.fillStyle='#f5dca5';c.fillRect(0,0,312,104);
     c.translate(-18,-44);ink(c,rand,'Stables');
   });
-  const glass=mats.glass.clone();glass.opacity=.155;glass.metalness=.37;
-  return {...mats,metal,emblem,carton,address,glass,barnNote:note(clues.shells,504),washNote:note(clues.cabinet,410)};
+  const glass=mats.glass.clone();glass.opacity=.32;glass.metalness=.27;
+  // A wiped centre with haze at the glazing bars, faint scratches and a
+  // couple of broad glints across the pane. Preserve the enamel relief.
+  const wipe=document.createElement('canvas');wipe.width=256;wipe.height=512;
+  const c=wipe.getContext('2d');
+  const wash=c.createLinearGradient(0,0,256,0);
+  for(const [u,a] of [[0,.92],[.11,.54],[.22,.25],[.69,.18],[.88,.41],[1,.91]])
+    wash.addColorStop(u,`rgba(255,255,255,${a})`);
+  c.fillStyle=wash;c.fillRect(0,0,256,512);
+  c.save();c.rotate(.56);
+  for(const x of [133,157,181,247,256,361]){
+    const band=c.createLinearGradient(x,0,x+24,0);
+    band.addColorStop(0,'#fff0');band.addColorStop(.92,'#fffa');band.addColorStop(1,'#fff1');
+    c.fillStyle=band;c.fillRect(x,-150,24,630);
+  }
+  c.restore();c.lineWidth=.6;c.strokeStyle='#ffffff80';
+  for(let i=0;i<155;i++){
+    const x=rand()*256,y=rand()*512;
+    c.beginPath();c.moveTo(x,y);c.lineTo(x+rand()*11,y+rand()*7-4);c.stroke();
+  }
+  glass.map=new T.CanvasTexture(wipe);
+  glass.emissive.set(0x566266);
+  return {...mats,metal,emblem:die(heron),fish:die(fish),carton,address,glass,
+    barnNote:note(clues.shells,504),washNote:note(clues.cabinet,459,219),
+    caseNote:note(clues.case,644,199,sketch)};
 }
 
 export function pinned(k,mat,w,h){

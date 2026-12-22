@@ -42,6 +42,8 @@ export class Game {
 
   reset(mode){
     this.hidden?.pose?.(false);
+    for(const h of this.space.hides){h.torn=false;h.pull?.(0);}
+    this.knocked=null;this.dragFrom=null;
     this.sound.reset();this.hunter.reset();this.mishear.reset();this.gun.reset();
     for(const d of this.space.doors){
       d.open=d.initial;d.broken=d.fall=d.impactSide=0;d.brace=null;d.amount=+d.initial;this.space.poseDoor(d,d.amount);
@@ -73,6 +75,13 @@ export class Game {
     this.emit('warning');this.note(warning,5.3);
     this.thoughts.until=4.85;
     if(this.frozen)this.evening=PREP;
+  }
+
+  exploreDawn(){
+    // Keep the body for the win scene. When the boy steps back into the
+    // morning, leave neither a visible body nor a blocked doorway behind.
+    if(this.hunter.mode==='dead')this.hunter.reset();
+    this.phase='morning';
   }
 
   skipEvening(){
@@ -112,6 +121,7 @@ export class Game {
   }
 
   hide(h){
+    if(h.torn){this.note('That door won’t close again.',1.45);return;}
     const seen=this.hunter.sees();
     if(seen)this.shelters.add(h);else this.thoughts.discover(h);
     this.reading=false;
@@ -119,7 +129,8 @@ export class Game {
     this.yaw=h.yaw;this.pitch=this.lean=this.dip=this.shoulder=this.glance=0;
     this.under=this.tube=false;this.gun.putAway();
     this.lamp=false;this.focus=false;this.cut=.28;
-    this.build(null);h.pose?.(true);
+    this.hunter.eyeContact=this.hunter.breathEvidence=this.hunter.beamEvidence=0;
+    this.build(null);h.pull?.(0);h.pose?.(true);
     this.emit('hide',h.entry,{hide:h.kind,enter:true});
     this.hunter.visible=false;
     if(seen){
@@ -137,13 +148,19 @@ export class Game {
   }
 
   emerge(other=false){
-    const h=this.hidden;
+    const h=this.hidden,hound=this.hunter;
+    const pry=hound.proof===h?hound.pry:-1,shove=this.phase==='night'&&pry>=0;
+    if(shove&&pry<.28){this.note('It has the door. Wait for the pull.',.48);return;}
     const dest=other&&h.exit?h.exit:h.entry;
-    this.player.copy(dest);this.hidden=null;this.cut=.27;this.holding=false;this.peek=0;
+    this.player.copy(dest);this.hidden=null;this.cut=pry<0?.27:shove?.22:0;this.holding=false;this.peek=0;
+    if(shove){
+      h.torn=true;h.pull?.(1);hound.proof=null;hound.follow(dest,'hunt');hound.lastSeen=this.time;
+      const side=deltaYaw(h.yaw+Math.PI,hound.yaw)<0?-1:1;
+      hound.recoil('shove',1.65,side);this.emit('slam',h.entry);this.note('Run!',1.15);
+    }
     this.under=this.tube=false;this.dip=0;this.lean=0;this.stance=1.54;h.pose?.(false);
     this.emit('hide',dest,{hide:h.kind,enter:false});this.hunter.hear(dest,9);
     this.pose(0,emptyInput);
-    const hound=this.hunter;
     if(this.phase==='night'&&this.thoughts.said.has('still')&&!hound.proof&&hound.feet.distanceToSquared(dest)>36&&
         !hound.clearLine(this.eye,hound.muzzle,2))this.thoughts.once('wait');
   }
@@ -176,11 +193,11 @@ export class Game {
         alignment=Math.max(alignment,Math.cos(deltaYaw(this.yaw,facing(p,where)))*.76);
       }
       if((v.height&&type==='trap'||type==='key')&&alignment<.84)return;
-      if(alignment<.35&&d>.45)return;
+      if(type==='copper'?alignment<.89:alignment<.35&&d>.45)return;
       const value=bonus+alignment*2.4-d*.34;
       if(value<=score)return;
       point.copy(where);point.y+=raise;
-      if((1-space.ray(eye,point,ignore))*length>.17)return;
+      if((1-space.ray(eye,point,ignore))*length>(type==='copper'?0:.17))return;
       best={type,v};score=value;
     };
     for(const o of space.tapes)if(!this.found.has(o.id))offer('tape',o,o,.06,1.8,.28);
@@ -189,11 +206,13 @@ export class Game {
     const q=space.quest,a=this.gun;
     if(q){
       if(!a.box)offer('shells',q.shells,q.shells,0,1.54,.5);
-      if(!a.taken)offer('cabinet',q.cabinet,q.cabinet,0,1.74,.4);
+      if(!a.heron)offer('cabinet',q.cabinet,q.cabinet,0,1.74,.4);
       if(!a.key)offer('key',q.key,q.key,0,1.53,.6);
+      if(!a.fisher)offer('case',q.case,q.case,0,1.71,.42);
+      if(!a.copper)offer('copper',q.copper,q.copper,0,1.48,.6);
     }
     for(const d of space.doors)if(!d.broken)offer('door',d,d,Math.min(this.stance,1.28),1.63,d.open?-.3:-.04,d.box);
-    for(const h of space.hides)offer('hide',h,h.entry,1.06,1.39,.14);
+    for(const h of space.hides)offer('hide',h,h.entry,1.06,1.39,h.torn?-3:.14);
     for(const l of space.links){
       const from=this.player.distanceToSquared(l.a)<this.player.distanceToSquared(l.b)?l.a:l.b;
       if(flat(p,from)<1.55)offer('link',{link:l,from,to:from===l.a?l.b:l.a},from,1.04,1.55,.12);
@@ -218,7 +237,7 @@ export class Game {
     const {type,v}=selected;
     switch(type){
       case 'door':this.setDoor(v,!v.open);break;
-      case 'shells':case 'key':case 'cabinet':this.gun.found(type);break;
+      case 'shells':case 'key':case 'cabinet':case 'case':case 'copper':this.gun.found(type);break;
       case 'letter':
         this.reading=true;this.readAt=this.time;this.emit('paper');this.note('',0);
         if(!this.recognized){
@@ -250,8 +269,23 @@ export class Game {
 
   putDown(){this.reading=false;this.emit('paper');}
 
+  get atMarks(){
+    const h=this.hidden;
+    return !!h?.scores&&this.scratch.subVectors(h.scores,this.eye).normalize().dot(this.look)>.951;
+  }
+  get canKnock(){
+    return this.phase==='night'&&this.atMarks&&this.thoughts.said.has('scratched')&&!this.hunter.proof;
+  }
   call(){
-    if(this.time<this.nextCall||this.hidden)return;
+    if(this.time<this.nextCall)return;
+    if(this.hidden){
+      if(this.canKnock){
+        this.knocked=this.hidden;this.replyAt=this.time+5.4;this.nextCall=this.time+15;
+        this.emit('knuckle',this.hidden.scores);
+        this.note('It’ll answer here. Even if I leave.',4.3);
+      }
+      return;
+    }
     this.thoughts.interrupt();
     const dock=this.space.tapes.find(t=>t.id==='jetty');
     if(this.found.size===6&&dock&&flat(dock,this.player)<12){
@@ -378,7 +412,7 @@ export class Game {
       if(t.kind==='drop'){
         if(!under(this,h,t))continue;
         this.removeTrap(t,true);this.emit('drop',t);
-        h.disable(recipes.drop.delay,false);h.slowUntil=this.time+9;
+        h.recoil(t.kind,recipes.drop.delay,t.side);h.slowUntil=this.time+9;
         this.note('It’s pinned. Go!',2);return true;
       }
       const c=Math.cos(t.yaw),s=Math.sin(t.yaw);
@@ -389,12 +423,15 @@ export class Game {
         if(Math.abs(dx*s+dz*c)>.30||Math.abs(dx*c-dz*s)>t.width+.2)continue;
         if(!straight(this.space,p,t,.045,.5,false))continue;
         this.removeTrap(t,true);
-        h.disable(recipes[t.kind].delay,t.kind==='flash');this.emit(t.kind,t);
+        const side=dx*Math.cos(h.yaw)-dz*Math.sin(h.yaw)>0?-1:1;
+        h.recoil(t.kind,recipes[t.kind].delay,side);this.emit(t.kind,t);
+        if((t.kind==='snare'||t.kind==='flash')&&p.distanceToSquared(this.eye)<23**2)
+          this.thoughts.once(t.kind==='snare'?'tangle':'blind',true);
         switch(t.kind){
           case 'can':{
             const a=deltaYaw(this.yaw,facing(this.player,t));
             const where=Math.abs(a)<.66?'ahead':Math.abs(a)>2.42?'behind me':a<0?'on the right':'on the left';
-            this.note(`Tins ${where}! I tripped it.`,2.6);break;
+            this.note(`Tins ${where}!`,1.65);break;
           }
           case 'flash':this.flash={at:t,time:this.time};this.note('The flash! It’s lost my trail.',2.9);break;
           case 'snare':h.slowUntil=this.time+11;this.note('It’s dragging the snare.',1.9);break;
@@ -426,6 +463,7 @@ export class Game {
         }
         return false;
       }
+      if(this.hunter.obstructs(x,y,z,p))return false;
       p.set(x,y,z);return true;
     };
     if(!tryStep(p.x+dx,p.z+dz)){
@@ -575,7 +613,7 @@ export class Game {
     }
     const charge=h.mode==='hunt'&&this.time-h.lastSeen<6;
     const attention=h.visible||charge?1:Math.max(smooth(21,3,d)*.72,h.gaze*.58);
-    const threat=attention>0&&d<54&&h.clearLine(h.muzzle,this.eye,3)?attention:0;
+    const threat=h.pry>=0?1:attention>0&&d<54&&h.clearLine(h.muzzle,this.eye,3)?attention:0;
     this.tension=damp(this.tension,threat,threat>this.tension?1.4:.72,dt);
   }
 
@@ -584,7 +622,11 @@ export class Game {
     this.yaw+=this.shoulder;this.shoulder=this.glance=0;this.gun.putAway();
     this.wasHidden=!!this.hidden;this.reading=false;
     this.thoughts.interrupt();
-    if(this.hidden)this.emerge();
+    if(this.hidden){
+      if(this.hunter.pry>=0)this.dragFrom=this.eye.clone();
+      this.emerge();
+      if(this.dragFrom){this.dragTo=this.eye.clone();this.eye.copy(this.dragFrom);}
+    }
     this.build(null);this.stopTape(); this.note('',0);this.tension=1;
     const h=this.hunter,space=this.space,p=this.player;
     h.speed=0;
@@ -610,6 +652,7 @@ export class Game {
     const before=this.transition;this.transition+=dt;
     if(this.phase==='caught'){
       this.attack=clamp((this.transition-reach)/(bite-reach),0,1);
+      if(this.dragFrom)this.eye.lerpVectors(this.dragFrom,this.dragTo,smooth(0,.54,this.transition));
       const h=this.hunter;
       h.feet.lerpVectors(this.attackFrom,this.lunge,smooth(0,.64,this.transition));
       if(flat(h.feet,this.player)>.03)h.yaw=facing(h.feet,this.player);
@@ -648,9 +691,14 @@ export class Game {
     if(this.clouds.length&&this.time-this.clouds[0].time>=7)this.clouds.shift();
     if(this.replyAt>=0&&this.replyAt<=this.time){
       this.replyAt=-1;
-      if(this.phase==='night'){this.note('“Here.”',2);this.emit('answer',this.hunter.muzzle);}
+      if(this.phase==='night'){
+        this.note('“Here.”',2);
+        if(this.knocked){
+          this.emit('answer',this.knocked.eye,{follow:false});this.hunter.hear(this.knocked.entry,120,3);
+        }else this.emit('answer',this.hunter.muzzle);
+      }
       else this.note('No answer.',1.6);
-      this.replyUntil=this.messageUntil;
+      this.knocked=null;this.replyUntil=this.messageUntil;
     }
     if(this.phase==='night'){
       this.survived+=dt;
@@ -663,7 +711,7 @@ export class Game {
         this.hunter.hear(this.recorder||this.player,this.recorder?90:40,3);this.lastPulse=this.time;
       }
       this.knocks(dt);this.mishear.tick(this);this.hunter.update(dt);
-      if(this.phase==='night'){this.shadows(dt);this.gun.pursued(dt);}
+      if(this.phase==='night')this.shadows(dt);
     }else if(this.phase==='sunset')this.dusk(dt);
     if(this.flash&&this.time-this.flash.time>.9)this.flash=null;
   }

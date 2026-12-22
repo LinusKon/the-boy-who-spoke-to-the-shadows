@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The Boy Who Spoke to the Shadows · Trailer</title>
+  <meta name="description" content="Sunset at Backwater Farm. Someone left you a warning in your own handwriting.">
+  <meta property="og:title" content="The Boy Who Spoke to the Shadows · Trailer">
+  <meta property="og:description" content="Sunset at Backwater Farm. Someone left you a warning in your own handwriting.">
+  <meta property="og:type" content="video.other">
+  <meta property="og:url" content="https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/film.html">
+  <meta property="og:image" content="https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/share.jpg?v=0.2.0">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0d1010">
+  <link rel="icon" href="reed.svg">
+  <style>
+    @font-face{font-family:Garamond;src:url('type/eb-garamond-latin-400-normal.woff2');font-display:swap}
+    *{box-sizing:border-box}body{color-scheme:dark;color:#f1e8d7;background:radial-gradient(ellipse at 25% 0,#201d19,#0d1010 66%);font:16px/1.45 Arial,sans-serif;margin:0;min-height:100svh;display:grid;place-items:center}
+    main{width:min(94vw,148vh,1920px);padding:18px 0}header,footer{display:flex;align-items:center;gap:.6em 1.6em;flex-wrap:wrap}
+    h1{font:normal clamp(1.38rem,3vh,2.25rem)/1.06 Garamond,Georgia,serif;margin:0 auto 0 0;text-wrap:balance}a{color:#e3c797;text-underline-offset:4px}a:hover{color:white}a:focus-visible,video:focus-visible{outline:1px solid #ebc893;outline-offset:5px}
+    header a{font:500 .82rem/1.25 Arial,sans-serif;letter-spacing:.112em;text-transform:uppercase;text-decoration:none;border:1px solid #978466;padding:.69em 1.24em}
+    .play{display:flex;align-items:center;flex-wrap:wrap;gap:.72em;color:#c8bda8;font-size:.84rem}
+    video{display:block;width:100%;aspect-ratio:16/9;margin:2vh 0;background:#070606;border:1px solid #f0e0c528}footer{color:#ccc3b6;font-size:.875rem}footer span{margin-right:auto}
+    video.portrait{aspect-ratio:4/5;max-width:66svh;margin-inline:auto}
+    select{background:#161714;color:#f1e8d7;font:inherit;border:1px solid #665342;padding:.33em .44em}
+    @media(max-width:720px){main{width:100%}header,footer,#failed{padding:0 5vw}header{align-items:start}footer span{width:100%}}
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>The Boy Who Spoke to the Shadows</h1><div class="play"><a href="./">Play the game</a><span>Desktop or WebXR</span></div></header>
+    <video aria-label="Trailer" controls playsinline preload="none" poster="share.jpg?v=0.2.0" src="Trailer.mp4?v=0.2.0"></video>
+    <p id="failed" role="alert" hidden>Playback failed. Download the MP4 to watch it on your device.</p>
+    <footer><span>Trailer · 0:53 · Sudden loud sounds and flashes</span>
+      <select id="stream" aria-label="Aspect ratio" hidden>
+        <option value="wide">Widescreen · 16:9</option>
+        <option value="feed">Portrait · 4:5</option>
+      </select>
+      <a id="save" download href="Trailer.mp4?v=0.2.0">Download MP4</a>
+      <a href="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/issues/new">Give feedback</a>
+    </footer>
+  </main>
+  <script type="module">
+    const video=document.querySelector('video'),wide=video.src,version=new URL(wide).search;
+    const save=document.querySelector('#save'),stream=document.querySelector('#stream'),error=document.querySelector('#failed');
+    stream.hidden=false;
+    stream.onchange=()=>{
+      const play=!video.paused,time=video.ended?0:video.currentTime;
+      error.hidden=true;
+      const tall=stream.value==='feed';
+      video.classList.toggle('portrait',tall);
+      video.poster=(tall?'portrait.jpg':'share.jpg')+version;
+      save.href=video.src=tall?'Trailer-X.mp4'+version:wide;
+      history.replaceState(null,'',tall?'?feed':'?wide');
+      if(time){video.preload='metadata';video.currentTime=time;}
+      if(play)video.play().catch(e=>{if(e.name!=='AbortError')error.hidden=false;});
+    };
+    video.onerror=()=>{error.hidden=false;};
+    const query=new URLSearchParams(location.search);
+    if(query.has('feed')||(!query.has('wide')&&matchMedia('(max-width:720px) and (orientation:portrait)').matches)){
+      stream.value='feed';stream.onchange();
+    }
+  </script>
+</body>
+</html>

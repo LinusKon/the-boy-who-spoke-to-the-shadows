@@ -6,7 +6,7 @@ import { leafSurface } from './foliage.js';
 const finish = {
   clapboard:[2.62,.81,.7], trim:[1.43,.23,.31], barn:[2.41,1.08,.96], oak:[1.43,.43,.57],
   maple:[1.91,.41,.54], boards:[3.42,.59,.71], deck:[1.93,1.16,.95], tin:[1.94,1,.82],
-  brick:[1.85,1,.83], paper:[2.32,.63,.51], tile:[2.11,.72,.58], earth:[1.85,1.16,.67],
+  brick:[1.85,1,.83], paper:[2.32,.63,.51], tile:[1.34,.72,.58], earth:[1.85,1.16,.67],
   linen:[.34,.53,.78], ticking:[.33,.45,.63], straw:[1.02,1.04,.89], iron:[.62,.61,.65],
   enamel:[.56,.24,.24], cane:[.232,.77,.85], chestnut:[1.87,.94,.86], leather:[.41,.69,.85],
   varnish:[1.31,.59,.59], peel:[1,.69,.66],
@@ -18,29 +18,106 @@ export const wallDepth=.148;
 // One extra linear RG lookup, independent of the grain's repeat. The first
 // channel is water streaks (wallpaper and oxidation scans), the second is
 // abraded varnish. Project in the batch's space: the wear moves with a door.
+// ground: colour under a wiped-down finish, of which `grain` is left exposed.
+// raw: undersides were never oiled or walked on. Above 1 they also stayed paler.
 const weathering={
-  clapboard:[.191,.77], barn:[.146,1], earth:[.124,.93], deck:[.243,.81],
-  // Wiped-down finishes: underlying colour, exposed grain, satin roughness.
-  trim:[.41,.26,0xd9cdb5,.235,.53], boards:[.187,.33,0x80664e,.52,.56],
-  maple:[.69,.29,0xe5d7b5,.58,.415], oak:[.317,.33,0xd3c7af,.47,.56],
-  varnish:[.589,.23,0xdfbd99,.47,.39], enamel:[.847,.08,0xfaf9f5,.15,.287],
-  iron:[.581,.23,0xccc6b9,.32,.46],
+  clapboard:{scale:.191,amount:.77}, barn:{scale:.146,amount:1},
+  earth:{scale:.124,amount:.93}, deck:{scale:.243,amount:.81},
+  boards:{scale:.187,amount:.33,ground:0x80664e,grain:.52,satin:.56,raw:1.55},
+  enamel:{scale:.847,amount:.08,ground:0xfaf9f5,grain:.15,satin:.287},
+  iron:{scale:.581,amount:.23,ground:0xccc6b9,grain:.32,satin:.46},
+  // Wood and brushed paint. fibre: relief of the pores; mean: linear average
+  // of the scan; chroma: how much of the stain has not yet oxidised to umber.
+  trim:{scale:.41,amount:.26,ground:0xd9cdb5,grain:.235,satin:.53,raw:1,fibre:.31,mean:.477,chroma:.94},
+  sash:{scale:.41,amount:.63,ground:0xdcd2c0,grain:.61,satin:.71,raw:1,fibre:.42,mean:.477,chroma:.9},
+  maple:{scale:.69,amount:.31,ground:0xddd2bb,grain:.58,satin:.415,raw:1,fibre:.53,mean:.614,chroma:.79},
+  oak:{scale:.317,amount:.37,ground:0xcfc6b6,grain:.52,satin:.56,raw:1,fibre:.54,mean:.559,chroma:.81},
+  timber:{scale:.27,amount:.72,ground:0xb5a996,grain:.87,satin:.8,raw:1,fibre:.83,mean:.559,chroma:.64},
+  varnish:{scale:.589,amount:.34,ground:0xcdc1b3,grain:.43,satin:.4,raw:1,fibre:.81,mean:.515,chroma:.68},
 };
-function weather(shader,patina,[scale,amount,colour,grain=1,satin=0]) {
+function weather(shader,patina,{scale,amount,ground=0,grain=1,satin=0,raw=0,fibre=0,mean=1,chroma=1}) {
   shader.uniforms.patina={value:patina};
   shader.uniforms.wear={value:[scale,amount]};
-  shader.uniforms.groundCoat={value:new T.Color(colour)};
-  shader.uniforms.finishMix={value:[grain,satin]};
-  shader.vertexShader='varying vec2 vPatina; uniform vec2 wear;\n'+shader.vertexShader
+  shader.uniforms.groundCoat={value:new T.Color(ground)};
+  shader.uniforms.finishMix={value:[grain,satin,raw]};
+  shader.vertexShader='varying vec3 vPatina; uniform vec2 wear;\n'+shader.vertexShader
     .replace('#include <begin_vertex>',`#include <begin_vertex>
-      vPatina=(abs(normal.y)>.71 ? position.xz : vec2(position.x+position.z,position.y))*wear.x;`);
-  shader.fragmentShader='varying vec2 vPatina; uniform vec2 wear,finishMix; uniform vec3 groundCoat; uniform sampler2D patina;\n'+shader.fragmentShader
+      vPatina=vec3((abs(normal.y)>.71 ? position.xz : vec2(position.x+position.z,position.y))*wear.x,step(normal.y,-.71));`);
+  shader.fragmentShader='varying vec3 vPatina; uniform vec2 wear; uniform vec3 groundCoat,finishMix,pores; uniform sampler2D patina;\n'+shader.fragmentShader
     .replace('#include <map_fragment>',`#include <map_fragment>
       diffuseColor.rgb=mix(groundCoat,diffuseColor.rgb,finishMix.x);`)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-      vec2 age=(texture2D(patina,vPatina).rg-.5)*wear.y;
+      vec2 age=(texture2D(patina,vPatina.xy).rg-.5)*wear.y;
       diffuseColor.rgb*=1.+age.x*vec3(.87,1.09,1.29)+age.y*.53;
-      roughnessFactor=clamp(mix(finishMix.y,roughnessFactor,finishMix.x)+.64*age.y-.22*age.x,.19,.947);`);
+      roughnessFactor=mix(finishMix.y,roughnessFactor,finishMix.x)+.64*age.y-.22*age.x;
+      ${fibre?`// The scan spans a metre and a half. Read its fibres again at the
+      // width of a pore: along the board, filtered by its own mip chain.
+      float pore=dot(texture2D(map,vMapUv*vec2(2.7,10.3)+.37).rgb,vec3(1./3.))/pores.y-1.;
+      diffuseColor.rgb*=max(.2,1.+pores.x*pore);
+      diffuseColor.rgb=mix(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))*vec3(1.17,.97,.78),diffuseColor.rgb,pores.z);
+      roughnessFactor-=.31*pores.x*pore;`:''}
+      diffuseColor.rgb*=1.+vPatina.z*max(0.,finishMix.z-1.);
+      roughnessFactor=clamp(mix(roughnessFactor,max(.77,roughnessFactor),vPatina.z*min(1.,finishMix.z)),.19,.947);`);
+  shader.uniforms.pores={value:[fibre,mean,chroma]};
+}
+
+// Pressed clay octagons, their small dark insets and the sanded joints. The
+// scan holds exactly twelve per repeat, so the setting stays in register.
+// Everything below a tile's footprint converges on the average of the floor.
+function ceramic(shader,patina) {
+  shader.uniforms.patina={value:patina};
+  shader.fragmentShader='uniform sampler2D patina;\n'+shader.fragmentShader
+    .replace('#include <map_fragment>',`#include <map_fragment>
+      vec2 pitch=vMapUv*12., bay=fract(pitch)-.5, off=abs(bay);
+      float footprint=max(length(dFdx(pitch)),length(dFdy(pitch)))+.0001;
+      float corner=(off.x+off.y-.74)*.7071, inset=step(0.,corner);
+      vec3 lot=fract(vec3(floor(pitch+.5*inset)+.5*inset,7.3).xyx*vec3(.1031,.1030,.0973));
+      lot+=dot(lot,lot.yxz+33.33);lot=fract((lot.xxy+lot.yzz)*lot.zyx);
+      float resolved=1.-smoothstep(.31,.94,footprint);
+      vec2 film=texture2D(patina,vMapUv*.39).rg-.5;
+      // Distance to the joint, slightly uneven where the pressed edge is worn.
+      float reach=inset>.5?corner:min(.5-max(off.x,off.y),-corner);
+      float seam=.0145+.007*film.y;
+      float joint=clamp((min(reach+.5*footprint,seam)-max(reach-.5*footprint,-seam))/footprint,0.,1.);
+      float crazed=step(.945,lot.z)*(1.-inset)*resolved;
+      float crack=crazed*(1.-smoothstep(.004,.006+footprint,abs(dot(bay,vec2(cos(lot.x*6.3),sin(lot.x*6.3)))+.035*sin(19.*(bay.x-bay.y))+.09*lot.y-.05)));
+      diffuseColor.rgb*=1.38+resolved*(.38*lot.x-.19+vec3(.05,0.,-.09)*(lot.y-.5)-.47*inset);
+      diffuseColor.rgb*=1.+film.x*vec3(.33,.38,.47)+.16*film.y;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.245,.171,.129)*(1.+.9*film.x),max(joint,.7*crack));`)
+    .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      roughnessFactor=clamp(mix(roughnessFactor*.72+.13*lot.y+.42*max(0.,film.y)-.12*film.x,.93,joint),.17,.93);`)
+    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      // Rounded shoulders and a fraction of a degree of settlement per tile.
+      vec2 fall=inset>.5?-.7071*sign(bay):-corner<.5-max(off.x,off.y)?.7071*sign(bay):off.x>off.y?vec2(sign(bay.x),0.):vec2(0.,sign(bay.y));
+      vec2 lean=fall*.41*(1.-smoothstep(seam,seam+.047,reach))*(1.-smoothstep(.04,.17,footprint))+(lot.xz-.5)*.037*resolved;
+      normal=normalize(normal+mat3(viewMatrix)*vec3(lean.x,0.,-lean.y));`);
+}
+
+// Cotton and wool: loose fibres scatter towards a raking light, and there is
+// no coherent film on top to reflect it. Handling marks span whole folds.
+function cloth(shader,patina) {
+  shader.uniforms.patina={value:patina};
+  shader.fragmentShader='uniform sampler2D patina;\n'+shader.fragmentShader
+    .replace('#include <map_fragment>',`#include <map_fragment>
+      vec2 worn=texture2D(patina,vMapUv*.173).rg-.5;
+      diffuseColor.rgb*=1.+worn.x*vec3(.15,.2,.27)+.11*worn.y;`)
+    .replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
+      float nap=1.-saturate(dot(normal,normalize(vViewPosition)));
+      material.diffuseContribution*=.92+.61*nap*nap*nap;
+      material.specularColor*=.55;material.specularColorBlended*=.55;material.specularF90=.31;`);
+}
+
+// Clear centre, brighter towards the edge. A reflection stays as bright as
+// it is on the pane instead of being faded with the glass behind it.
+function glazing(shader) {
+  shader.fragmentShader=shader.fragmentShader
+    .replace('#include <opaque_fragment>',`
+      float skim=1.-saturate(abs(dot(normal,normalize(vViewPosition))));
+      float body=min(.8,diffuseColor.a*(.71+3.1*skim*skim*skim));
+      vec3 glint=reflectedLight.directSpecular+reflectedLight.indirectSpecular*(.16+skim*skim);
+      diffuseColor.a=min(1.,body+max(glint.r,max(glint.g,glint.b)));
+      outgoingLight=(totalDiffuse*body+glint)/max(.02,diffuseColor.a);
+      #include <opaque_fragment>`);
 }
 
 // Repainted paper: the relief of the seams survives the last coat. Distances
@@ -99,9 +176,15 @@ export async function materials(surface) {
   const [streaks,residue,chaff,patina,...maps]=await Promise.all([
     load('streaks'),load('residue'),load('chaff'),wearMap,...Object.values(extras).map(name=>load(name)),...base
   ]);
+  // Same maps on lumber that never saw a brush, and paint that saw forty summers.
+  const bare=(id,relief)=>{const m=mats[id].clone();m.normalScale.setScalar(relief);return m;};
+  mats.timber=bare('oak',.97);mats.sash=bare('trim',.61);
   for(const [id,finish] of Object.entries(weathering)) {
     mats[id].onBeforeCompile=shader=>weather(shader,patina,finish);
+    mats[id].customProgramCacheKey=()=>finish.fibre?'weather.fibre':'weather';
   }
+  mats.tile.onBeforeCompile=shader=>ceramic(shader,patina);
+  mats.linen.onBeforeCompile=shader=>cloth(shader,patina);
   Object.keys(extras).forEach((id,i)=>{
     const scale=id==='print'||id==='album'?.29:id==='heirloom'?1.47:.83;
     mats[id]=std({map:maps[i],normalMap:mats.linen.normalMap,normalScale:new T.Vector2(scale,scale),
@@ -120,6 +203,7 @@ export async function materials(surface) {
   mats.glass = std({transparent:true, opacity:.159, roughness:.13, side:T.DoubleSide, depthWrite:false,
     normalMap:mats.enamel.normalMap,normalScale:new T.Vector2(.077,.077),roughnessMap:mats.enamel.roughnessMap});
   mats.glass.forceSinglePass = true;
+  mats.glass.onBeforeCompile = glazing;
   mats.wick = basic({toneMapped:false, side:T.DoubleSide});
   mats.glow = std({side:T.DoubleSide, roughness:.34, emissive:0xffbe83});
   // The pressed-metal reflector and pleated fabric transmit much less
@@ -247,9 +331,13 @@ export class Workshop {
       this.base=0;
     }
     build();
-    const near=[];
+    const near=[], outside=id.endsWith('.exterior');
     for (const [name,batch] of this.batch) {
-      const mesh=batch.mesh(this.mats[name]);
+      const finish=name==='oak'&&(outside||this.house==='barn')?'timber':outside&&name==='trim'?'sash':name;
+      const mesh=batch.mesh(this.mats[finish]);
+      // Write opaque walls, then furniture, before the forest. Most of
+      // that expensive foliage shading can be depth-rejected indoors.
+      if(this.house&&!mesh.material.transparent)mesh.renderOrder=range||moving?-1:-2;
       group.add(mesh);
       // Preserve siding, windows, trim, lamps and roofs at the horizon. Tiny details
       // inside a house should not generate another shadow pass across the valley.
@@ -284,7 +372,7 @@ export class Workshop {
       if(range) group.visible = distance < range*scale;
       else for(const mesh of near) mesh.visible = distance < 43*scale;
     }
-    for (const effect of this.motion) effect(dt);
+    for (const effect of this.motion) effect(dt,view);
   }
   stamp(geo,mat,color,x,y,z,w,h,d,q,print,radius=0) {
     let b=this.batch.get(mat);
@@ -299,7 +387,7 @@ export class Workshop {
     for(let i=0;i<a.position.count;i++) {
       p.fromBufferAttribute(a.position,i);
       n.fromBufferAttribute(a.normal,i);
-      let u=a.uv.getX(i),v=a.uv.getY(i),wear=1;
+      let u=a.uv.getX(i),v=a.uv.getY(i),wear=geo.userData.tone?.[i]??1;
       const face=box?Math.floor(i/sideSize):0;
       if(radius) {
         // Millimetre radius, not a fraction of the longest axis. Compute
@@ -419,13 +507,16 @@ export class Workshop {
   }
   shade(x,z,w,d,y=.008) { this.panel('shade',0,x,y,z,w,d,0,-Math.PI/2); }
   // Parametric double-sided fabric for hanging sheets, gathered sleeves and quilts.
+  // A fourth value from point() is the light left in a fold, 1 on the open cloth.
+  // Seen from outside, u runs right and v down. The shadow bias follows that face.
   drape(c,nu,nv,point,mat='linen',width=1,height=1) {
     const key=nu*256+nv;
     if(!clothPanels.has(key)) clothPanels.set(key,new T.PlaneGeometry(1,1,nu,nv));
-    const g=clothPanels.get(key);
+    const g=clothPanels.get(key), tone=g.userData.tone??=new Float32Array((nu+1)*(nv+1));
     for(let i=0;i<=nv;i++) for(let j=0;j<=nu;j++) {
-      const index=i*(nu+1)+j;
-      g.attributes.position.setXYZ(index,...point(j/nu,i/nv));
+      const index=i*(nu+1)+j, [px,py,pz,light=1]=point(j/nu,i/nv);
+      g.attributes.position.setXYZ(index,px,py,pz);
+      tone[index]=light;
       g.attributes.uv.setXY(index,j/nu*width,(1-i/nv)*height);
     }
     g.computeVertexNormals();

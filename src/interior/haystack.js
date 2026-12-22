@@ -28,16 +28,54 @@ export function litter(k,x,z,r,n) {
 // Geometry is scratch space only. Workshop copies it into the level's PBR batch.
 const faces=[new PlaneGeometry(1,1,12,5),new PlaneGeometry(1,1,12,6),new PlaneGeometry(1,1,6,5)];
 const tones=[0xffefd9,0xddcea9,0xf8e7b9,0xbcad8d,0xe4d7b7];
+
+// Baler teeth shear the ends in uneven flakes. Each handful has a dark
+// compressed root, several split stems and a torn tuft at the shoulder.
+// Keep this independent of the room's bale-count / hide placement stream.
+function brokenEnds(k,surface,rand) {
+  for(const side of [-1,1]) {
+    for(let i=0;i<5;i++) {
+      const y=-1.83+i*.89+rand(-.16,.16),z=rand(-2,2),fall=rand(-.43,.43);
+      const cut=rand(.043,.097);
+      k.drape(i%2?0xd3b487:0xf4d995,4,1,(u,v)=>{
+        const t=side*(u-.5);
+        const [x,h,d]=surface(side*6,y+fall*t+.59*(v-.5),z*.39+3.99*t);
+        return [x+side*(cut*v*(.59+.31*Math.sin(u*19+z))-.024),
+          h+.024*Math.sin(u*13+i)*v,d];
+      },'straw',.736,.145);
+      const [x,h,d]=surface(side*6,y,z);
+      chaff(k,2+i%4,0xf2d6a8,x+side*.029,h,d,.42,.194,side*(pi*.5+rand(-.23,.23)),rand(-.28,.36),fall);
+      for(let j=0;j<2;j++) {
+        const dy=rand(-.086,.079),dz=rand(-.225,.225),tip=rand(.046,.093);
+        k.drape(j?0xa27a42:0xf2cf87,1,2,(u,v)=>[
+          x+side*(v*tip-.015),h+dy*v+.009*(u-.5)*(1-.8*v)+.022*Math.sin(v*pi),d+v*dz+.007*u
+        ],'linen',.008,.19);
+      }
+    }
+    for(let j=0;j<5;j++) {
+      const x=rand(-5.1,5.1),y=rand(-1.8,1.79);
+      const [a,b,c]=surface(x,y,side*3);
+      // A few creased lengths caught under the twine break the smooth
+      // silhouette without filling the air with crossing alpha cards.
+      const dx=rand(.111,.242)*Math.sign(x),dy=rand(-.061,.086);
+      k.drape(j%2?0xc28b4a:0xeecd85,1,2,(u,v)=>[
+        a+dx*v,b+dy*v+.007*u*side*Math.sign(x)*(1-v*.83),c+side*(.049*Math.sin(pi*v)+.038*v-.021+.005*u)
+      ],'linen',.008,.22);
+    }
+  }
+}
+
 function bale(k,w,h,d,tied) {
   const seed=k.rand()*49, tint=tones[Math.floor(k.rand()*tones.length)];
   function surface(x,y,z) {
     const u=x/6,v=y/2.5,t=z/3;
-    const end=u**6, top=v**6, front=t**6;
-    const dent=tied?.033*Math.max(0,1-Math.abs(Math.abs(x)-3)):0;
-    const fold=.015*Math.sin(x*2.13+v+t+seed)+.011*Math.sin(y*3.1-z*4.7+x+seed);
-    return [u*(w*.5-.045*(top+front)+fold*.6)+.017*v*Math.sin(seed),
-      v*(h*.5-.048*(end+front)-dent+fold)+.017*Math.sin(seed+u*3)*t,
-      t*(d*.5-.056*(end+top)-dent+fold)+.025*v*Math.cos(seed*4)];
+    const end=u**8, top=v**8, front=t**8;
+    const dent=tied?.039*Math.max(0,1-Math.abs(Math.abs(x)-3)):0;
+    const fold=.019*Math.sin(x*2.13+v+t+seed)+.014*Math.sin(y*3.1-z*4.7+x+seed);
+    const split=.025*Math.sin(y*3.16+z*.76+seed)*end;
+    return [u*(w*.5-.04*(top+front)+fold*.75+split)+.017*v*Math.sin(seed),
+      v*(h*.5-.039*(end+front)-dent+fold)+.017*Math.sin(seed+u*3)*t,
+      t*(d*.5-.043*(end+top)-dent+fold)+.025*v*Math.cos(seed*4)];
   }
   for(let face=0;face<3;face++) for(const sign of [-1,1]) {
     const g=faces[face],{position,uv}=g.attributes;
@@ -63,6 +101,7 @@ function bale(k,w,h,d,tied) {
     }
     k.stamp(g,'straw',face===1&&sign<0?0x85755f:tint,0,0,0,1,1,1,spin.identity());
   }
+  if(tied) brokenEnds(k,surface,random(k.seed));
   for(const side of [-1,1]) {
     const n=tied?7:3;
     for(let i=0;i<n;i++) {
@@ -71,8 +110,8 @@ function bale(k,w,h,d,tied) {
       const length=.3+.29*k.rand(), c=i%2?0xe0c89d:0xf7deba;
       const p=surface(x*10,y*5,side*3);
       chaff(k,2+i%4,c,...p,length,.156,.16*k.rand(),-side*y*1.47,.35*k.rand()-.16);
-      chaff(k,2+i%2,c,...surface(x*11,(k.rand()-.5)*4,side*3),.44,.148,.39*k.rand()-.19,.26,.49*k.rand()-.18);
-      chaff(k,2+i%2,c,...surface(side*6,(k.rand()-.5)*4,x*5),.37,.161,pi*.5,.27*k.rand(),k.rand()*.6-.27);
+      chaff(k,2+i%2,c,...surface(x*11,(k.rand()-.5)*4,side*3),.44,.148,.39*k.rand()-.19,.12,.49*k.rand()-.18);
+      chaff(k,2+i%2,c,...surface(side*6,(k.rand()-.5)*4,x*5),.37,.161,side*pi*.5,.15*k.rand(),k.rand()*.6-.27);
       if(tied) chaff(k,2+i%4,c,...surface(x*10,2.5,side*(.29+1.82*k.rand())),.485,.239,k.rand()*pi,-1.14-.31*k.rand());
     }
     if(!tied) continue;
@@ -85,11 +124,12 @@ function bale(k,w,h,d,tied) {
     for(let j=1;j<=6;j++) cord.push(surface(side*3,2.5,3-j));
     for(let j=1;j<=5;j++) cord.push(surface(side*3,2.5-j,-3));
     for(let j=1;j<=6;j++) cord.push(surface(side*3,-2.5,j-3));
-    for(const p of cord) {p[1]*=1.012;p[2]*=1.008;}
+    for(const p of cord) {p[1]*=1.018;p[2]*=1.016;}
     const twine=side<0?0x806344:0xa98654;
     k.line('linen',twine,cord,.0075);
     const [x,y,z]=cord[4];
     k.ball('linen',0xa07d4a,x,y,z+.006,.027,.041,.026);
+    k.line('linen',0xd4a36c,[[x-.016,y+.007,z+.002],[x+.004,y-.003,z+.024],[x+.014,y-.005,z+.003]],.005);
     for(let j=0;j<2;j++) {
       const dx=.035*(j?1:-1);
       k.line('linen',twine,[[x,y,z+.007],[x+dx*.6,y-.019,z+.037],[x+dx,y-.065,z+.045],[x+dx*1.32,y-.092-k.rand()*.039,z+.052]],.0035);
@@ -205,11 +245,48 @@ function sheaves(k,room) {
   }
 }
 
+// Compressed flakes wedge into the opening from both sides. Keep the broken
+// cross-sections behind the loose stalks; at eye distance their straw and
+// the strands on the lip move against each other as the listener leans.
+function flakes(k) {
+  for(const s of [-1,1]) {
+    const tint=s<0?0xb69a70:0xa2875f;
+    k.drape(tint,21,6,(u,v)=>{
+      const x=.86*(u-.5),fall=.042+.008*Math.sin(34*u)+.006*Math.sin(77*u);
+      return [x,.851+s*(fall+v*.15),1.045+.021*Math.sin(25*u+2*v)+.018*v];
+    },'straw',.86,.24);
+    k.drape(0x9d8159,8,13,(u,v)=>[
+      s*(.076+.31*u+.012*Math.sin(v*16+4*u)),.68+.34*v,
+      1.027+.03*Math.cos(23*v+u)+.014*u
+    ],'straw',.42,.51);
+    // Stagger the broken front edge of each flake. The lowest point
+    // of these outer lips is still beyond the clear 84 mm slot.
+    for(let j=0;j<7;j++) {
+      const a=(j-3)*.114;
+      k.drape(j%3?0xe4c599:0xb89066,5,2,(u,v)=>{
+        const x=a-s*.185*(u-.5)+s*.031*v;
+        const tear=.073+.012*Math.cos(j*13+u*17)+.015*Math.sin(j*7+u*4);
+        return [x,.851+s*(tear+.122*v),1.046+.041*Math.sin(v*3.43)+.022*Math.cos(x*36+v*2)+.006*j];
+      },'straw',.261,.17);
+    }
+    for(let j=0;j<5;j++) {
+      const y=.851+s*(.104+.004*j),x=.123*(j-2);
+      chaff(k,j%2,j%2?0xa38c66:0xffd597,x,y,1.03+.014*j,.286,.11,.14*s,.17,s>0?pi:0);
+    }
+  }
+}
+
 // The cavity is 57 cm wide. The outer sheaves stay visible from the aisle;
 // the individual stems resolve only within a few steps of this bale.
 function blind(k) {
   for(const side of [-1,1]) {
     k.at(side*.538,.855,.722,side*.052,()=>bale(k,.526,.42,.637,false));
+    k.drape(0xd6af72,5,7,(u,v)=>{
+      if(side>0) u=1-u;
+      const rag=.021*Math.sin(17*v+3*u)+.023*Math.sin(32*v+7*u);
+      return [side*(.13+.295*u+rag),.675+.367*v,
+        1.036+.044*Math.sin(u*3.08)+.025*Math.cos(v*14+u*6)];
+    },'straw',.48,.47);
     for(let j=0;j<5;j++) {
       const z=.932+j*.036, x=side*(.254+.044*k.rand());
       chaff(k,4+j%2,j%2?0x7f6648:0xc1a67a,x,.84+.11*(k.rand()-.5),z,.39,.197,side*.54,.26*k.rand(),side*(1.29+.51*k.rand()));
@@ -232,6 +309,7 @@ export function stack(k,count,room) {
       k.at(0,1.261,.532,-.019,()=>bale(k,1.57,.58,1.09,true),-.018,.015);
       k.at(0,.863,.207,0,()=>bale(k,1.534,.416,.441,false));
       blind(k);
+      flakes(k);
       k.mats.husk??=husk();
       k.at(0,.851,.812,0,()=>k.cluster(`barn.${room}.stems`,3.6,()=>sheaves(k,room)));
     } else {
@@ -241,6 +319,11 @@ export function stack(k,count,room) {
       litter(k,side*.59,1.07,.376,6);
       for(let i=0;i<4;i++) chaff(k,4+i%2,i%2?0xc5a36e:0xfad8a7,side*.746,.061,.126+i*.275,.582,.248,side*pi/2,-1.181,.34*k.rand());
     }
-    chaff(k,0,0xd3be97,0,.055,1.119,1.79,.289,.018,-1.02);
+    const rand=random(k.seed);
+    for(let j=0;j<5;j++) {
+      const x=(j-2)*.312+rand(-.07,.07),reach=rand(.092,.243);
+      chaff(k,j%2,0xd3be97,x,.033,1.082,.465,reach,.017,rand(-1.26,-.93),rand(-.13,.13));
+      chaff(k,2+j%4,j%2?0xc1a673:0xfedca6,x,.015,1.065+reach*.6,.57,.251,rand(-1,1),-pi/2);
+    }
   });
 }

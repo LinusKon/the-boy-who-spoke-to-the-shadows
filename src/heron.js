@@ -1,24 +1,35 @@
 import {Vector3} from 'three';
 import {damp} from './rules.js';
+import {prone} from './struggle.js';
 
-// The clues also go in the map. Nothing fixes the order of the key,
-// shells and chase. Only distance travelled *under pursuit* draws the
-// shadow away from the glass; waiting out a timer won't open it.
+// The paper on each lock, the thoughts and the map share the same words.
 export const clues={
   shells:'The heron sleeps behind glass where we hang wet sheets. Two close shots. I never got the second off.',
-  cabinet:'I tied the key under the seat that keeps swinging after you get off.'
+  cabinet:'Two ropes. One board. Even when I get off, it keeps moving. Look underneath.',
+  case:'Where the water keeps the sky, under the last board.'
 };
+const arms={
+  heron:{name:'Heron',capacity:1,range:12},
+  fisher:{name:'Fisher',capacity:2,range:7}
+};
+const opening=.82;
 
 export function lead(a){
-  if(a.hits===2)return 'It lies still.';
+  if(a.hits===2)return a.g.phase==='morning'?'Where’s the body?':'It lies still.';
   if(a.g.phase==='morning')return 'There’s nothing to hunt now.';
-  if(a.box&&!a.loaded&&!a.reserve)return a.g.mode==='endless'?'No shells left. Keep moving.':'No shells left. Make it to dawn.';
-  if(a.taken&&a.box)return a.hits?'One more close shot.':'Two shots at close range.';
-  if(a.taken)return 'The empty box in the cabinet says “Stables”.';
-  if(a.unlocked>=0)return 'The glass cabinet is open.';
-  if(a.read&&a.clearAt<0)return 'It holds the glass shut. Draw it out after dark. Run until the shadow lets go.';
-  if(a.key&&a.read)return 'The glass is clear. Try the key in the washhouse.';
-  if(a.read)return clues.cabinet;
+  if(!a.heron&&a.unlocked>=0)return 'The cabinet is open. Take the Heron.';
+  if(!a.fisher&&a.caseAt>=0)return 'The case is open. Take the Fisher.';
+  if(a.taken&&!a.reserve&&!a.loaded){
+    if(a.racks[a.other].loaded)return `Switch to the ${arms[a.other].name}. It’s loaded.`;
+    if(!a.box)return 'The shell box says “Stables”.';
+    if(!a.fisher)return 'There was a gun case in the fisher’s cabin. Maybe there’s a shell left.';
+    return a.g.mode==='endless'?'No shells left. Keep moving.':'No shells left. Make it to dawn.';
+  }
+  if(!a.fisher&&a.copper)return a.caseRead?'Try the fish key in the cabin.':'A fish cut from brass. Who else had a boat?';
+  if(!a.heron&&a.key&&(a.read||a.box))return 'Try the heron key in the washhouse.';
+  if(!a.fisher&&a.caseRead)return clues.case;
+  if(!a.heron&&a.read)return clues.cabinet;
+  if(a.taken)return `${a.hits?'One more hit':'Two hits'} within ${a.spec.range} metres.`;
   if(a.box)return clues.shells;
   if(a.key)return 'The key has a white heron. I’ve seen that bird in the stables.';
   return 'I saw empty shells in the stables.';
@@ -33,13 +44,13 @@ const range=64;
 function hitDistance(g,wall){
   const h=g.hunter;
   if(g.phase!=='night'||h.mode==='away')return Infinity;
-  const face=g.face||h.muzzle;
+  const face=g.face||h.muzzle,down=prone(h.trap,g.time-h.trapAt);
   let nearest=Infinity;
   for(let i=0;i<5;i++){
     if(i===0)center.copy(face);
     else {
       const f=(i-2)*-.34;
-      center.set(h.feet.x-Math.sin(h.yaw)*f,h.feet.y+.79-h.low*.19,h.feet.z-Math.cos(h.yaw)*f);
+      center.set(h.feet.x-Math.sin(h.yaw)*f,h.feet.y+.79-.44*down-h.low*.19,h.feet.z-Math.cos(h.yaw)*f);
       if(i===1)center.lerp(face,.46);
     }
     const length=from.distanceTo(center);
@@ -55,59 +66,77 @@ function hitDistance(g,wall){
 
 export class Heron {
   constructor(game){this.g=game;}
+  get spec(){return arms[this.kind];}
+  get other(){return this.kind==='heron'?'fisher':'heron';}
+  get loaded(){return this.racks[this.kind].loaded;}
+  get spent(){return this.racks[this.kind].spent;}
+  get taken(){return this.heron||this.fisher;}
+  get canReload(){return this.out&&!this.loading&&this.loaded<this.spec.capacity&&this.reserve>0;}
   reset(){
-    this.box=this.read=this.key=this.taken=this.out=false;
-    this.unlocked=this.clearAt=this.touched=-1;this.flight=this.reserve=this.hits=this.ads=0;
-    this.loading=this.loaded=this.spent=false;
+    this.box=this.read=this.key=this.caseRead=this.copper=false;
+    this.heron=this.fisher=this.out=this.loading=false;
+    this.unlocked=this.testedAt=this.caseAt=this.caseTestedAt=-1;
+    this.racks={heron:{loaded:0,spent:0},fisher:{loaded:0,spent:0}};
+    this.kind='heron';this.loadCount=this.loadFrom=this.reserve=this.hits=this.ads=0;
     this.reloadAt=this.fireAt=this.hitAt=-1000;
-    this.impact=null;this.wound=false;
+    this.impact=null;this.wound=this.rightShot=false;
   }
   busy(){const g=this.g;return g.hidden||g.travel||g.building||g.reading;}
-  pursued(dt){
-    const g=this.g,h=g.hunter;
-    if(this.clearAt>=0||g.phase!=='night'||g.hidden||h.mode!=='hunt'||g.time-h.lastSeen>6||h.stun>0)return;
-    this.flight+=g.speed*dt;
-    if(this.flight<45)return;
-    this.clearAt=g.time;
-    if(this.read)g.note('The shadow is out of the glass. It’s on me.',2.9);
+  label(where){
+    const alt=where==='case',t=alt?this.caseAt:this.unlocked;
+    if(t>=0)return this.g.time-t<opening?'':alt?'Take double shotgun & two shells':'Take shotgun';
+    if(alt?this.copper:this.key)return alt?'Unlock case':'Unlock cabinet';
+    return (alt?this.caseRead:this.read)?'Locked · Read clue':'Try padlock & read note';
   }
   found(kind){
     const g=this.g;
     if(kind==='shells'){
-      this.box=true;this.reserve=4;g.emit('pickup');g.thoughts.once('shells');g.note(clues.shells,11,true);
+      this.box=true;this.reserve+=4;g.emit('pickup');g.thoughts.once('shells');g.note(clues.shells,11,true);
     }else if(kind==='key'){
       this.key=true;g.emit('key');g.note(lead(this),5.5);
-      if(this.read||this.box)g.thoughts.once('key');
-    }else if(this.clearAt<0){
-      this.read=true;this.touched=g.time;g.emit('glass',g.space.quest.cabinet);
-      if(g.phase==='morning'){g.note(lead(this),3);return;}
-      if(this.key||!g.thoughts.said.has('glass'))g.thoughts.once('glass');
-      else g.thoughts.once('seat');
-      g.note(this.key?lead(this):'“'+clues.cabinet+'”',10.4,true);
-    }else if(!this.key){
-      this.read=true;g.emit('key');g.thoughts.once('seat');g.note('Locked. “'+clues.cabinet+'”',8.7,true);
-    }else if(this.unlocked<0){
-      this.read=true;this.unlocked=g.time;g.emit('cabinet',g.space.quest.cabinet);
-      g.hunter.hear(g.player,21);g.note('It fits.',1.4);
-    }else if(g.time-this.unlocked>=.74){
-      this.taken=true;this.out=true;g.emit('pickup');
-      g.thoughts.once('gun',true);
-      g.note(this.box?'Empty chamber. One shot at a time.':lead(this),3.8);
+      if(this.read)g.thoughts.once('keyHome',true);
+      else if(this.box)g.thoughts.once('key');
+    }else if(kind==='copper'){
+      this.copper=true;g.emit('key');g.note(lead(this),5.5);
+      if(this.caseRead)g.thoughts.once('copper',true);
+    }else{
+      const alt=kind==='case',lock=alt?'caseAt':'unlocked',at=g.space.quest[kind];
+      if(alt)this.caseRead=true;else this.read=true;
+      if(!(alt?this.copper:this.key)){
+        if(alt)this.caseTestedAt=g.time;else this.testedAt=g.time;
+        g.emit('padlock',at);g.hunter.hear(g.player,8);
+        g.note('“'+clues[kind]+'”',11,true);
+        g.thoughts.once(alt?'case':g.thoughts.said.has('lock')?'riddle':'lock',true);
+      }else if(this[lock]<0){
+        this[lock]=g.time;g.emit('cabinet',at);g.hunter.hear(g.player,21);
+        g.note('It fits.',1.4);
+      }else if(g.time-this[lock]>=opening){
+        this.putAway();this.kind=alt?'fisher':'heron';this[this.kind]=true;this.out=true;
+        if(alt)this.reserve+=2;
+        g.emit('pickup');g.thoughts.once(alt?'double':'gun',true);
+        g.note(this.reserve?`${this.spec.name} · within ${this.spec.range} metres`:lead(this),3.8);
+      }
     }
   }
   putAway(){
-    if(this.loading&&this.age>=.62)this.spent=false;
+    if(this.loading&&this.age>=.62)this.racks[this.kind].spent=0;
     this.loading=false;this.ads=0;
   }
   toggle(){
     if(!this.taken||this.busy())return;
     this.out=!this.out;this.putAway();this.g.emit('pickup');
   }
+  swap(){
+    if(!this.heron||!this.fisher||this.busy())return;
+    this.putAway();this.kind=this.other;this.out=true;
+    this.g.emit('pickup');this.g.note(`${this.spec.name} · within ${this.spec.range} metres`,1.8);
+  }
   reload(){
     const g=this.g;
-    if(!this.out||this.loading||this.loaded||this.busy())return;
-    if(!this.reserve){g.note(lead(this),3.5);return;}
+    if(!this.out||this.loading||this.loaded===this.spec.capacity||this.busy())return;
+    if(!this.reserve){g.note(this.loaded?'One in the chamber. No spares.':lead(this),3.5);return;}
     this.loading=true;this.reloadAt=g.time;this.age=0;
+    this.loadFrom=this.loaded;this.loadCount=Math.min(this.reserve,this.spec.capacity-this.loaded);
     g.emit('reload',null,{spent:this.spent});
     if(this.hits===1)g.thoughts.once('second',true);
   }
@@ -117,21 +146,24 @@ export class Heron {
     if(this.busy()){this.putAway();return;}
     this.ads=damp(this.ads,u.aim&&!this.loading&&!g.run?1:0,17,dt);
     if(!this.loading)return;
-    const prev=this.age,t=g.time-this.reloadAt;this.age=t;
-    if(t>=.62&&prev<.62&&this.spent)g.emit('eject');
-    if(t>=1.72&&prev<1.72)g.emit('chamber');
-    if(t>=2.38&&prev<2.38){
-      // Commit once, at the snap, not at the beginning of the animation.
-      g.emit('latch');this.loaded=true;this.spent=false;this.reserve--;
-      g.hunter.hear(g.player,11);
+    const prev=this.age,t=g.time-this.reloadAt,extra=(this.loadCount-1)*.97;this.age=t;
+    if(t>=.62&&prev<.62&&this.spent)g.emit('eject',null,{both:this.spent===3});
+    if(t>=1.72&&prev<1.72||extra&&t>=2.69&&prev<2.69)g.emit('chamber');
+    if(t>=2.38+extra&&prev<2.38+extra){
+      // Until the latch shuts, a top-up or cancelled reload leaves the
+      // original live round in place and costs no shells. Spent hulls eject.
+      const rack=this.racks[this.kind];
+      rack.loaded+=this.loadCount;rack.spent=0;this.reserve-=this.loadCount;
+      g.emit('latch');g.hunter.hear(g.player,11);
     }
-    if(t>=2.7)this.loading=false;
+    if(t>=2.7+extra)this.loading=false;
   }
   fire(){
     const g=this.g,h=g.hunter;
     if(!this.out||this.busy()||this.loading)return;
     if(!this.loaded){g.emit('click');g.note(this.reserve?'Empty. I need to reload.':lead(this),2.5);return;}
     if(g.run||g.shoulder>.25){g.note('Slow down to fire.',1.35);return;}
+    if(g.time-this.fireAt<.54)return;
     aim.copy(g.lightDirection);from.copy(g.lightOrigin);
     end.copy(from).addScaledVector(aim,range);
     let wall=g.space.ray(from,end,null,false,true)*range;
@@ -142,16 +174,19 @@ export class Heron {
     }
     if(wall<.88||g.space.ray(g.eye,from,null,false,true)<.999){g.note('No room. Step back.',1.3);return;}
     const d=hitDistance(g,wall);
-    this.loaded=false;this.spent=true;this.fireAt=g.time;this.wound=d<wall;
+    const rack=this.racks[this.kind];
+    this.rightShot=rack.loaded===2;
+    rack.spent|=this.kind==='heron'||this.rightShot?1:2;
+    rack.loaded--;this.fireAt=g.time;this.wound=d<wall;
     this.impact=Math.min(d,wall)<range?from.clone().addScaledVector(aim,Math.min(d,wall)):null;
-    g.emit('fire',g.eye,{inside:!!g.space.room(g.player.x,g.player.y,g.player.z)});
+    g.emit('fire',g.eye,{short:this.kind==='fisher',inside:!!g.space.room(g.player.x,g.player.y,g.player.z)});
     h.hear(g.player,500,4);
     if(!this.wound){
       if(this.impact)g.emit('pellets',this.impact);
       return;
     }
     this.hitAt=g.time;
-    if(d>12){
+    if(d>this.spec.range){
       h.disable(.68,false);g.emit('wound',h.muzzle);g.note('Too far. Let it come closer.',2.1);return;
     }
     if(++this.hits===1){

@@ -53,7 +53,8 @@ const pose=`
     float roll=dir.x*.61+t*(dir.y*.93+.57+flutter*.13)-.25;
     vec2 across=edge*(1.-.32*roll*roll)+dir*(.71*roll);
     float taper=.82+t*(.78-1.48*t);
-    if(ear)taper=t<.69?.24:1.-.94*(t-.75);
+    // A slim spike, widest just above its foot.
+    if(ear)taper=t<.69?.24:.86-3.*max(0.,t-.76);
     if(dock)taper=.09+3.95*t*(1.-t);
     float width=abs(blade.z)*taper*keep*(1.+smoothstep(2.,16.,distanceXZ)*1.28);
     #ifdef GRASS_SHADOW
@@ -70,7 +71,7 @@ const pose=`
     vec2 slope=dir*(.93-1.61*t*lean)-bend*.38+across*(u*.71+roll*.32);
     n=normalize(vec3(slope.x,.35+.83*t+push.z,slope.y));
     grassColor=pigment.rgb*(.48+.78*t)*(1.+u*.16);
-    grassColor*=mix(vec3(.76,.89,.76),vec3(1.38,1.07,.76),t*t);
+    grassColor*=mix(vec3(.76,.89,.76),vec3(1.24,1.08,.84),t*t);
     float kind=dock?2.:ear?-1.:1.-smoothstep(-.56,-.15,root.y);
     fibre=vec3(u,t,kind);
     return root.xyz+vec3(centre.x,rise,centre.y)*lengthScale+vec3(offset.x,lip,offset.y);
@@ -126,14 +127,17 @@ export function grassMaterials(weather) {
         float detail=1.-smoothstep(.09,.5,fwidth(u));
         float rib=1.-smoothstep(.017,.105,u);
         float seam=smoothstep(.83,1.,u);
-        vec3 green=grassColor*(1.+detail*(.34*rib+.19*seam+.07*sin(32.*u+t)));
-        if(fibre.z>1.5) {
-          float vein=max(0.,cos(52.*t-u*(6.+u*4.)));
-          green*=1.+detail*(.19*pow2(pow2(vein))+.29*rib-.16*u);
+        float broad=step(1.5,fibre.z);
+        vec3 green=grassColor*(1.+detail*(1.-.75*broad)*(.34*rib+.19*seam+.07*sin(32.*u+t)));
+        if(broad>0.) {
+          // Blistered between the veins: the leaf is quilted, not ruled.
+          float vein=cos(41.*t-u*(5.+u*6.)+.3*sign(fibre.x));
+          float quilt=vein*(1.-u)*u*4.;
+          green*=1.+detail*(.055*pow4(max(0.,vein))-.1*quilt+.2*rib-.12*u+.05*sin(9.*t+7.*fibre.x));
         } else if(fibre.z<0.) {
           float head=smoothstep(.64,.75,t);
           float scales=cos(212.*t-6.*u+3.*fibre.x);
-          green*=mix(vec3(.52,.63,.38),vec3(.88,.88,.74)*(1.+.38*scales*detail),head);
+          green*=mix(vec3(.52,.63,.38),vec3(.9,.9,.8)*(1.+.42*scales*detail),head);
         }
         float grey=dot(green,vec3(.31,.56,.13));
         diffuseColor.rgb=mix(green,grey*vec3(.66,.74,.72),night*.33);

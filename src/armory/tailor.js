@@ -5,7 +5,7 @@ const bell=x=>exp(-x*x);
 const fade=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
 const vec=(...xyz)=>new T.Vector3(...xyz);
 const point=vec(),other=vec(),tint=new T.Color(),edgeTint=new T.Color();
-const hide=new T.Color(0x907265),rubbed=new T.Color(0xd0af92),indigo=new T.Color(0x465a70),frayed=new T.Color(0x90a1a3);
+const hide=new T.Color(0x8e7059),rubbed=new T.Color(0xc9a988),indigo=new T.Color(0x485868),frayed=new T.Color(0x949e9e);
 
 // A closed strip with a separate pair of coordinates for the needle path.
 // All distances, even stitch spacing, are in the sculpt's millimetres.
@@ -61,12 +61,14 @@ function path(rows,axis){
 // The free tip closes *along* the tangent. Turning the spline back through
 // the pad would reverse the frame and leave a visible ring at the end.
 const arc=6,sides=arc*4;
+// One repeat of the hide, in millimetres. Pebbles stay below a stitch in width.
+const hideRepeat=81;
 function digit(rows,axis,seed,seam=.56,thenar=false){
   const last=rows.length-1,steps=last*7,cap=6,grid=strip(steps+cap+1,sides),sample=path(rows,axis);
   const tip=vec(...rows[last]).sub(vec(...rows[last-1])).normalize();
   const radius=rows[last][3];
   for(let i=0;i<=steps;i++)sample(i/steps,(center,width,back,w,h,length)=>{
-    const t=i/7,grain=(.46*radius+.27*(w+h))*turn/143;
+    const t=i/7,grain=(.46*radius+.27*(w+h))*turn/hideRepeat;
     const turnBack=thenar?1-fade(1.05,2.41,t):0;
     const edge=seam+(Math.sign(seam)*1.16-seam)*turnBack;
     const active=fade(last-3.64,last-3.07,t)*(1-fade(last-.7,last-.29,t));
@@ -83,8 +85,10 @@ function digit(rows,axis,seed,seam=.56,thenar=false){
         point.copy(center).addScaledVector(tip,.86*radius*sin(angle))
           .addScaledVector(width,w*xx*scale).addScaledVector(back,h*yy*scale);
         const wear=.14+.22*active*bell(d*4)+.29*fade(last-.88,last,t)+.088*sin(seed+3*phi+t*4);
-        tint.copy(hide).lerp(rubbed,wear).multiplyScalar(.95-.32*ridge-.16*x*x+.05*cos(t*4.6-phi*3));
-        grid.vertex(i+a,j,u/143+seed,(j/sides-.625)*grain+seed*.7,
+        // The pads carry gun oil and lamp black. Knuckles are only rubbed dry.
+        const grime=fade(last-1.5,last-.1,t)*fade(.35,-.7,y);
+        tint.copy(hide).lerp(rubbed,wear).multiplyScalar(.95-.32*ridge-.16*x*x+.05*cos(t*4.6-phi*3)-.3*grime);
+        grid.vertex(i+a,j,u/hideRepeat+seed,(j/sides-.625)*grain+seed*.7,
           u,h*(y*scale-edge+.054*sin(t*2+seed)),fade(.05,.67,t));
         grid.detail.setXYZW((i+a)*(sides+1)+j,bend,x,y,-active*stress);
       }
@@ -92,7 +96,40 @@ function digit(rows,axis,seed,seam=.56,thenar=false){
   });
   return grid;
 }
-export function thumb(put,rows,axis,seam){digit(rows,axis,.73,seam,true).finish(put,'leather');}
+export function thumb(put,rows,axis,seam,palm){
+  const grid=digit(rows,axis,.73,seam,true);
+  grid.normal=grid.finish(put,'leather');inset(grid,palm);
+}
+// The root of the thumb is let into the palm. Where the two shells cross,
+// share one normal and press the hide together, so the join reads as a
+// tight fold in one glove and not as two solids with different light.
+function inset(thumb,palm){
+  const near=11,parts=[thumb,palm],best=parts.map(({pos})=>new Float32Array(pos.count).fill(near*near));
+  const mate=parts.map(({pos})=>new Int32Array(pos.count).fill(-1));
+  const a=thumb.pos.array,b=palm.pos.array,count=Math.min(thumb.pos.count,(sides+1)*30);
+  for(let i=0;i<count;i++){
+    const x=a[i*3],y=a[i*3+1],z=a[i*3+2];
+    for(let j=0;j<palm.pos.count;j++){
+      const dx=b[j*3]-x,dy=b[j*3+1]-y,dz=b[j*3+2]-z,d=dx*dx+dy*dy+dz*dz;
+      if(d<best[0][i]){best[0][i]=d;mate[0][i]=j;}
+      if(d<best[1][j]){best[1][j]=d;mate[1][j]=i;}
+    }
+  }
+  const old=parts.map(({normal})=>normal.array.slice());
+  parts.forEach(({pos,normal,rgb},s)=>{
+    const them=parts[1-s].pos.array,facing=old[1-s];
+    for(let i=0;i<pos.count;i++){
+      const j=mate[s][i]*3;
+      if(j<0)continue;
+      point.fromBufferAttribute(pos,i);other.fromArray(facing,j);
+      const lift=other.x*(point.x-them[j])+other.y*(point.y-them[j+1])+other.z*(point.z-them[j+2]);
+      const weight=fade(near-1,0,max(0,lift)),fold=1-.4*exp(-((max(0,lift)/(s?4.6:2.4))**2));
+      point.fromArray(old[s],i*3).addScaledVector(other,weight).normalize();
+      normal.setXYZ(i,point.x,point.y,point.z);
+      rgb.setXYZ(i,rgb.getX(i)*fold,rgb.getY(i)*fold,rgb.getZ(i)*fold);
+    }
+  });
+}
 export function pivot(put,rows,axis,seam){digit(rows,axis,.73,seam).finish(put,'leather');}
 
 // Join the side walls in the interdigital webs. The exposed parts of the
@@ -136,11 +173,13 @@ export function glove(put,wrist,axis,rows,fingers){
       const y=side*(t<=1?-.67-.33*sin(t*PI):.67*(2*t-3));
       const theta=Math.atan2(y,x),lobe=sin(PI*j/arc)**2;
       const tendon=fade(47,90,u)*max(0,y)*(.7+1.8*lobe);
+      // Flesh has no arris: round the four-sided pattern in its own plane.
+      const flesh=(abs(cos(theta))**2.5+abs(sin(theta))**2.5)**-.4;
       const tension=u+4*sin(3*theta+.2)+2*sin(theta*5+u*.12);
       const fold=bell((tension-33)/2.4)+.56*bell((tension-41)/2.3)-.36*bell((tension-37)/2.1);
       const pull=sin(u*.37+3*theta+1.6*cos(theta*2))*wrist;
       const relief=.56*pull-2.6*fold+.48*sin(4*theta+u*.043);
-      point.copy(center).addScaledVector(width,x*(w+relief)).addScaledVector(back,y*(h+relief)+tendon);
+      point.copy(center).addScaledVector(width,cos(theta)*flesh*(w+relief)).addScaledVector(back,sin(theta)*flesh*(h+relief)+tendon);
       const [digit,k]=rim[j%around];
       if(blend){
         // The pinky root is set much further back than the middle. Hermite
@@ -158,7 +197,7 @@ export function glove(put,wrist,axis,rows,fingers){
         .multiplyScalar((.91+.073*pull-.39*fold+.07*sin(x*11+u*.054))*(.47+.53*fade(12,24,u)));
       if(blend)tint.lerp(edgeTint.fromBufferAttribute(digit.rgb,k),blend);
       const dart=(min(j-span-arc,around-arc-j)/arc+.12)*20+1.6*sin(.054*u);
-      grid.vertex(i,j,u/149,j/around*1.46,u,dart,1-fade(steps-11,steps-1,i));
+      grid.vertex(i,j,u/hideRepeat,j/around*2.3,u,dart,1-fade(steps-11,steps-1,i));
       grid.detail.setXYZW(i*step+j,u,x,y,1);
     }
   });
@@ -167,20 +206,21 @@ export function glove(put,wrist,axis,rows,fingers){
   for(let j=0;j<around;j++){
     const [digit,k]=rim[j];join(normals,steps*(around+1)+j,digit.normal,k);
   }
+  grid.normal=normals;return grid;
 }
 
 // A rolled double hem bears down on the glove. The excess shirt length
 // fans into diagonal folds, with a different fall all round the forearm.
-export function sleeve(put,origin,direction,axis,short=false){
+export function sleeve(put,origin,direction,axis,reach=370){
   origin=vec(...origin);direction=vec(...direction).normalize();
   const width=vec(...axis),back=vec().crossVectors(direction,width).normalize();width.crossVectors(back,direction);
   const profile=[[31,28,23],[29,32,26],[28,36,30],[29,38,32],[31,39,33],[34,39,33],
     [38,38,32],[42,38,32],[55,39,33],[62,40,34],[65,41,35],[67,41,35],[69,38,32],[70,37,31],
     [73,38,33],[76,41,35],[80,44,39],[84,47,42],[89,48,43],[95,47,43],[101,47,43],[108,48,43],
-    [116,49,44],[125,49,44],[135,50,45],[148,51,46],[163,51,46],[180,52,47],[205,54,49],[242,55,50],[370,61,56]];
+    [116,49,44],[125,49,44],[135,50,45],[148,51,46],[163,51,46],[180,52,47],[205,54,49],[242,55,50],[reach,61,56]];
   // The tracked torch stops just beyond the first fold, within the
   // controller's original reach. Close the return for views from behind.
-  if(short)profile.splice(21,profile.length,[105,45,41],[108,39,35],[110,0,0]);
+  if(reach===110)profile.splice(21,profile.length,[105,45,41],[108,39,35],[110,0,0]);
   const count=64,grid=strip(profile.length,count,false);
   for(let i=0;i<profile.length;i++){
     const [u,w,h]=profile[i],loose=fade(69,88,u),fadeOut=1-fade(140,244,u);

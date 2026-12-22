@@ -32,6 +32,7 @@ export class Space {
   links = [];
   rattles = [];
   lights = [];
+  porches = [];
   tapes = [];
   loot = [];
   rayId = 0;

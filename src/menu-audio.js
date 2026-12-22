@@ -1,0 +1,88 @@
+import {fetchAsset} from './assets.js';
+
+// Two stops of a little brass catch against wood. Bake one short strike;
+// stepping across the list varies its pitch, not its attack or latency.
+function catchClick(ctx){
+  const clip=ctx.createBuffer(1,Math.ceil(.148*ctx.sampleRate),ctx.sampleRate);
+  const x=clip.getChannelData(0);
+  let seed=63;
+  function strike(t){
+    if(t<0)return 0;
+    seed=Math.imul(seed,16807);
+    const s=2*Math.PI*t;
+    return Math.min(1,2400*t)*(
+      .17*Math.exp(-87*t)*Math.sin(296*s-2.1*Math.exp(-230*t))+
+      .09*Math.exp(-171*t)*Math.sin(833*s)+
+      .043*Math.exp(-68*t)*Math.sin(2147*s)+
+      .118*Math.exp(-540*t)*(seed/2147483648));
+  }
+  for(let i=0;i<x.length;i++){
+    const t=i/ctx.sampleRate;
+    x[i]=strike(t)+.37*strike((t-.021)*1.48);
+  }
+  return clip;
+}
+
+// Pausing the farm suspends its audio clock, including the spoken thought
+// and the cassette mid-syllable. Run the menu on its own small graph.
+export function makeMenuAudio(app){
+  const settings=app.save,xr=app.renderer.xr;
+  let ctx,master,score,filter,click,loading=false,stop,step=0;
+  const visible=()=>!document.hidden&&(!xr.isPresenting||xr.getSession()?.visibilityState==='visible');
+  const wanted=()=>app.page!=='play'&&visible()&&settings.volume>0;
+
+  async function startLoop(){
+    loading=true;
+    const response=await fetchAsset('/sounds/threshold.mp3');
+    if(!response.ok)throw Error(`Menu music: ${response.status}`);
+    const source=ctx.createBufferSource();
+    source.buffer=await ctx.decodeAudioData(await response.arrayBuffer());
+    source.loop=true;source.loopStart=1;source.loopEnd=49;
+    source.connect(filter);source.start(0,1);
+  }
+  function status(){
+    document.body.classList.toggle('needs-sound',settings.volume>0&&ctx?.state!=='running');
+  }
+  function open(){
+    ctx=new AudioContext({latencyHint:'interactive'});
+    master=ctx.createGain();master.gain.value=settings.volume;master.connect(ctx.destination);
+    score=ctx.createGain();score.gain.value=0;score.connect(master);
+    filter=ctx.createBiquadFilter();filter.Q.value=-4;filter.connect(score);
+    click=catchClick(ctx);
+    ctx.addEventListener('statechange',status);
+  }
+  function sync(){
+    clearTimeout(stop);
+    if(wanted()){
+      if(!ctx)open();
+      // A previous suspend() can still be queued even while state is running.
+      if(navigator.userActivation?.hasBeenActive)ctx.resume();
+      const t=ctx.currentTime;
+      master.gain.setTargetAtTime(settings.volume,t,.015);
+      filter.frequency.setTargetAtTime(app.inRun?1140:14500,t,.14);
+      score.gain.setTargetAtTime(settings.music*(app.inRun?.24:.67),t,.11);
+      if(!loading&&settings.music>0)startLoop().catch(error=>{loading=false;console.error(error)});
+    }else if(ctx){
+      master.gain.setTargetAtTime(0,ctx.currentTime,.023);
+      if(visible())stop=setTimeout(()=>ctx.suspend(),160);
+      else ctx.suspend();
+    }
+    status();
+  }
+  function tick(){
+    if(!ctx||!wanted()||ctx.state!=='running')return;
+    const hit=ctx.createBufferSource();
+    hit.buffer=click;hit.playbackRate.value=[1,.965,1.027,.993][step++%4];
+    hit.connect(master);hit.start();
+  }
+  // A hover isn't a user activation. When autoplay is denied, the first
+  // real gesture anywhere in the menu unlocks it (including Enter VR).
+  function unlock(e){
+    if(!e.isTrusted||!ctx||!wanted()||ctx.state==='running')return;
+    if(e.type==='pointerdown'&&e.pointerType!=='mouse')return;
+    ctx.resume();
+  }
+  for(const kind of ['pointerdown','keydown','click'])document.addEventListener(kind,unlock,true);
+  document.addEventListener('visibilitychange',sync);
+  return {sync,tick};
+}

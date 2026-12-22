@@ -1,3 +1,5 @@
+import {version} from '../package.json';
+
 // Each loader owns its decoded asset for the session. Release the encoded
 // source as soon as it is consumed, including audio first used during play.
 function unpack(path) {
@@ -10,7 +12,13 @@ function unpack(path) {
 
 export function assetURL(path) {
   if (import.meta.env.MODE === 'portable') return URL.createObjectURL(unpack(path));
-  return '.' + path;
+  // The cuts and their PCM offsets change together between releases. Keep
+  // the untouched landscape, music and textures in the browser cache.
+  const updated=path==='/sounds/cuts.json'||path==='/sounds/voice.mp3'||
+    path==='/interior/keepsakes.webp'||path==='/interior/residue.webp'||
+    path==='/interior/linen.webp'||path==='/interior/ticking.webp'||
+    path==='/land/maize.webp'||path==='/land/folia.webp';
+  return '.' + path + (updated?'?v='+version:'');
 }
 
 export function fetchAsset(path) {

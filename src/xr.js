@@ -56,6 +56,7 @@ export function makeXR(app,renderer,scene,rig){
       scroll=true;
       if(Math.abs(y)>=Math.abs(x)){
         selection=(selection+Math.sign(y)+choices.length)%choices.length;dirty=true;centered=false;
+        if(choices.length>1&&!choices[selection][2])app.menuAudio.tick();
       }else if(app.page==='settings')adjust(choices[selection][0],Math.sign(x));
     }else if(magnitude<.32)scroll=false;
     if(pressed&(LIGHT|MENU)){app.command('back');return;}
@@ -80,7 +81,10 @@ export function makeXR(app,renderer,scene,rig){
     app.pause();blocked=true;rebase=true;rayLoss=0;hasHand=false;fade=0;
   }
   function resetOrigin(){neutralHeight=null;interrupt();}
-  function visibility(event){if(event.target.visibilityState!=='visible')resetOrigin();}
+  function visibility(event){
+    if(event.target.visibilityState!=='visible')resetOrigin();
+    app.menuAudio.sync();
+  }
   function background(){if(document.hidden)interrupt();}
   function sourcesChanged(event){
     if(event.removed.includes(left)||event.removed.includes(right))interrupt();
@@ -221,7 +225,7 @@ export function makeXR(app,renderer,scene,rig){
           if(pressed&FLASH)app.act('flash');
           if(pressed&RECORD)app.act('record');
           if(!lift&&!snap&&Math.abs(stock)>.73&&Math.abs(twist)<.37){
-            lift=true;app.act(stock>0?'reload':'gun');
+            lift=true;app.act(stock>0?'reload':u.run&&g.gun.heron&&g.gun.fisher?'swap':'gun');
           }
           if(g.gun.out&&u.focus&&(pressed&FOCUS)&&!(pressed&USE)){
             g.pose(0,u);app.act('fire');

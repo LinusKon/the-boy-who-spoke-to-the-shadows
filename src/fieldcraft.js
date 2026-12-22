@@ -122,7 +122,7 @@ function noose({put,wire}){
       const a=tau*i/160,b=32*a,d=s*.0058*Math.cos(b);
       path.push(new T.Vector3((.48+d)*Math.cos(a),.017+s*.0058*Math.sin(b),(.247+d)*Math.sin(a)+.021*Math.sin(3*a)));
     }
-    put(new T.TubeGeometry(new T.CatmullRomCurve3(path,true),160,.0066,5,true),0,0,0,s>0?0xe1c186:0x9d713f);
+    put(new T.TubeGeometry(new T.CatmullRomCurve3(path,true),160,.0066,5,true),0,0,0,s>0?0xdcc294:0xa98659,3);
   }
   for(let i=0;i<5;i++){
     const z=(i-2)*.009;
@@ -140,15 +140,15 @@ export function fieldcraft(build,sheet){
     const block=oak.clone();block.position.set(.056*s,0,-.012);wedge.add(block);
   }
   const brace=build(({wire,box})=>{
-    box(0,-.011,.063,.088,.022,.083,.003,0x503425);
+    box(0,-.011,.063,.088,.022,.083,.003,0x8b705a,2);
     for(const s of [-1,1]){
       wire([[0,.053,.121],[.066*s,.063,.139],[.091*s,.025,.046],[.074*s,.007,-.042],[.063*s,.006,-.145]],.005,hemp);
     }
   });
   brace.add(oak);
   const upright=build(({box,ring,wire,turn})=>{
-    box(0,.378,0,.038,.756,.041,.004,0x775032);
-    box(-.077,.738,0,.203,.036,.042,.004,0xa27647);
+    box(0,.378,0,.038,.756,.041,.004,0xae947a,2);
+    box(-.077,.738,0,.203,.036,.042,.004,0xc4a988,2);
     for(const y of [.2,.704,.716,.732])ring(0,y,0,.027,.004,hemp);
     for(const x of [-.146,-.135]){
       wire([[x,.626,.005],[x,.744,.029],[x,.765,0],[x,.737,-.03],[x,.63,-.005]],.004,hemp);
@@ -158,33 +158,63 @@ export function fieldcraft(build,sheet){
   });
   const bag=flour.clone();bag.position.set(-.134,.342,0);bag.rotation.z=.066;upright.add(bag);
   const pin=build(({turn,ring})=>{
-    turn(0,.048,0,.015,.02,.109,0x7d5935);
+    turn(0,.048,0,.015,.02,.109,0xae957a,2);
     for(const y of [.023,.034,.045])ring(0,y,0,.019,.004,hemp);
   });
   return {flour,wedge,brace,upright,pin,loop:build(noose)};
 }
 
-// Follow the actual rear digit through the stride, letting the broken peg
-// trail along the ground rather than inheriting the claw's rotation.
+// The loop hugs the checked forearm. Keep the peg planted until it tears
+// out, then drag it on the same tread without inheriting the wrist roll.
 export function snag(scene,space,build){
-  const claw=scene.getObjectByName('Zehe.02.A.L');
-  const rope=build(({ring,wire,box})=>{
-    for(let i=0;i<3;i++)ring(0,.011*i,0,.082,.007,i%2?tar:hemp,0,pi/2+.12*i);
-    wire([[.056,.016,.056],[.12,.038,.156],[.093,.009,.347],[-.022,.011,.483],[.006,.008,.624]],.009,hemp);
-    wire([[.056,.021,.056],[.116,.048,.152],[.096,.017,.346],[.141,.008,.394]],.005,tar);
-    box(0,.009,.624,.15,.023,.026,.003,0x936339);
-    for(let i=0;i<3;i++)ring(i*.009,.009,.624,.018,.004,hemp,0,0);
+  const left=scene.getObjectByName('Karpus.L'),right=scene.getObjectByName('Karpus.R');
+  const up=new T.Vector3(0,1,0),axis=new T.Vector3(),peg=new T.Vector3();
+  const inverse=new T.Quaternion(),knot=new T.Vector3();
+  const rope=new T.Group();
+  const cuff=build(({ring,wire})=>{
+    for(let i=0;i<3;i++)ring(0,.014*i,0,.097,.009,i%2?tar:hemp,0,pi/2+.081*i);
+    wire([[.08,.015,.045],[.121,.038,.093],[.108,-.041,.127],[.084,-.018,.078]],.01,hemp);
+    for(let i=-1;i<=1;i++)wire([[.105,-.029,.102],[.108+.015*i,-.058,.131],
+      [.13+.042*i,-.104-.01*i,.151+.016*i]],.0029,i===1?tar:hemp);
   });
+  const tail=build(({wire,ring,box})=>{
+    wire([[0,0,0],[.018,.019,.153],[-.011,.005,.319],[.009,.014,.472],[0,.008,.624]],.011,hemp);
+    wire([[0,.01,0],[.018,.028,.153],[-.009,.014,.319],[.037,.016,.372]],.005,tar);
+    box(0,.012,.624,.181,.026,.029,.003,0xb69a7b,2);
+    for(let i=-1;i<=1;i++)ring(i*.011,.012,.624,.021,.005,hemp,0,0);
+  });
+  // The moving-shadow tile is bound once, along local +Z. Keep this
+  // axis on the taut strand, and turn only the cuff with the forearm.
+  cuff.position.set(-.102,0,-.09);
+  tail.scale.z=1.64;
+  rope.add(cuff,tail);
   rope.visible=false;
+  let pinnedAt;
   return {rope,update:ropeUpdate};
   function ropeUpdate(game){
-    const h=game.hunter;
-    rope.visible=!!claw&&h.mode!=='away'&&h.slowUntil>game.time;
-    if(!rope.visible)return;
+    const h=game.hunter,claw=h.trapSide<0?left:right;
+    rope.visible=!!claw&&h.mode!=='away'&&h.trap==='snare'&&h.slowUntil>game.time;
+    if(!rope.visible){pinnedAt=undefined;return;}
     const p=claw.getWorldPosition(rope.position);
-    p.y+=.039;
-    const yaw=h.yaw+.17*Math.sin(8*game.time);
-    const floor=space.level(p.x+.624*Math.sin(yaw),p.z+.624*Math.cos(yaw),h.feet.y);
-    rope.rotation.set(Math.atan2(p.y-floor,.624),yaw,0,'YXZ');
+    axis.setFromMatrixPosition(claw.parent.matrixWorld).sub(p).normalize();
+    p.addScaledVector(axis,.038);
+    cuff.quaternion.setFromUnitVectors(up,axis);
+    knot.set(.102,0,.09).applyQuaternion(cuff.quaternion);
+    p.add(knot);
+    const age=game.time-h.trapAt;
+    if(pinnedAt!==h.trapAt||age>=1.65){
+      pinnedAt=h.trapAt;
+      const yaw=h.yaw+h.trapSide*.32+.21*Math.sin(8*age);
+      const x=p.x+.53*Math.sin(yaw),z=p.z+.53*Math.cos(yaw);
+      const floor=space.level(x,z,h.feet.y);
+      const kick=age>=1.65&&age<1.91?Math.sin((age-1.65)*pi/.26):0;
+      peg.set(x,(Math.abs(floor-h.feet.y)<.49?floor:h.feet.y)+.156*kick,z);
+    }
+    axis.subVectors(peg,p);
+    tail.scale.z=axis.length()/.624;
+    rope.rotation.set(Math.atan2(-axis.y,Math.hypot(axis.x,axis.z)),Math.atan2(axis.x,axis.z),0,'YXZ');
+    inverse.copy(rope.quaternion).invert();
+    cuff.position.copy(knot).negate().applyQuaternion(inverse);
+    cuff.quaternion.premultiply(inverse);
   }
 }

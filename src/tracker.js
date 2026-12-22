@@ -2,8 +2,9 @@ import {Vector3} from 'three';
 import {heldShut,veiled} from './traps.js';
 import {hunterRadius as radius, hunterHeight as height, straight} from './navigation.js';
 import {clamp, damp, deltaYaw, facing, flat, smooth} from './rules.js';
+import {groundAt} from './struggle.js';
 
-const investigation=5.8;
+const investigation=5.8,prying=1.85;
 
 // The only live inputs to the pursuit are observations. A noise marks the
 // place it came from, not the player who made it. Doors and decoys use exactly
@@ -25,6 +26,8 @@ export class Tracker {
   }
   reset(){
     this.slowUntil=0;this.whiteUntil=0;
+    this.trap=null;this.trapAt=-100;this.trapSide=1;this.slide=0;this.contact=-1;
+    this.eyeContact=0;
     this.mode='away'; this.yaw=0; this.speed=0; this.moved=0;
     this.alert=0; this.tight=0; this.stun=0; this.dazzle=0; this.glare=0;
     this.windup=0; this.breathEvidence=0;
@@ -182,6 +185,7 @@ export class Tracker {
     const at=this.scratch,space=this.space,mark=this.listenAt.copy(this.target);
     let best=reach*reach;
     spots:for(const hide of space.hides){
+      if(hide.torn)continue;
       const near=mark.distanceToSquared(hide.entry);
       if(near>=best||Math.abs(mark.y-hide.entry.y)>1.62)continue;
       if(near>.3&&!straight(space,mark,hide.entry,.16,height,false))continue;
@@ -199,9 +203,72 @@ export class Tracker {
 
   get sniff(){return this.blind&&this.dwell>0?investigation-this.dwell:-1;}
 
+  get pry(){return this.proof?.kind==='closet'&&this.windup>0?Math.min(1,this.windup/prying):-1;}
+
   witnessed(hide){
-    this.proof=hide; this.visible=false;
-    this.follow(hide.entry,'hunt');
+    this.proof=hide;this.visible=false;this.windup=this.eyeContact=0;
+    this.follow(hide.entry,'hunt');this.game.thoughts.once('seen',true);
+  }
+
+  // The face moves up to this aperture on the second inhale. Test both
+  // sides of the short opening, not a line through the whole wardrobe.
+  // Use the simulated head pose so that a slow GPU cannot change the odds.
+  lookingBack(hide){
+    if(this.blind!==hide||hide.kind!=='closet'||this.sniff<4.03)return false;
+    const g=this.game,eye=this.scratch.copy(hide.slit||hide.eye);
+    eye.x-=.56*Math.sin(hide.yaw);eye.z-=.56*Math.cos(hide.yaw);eye.y+=.045;
+    if(this.space.ray(g.eye,eye)<.998||this.space.ray(eye,this.muzzle)<.998)return false;
+    return eye.sub(g.eye).normalize().dot(g.look)>.93;
+  }
+
+  recoil(kind,seconds,side=1){
+    this.trap=kind;this.trapAt=this.game.time;this.trapSide=side;
+    this.contact=groundAt(kind);
+    this.slide=kind==='can'?.52*clamp(this.speed/5,.25,1):0;
+    this.skid=this.yaw;
+    if(kind==='shove'){
+      // Clear a way out on one side, not straight through the animal.
+      // The opposite shoulder must have room to take the fall.
+      const p=this.feet;
+      for(const sign of [side,-side,0]){
+        const a=this.yaw+Math.PI+sign*.72;
+        this.scratch.set(p.x-Math.sin(a)*.92,p.y,p.z-Math.cos(a)*.92);
+        if(!straight(this.space,p,this.scratch,radius,height,false))continue;
+        this.skid=a;this.slide=.92;this.trapSide=sign||side;break;
+      }
+    }
+    this.disable(seconds,kind==='flash');
+  }
+
+  down(dt){
+    const g=this.game,p=this.feet,t=g.time-this.trapAt;
+    if(this.slide&&t-dt<.46){
+      const end=this.trap==='shove'?.32:this.contact;
+      const d=this.slide*(smooth(.03,end,t)-smooth(.03,end,t-dt));
+      const dx=-Math.sin(this.skid),dz=-Math.cos(this.skid);
+      const x=p.x+dx*d,z=p.z+dz*d,y=this.space.walkY(x,z,p.y,radius,height);
+      // No inertia through a shut door, a stair edge or a piece of furniture.
+      if(Math.abs(y-p.y)<.11&&(this.trap==='shove'||straight(this.space,p,this.scratch.set(x+dx*1.38,y,z+dz*1.38),.19,.81,false))){
+        p.set(x,y,z);this.setMuzzle();
+      }else this.slide=0;
+    }
+    if(this.contact>=0&&t>=this.contact){
+      this.contact=-1;
+      g.emit('body',p,{surface:this.space.surface(p.x,p.y,p.z)});
+      if(p.distanceToSquared(g.eye)<32**2)g.thoughts.once(this.trap==='can'?'trip':'crash',true);
+    }
+    this.stun=Math.max(0,this.stun-dt);this.speed=0;
+  }
+
+  // Flank a stunned animal; the passage through its ribcage is not an
+  // exit. If a lunge ended too close, allow steps away from the body.
+  obstructs(x,y,z,p){
+    if(!this.stun||Math.abs(y-this.feet.y)>1)return false;
+    const dx=x-this.feet.x,dz=z-this.feet.z;
+    if(dx*dx+dz*dz>2.4)return false;
+    const sx=Math.sin(this.yaw),sz=Math.cos(this.yaw);
+    const along=clamp(dx*sx+dz*sz,-.78,.44),u=dx-along*sx,v=dz-along*sz;
+    return u*u+v*v<.61**2&&u*(x-p.x)+v*(z-p.z)<0;
   }
 
   disable(seconds,forget){
@@ -264,10 +331,11 @@ export class Tracker {
       const lit=g.peek>0&&g.dip<.10&&g.hitsWithLight(this.muzzle,12,.937)&&
         Math.abs(deltaYaw(this.yaw,facing(this.feet,g.eye)))<1.47;
       this.beamEvidence=Math.max(0,this.beamEvidence+dt*(lit?1:-.48));
-      if(this.breathEvidence>2.35||this.beamEvidence>.57){
+      this.eyeContact=this.lookingBack(g.hidden)?this.eyeContact+dt:0;
+      if(this.breathEvidence>2.35||this.beamEvidence>.57||this.eyeContact>=.70){
         g.emit('grin',this.muzzle);this.witnessed(g.hidden);
       }
-    }else this.breathEvidence=this.beamEvidence=0;
+    }else this.eyeContact=this.breathEvidence=this.beamEvidence=0;
 
     // Focusing a charged beam on his eyes buys a second. The flash trap,
     // unlike the lamp, also erases his trail.
@@ -346,7 +414,11 @@ export class Tracker {
     if(this.replan<=0&&(this.path.length===0||this.goal.distanceToSquared(this.target)>.7)){
       this.goal.copy(this.target);this.replan=this.visible?.13:.35;
       this.path=this.nav.path(p,this.goal); this.next=0;
-      if(!this.path.length){this.proof=this.blind=null;this.mode='search';this.dwell=.65;return;}
+      if(!this.path.length){
+        this.speed=0;
+        if(this.proof&&this.proof===g.hidden){this.turn(this.target,dt);return;}
+        this.proof=this.blind=null;this.mode='search';this.dwell=.65;return;
+      }
     }
     while(this.next<this.path.length){
       const at=this.path[this.next];
@@ -412,6 +484,7 @@ export class Tracker {
       p.set(x,y,z);g.rustle(p,false);return;
     }
     this.speed=0;this.path=[];
+    if(this.proof&&this.proof===g.hidden){this.replan=.18;return;}
     this.proof=null;
     // Search a plausible refuge near the last sighting, occupied or not.
     // Do not query the player's current hide or go through a shut door.
@@ -431,7 +504,7 @@ export class Tracker {
     const crouch=beneath?Math.min(1,Math.max(0,(.92+this.feet.y-this.blind.eye.y)/.71)):0;
     this.low=damp(this.low,crouch,beneath?9.4:4.2,dt);
     this.setMuzzle();
-    if(this.stun>0){this.stun=Math.max(0,this.stun-dt);this.speed=0;return;}
+    if(this.stun>0){this.down(dt);return;}
     if(g.triggerTrap(this))return;
     this.sense(dt);
     if(this.stun>0)return;
@@ -451,13 +524,19 @@ export class Tracker {
     const discovered=this.proof&&g.hidden===this.proof;
     const victim=discovered?g.hidden.entry:g.player;
     const distance=flat(this.feet,victim);
-    if(!g.travel&&(discovered||this.visible&&!g.hidden)&&distance<(discovered?2.43:2.03)&&
+    const closet=discovered&&g.hidden.kind==='closet';
+    if(!g.travel&&(discovered||this.visible&&!g.hidden)&&distance<(closet?1.82:discovered?2.43:2.03)&&
       Math.abs(victim.y-this.feet.y)<.72&&straight(this.space,this.feet,victim,.235,height,false)){
-      this.speed=0;this.turn(victim,dt);
+      this.speed=0;this.turn(closet?g.hidden.eye:victim,dt);
+      const prev=this.pry;
       this.windup+=dt;
-      // The grip itself is animated. Don't stop in front of a moving
-      // player, start a stationary windup and miss him every single tick.
-      if(!discovered||this.windup>=1.27)g.catchPlayer();
+      if(closet){
+        const u=this.pry,hide=g.hidden;
+        hide.pull?.(u);
+        if(prev<.28&&u>=.28)g.emit('pry',hide.slit||hide.eye);
+        if(prev<.61&&u>=.61)g.emit('rip',hide.slit||hide.eye);
+        if(u>=1)g.catchPlayer();
+      }else if(!discovered||this.windup>=1.27)g.catchPlayer();
       return;
     }
     this.windup=0;

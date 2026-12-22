@@ -7,7 +7,8 @@ export function bole(wood,green,p,spine,girth,roots,tint,steps,wet=false) {
   const n=roots.length*steps, r=random(Math.round(p.x*167+p.z*417+girth[1]*29123));
   const phase=r(0,tau), across=r(), along=r();
   const oak=girth[1]>1, pitch=oak?.91:1.17;
-  const repeats=Math.max(1,Math.round(tau*girth[2]/pitch));
+  // The oak's foot is three times as wide as its stem: share the difference.
+  const repeats=Math.max(1,Math.round(tau*girth[2]*(oak?1.34:1)/pitch));
   const heights=spine.map(v=>v.y-p.y);
   const extra=wet?[.32,.76,1.39,2.22]:oak?[.36,.64,1.12,1.51,1.94,3.06,4.38]:[.44,.79];
   const levels=heights.concat(extra.filter(y=>heights.every(h=>Math.abs(y-h)>.09))).sort((a,b)=>a-b);
@@ -41,14 +42,16 @@ export function bole(wood,green,p,spine,girth,roots,tint,steps,wet=false) {
       prev.copy(q);
       const enfold=(lifts[sector]*(1-u)+lifts[(sector+1)%roots.length]*u)/Math.max(.01,width);
       const shade=(1+twist*.8)/(1+.46*enfold*(1-ridge));
-      const v=along+(y-.14*extension)/pitch+.043*Math.sin(2*a+phase+.34*y);
+      // Follow the slope of the root, or the scan smears where it lies flat.
+      const v=along+(y-(oak?.52:.3)*extension)/pitch+.043*Math.sin(2*a+phase+.34*y);
       wood.vertex(q,normal,0,v,tint,shade);
       if(row&&j) {
         const i=first+j;
         wood.quad(i-n-2,i-1,i,i-n-1);
       }
     }
-    for(let j=0;j<=n;j++)wood.uv[(first+j)*2]=across+repeats*(.46*arc[j]/arc[n]+.54*j/n);
+    const follow=oak?.7:.46;
+    for(let j=0;j<=n;j++)wood.uv[(first+j)*2]=across+repeats*(follow*arc[j]/arc[n]+(1-follow)*j/n);
   }
   // Average tangent directions rather than triangle areas. The two charts
   // either side of the wrap must share a normal, including at the root tips.
@@ -85,7 +88,7 @@ export function bole(wood,green,p,spine,girth,roots,tint,steps,wet=false) {
 function frond(green,root,a,len,age,r) {
   const out=point(Math.cos(a),0,Math.sin(a)),side=point(-out.z,0,out.x);
   const p=point(),n=point(),q=point(),normal=point();
-  const tint=r()<.17?0xf1ca73:0x96b267;
+  const tint=r()<.17?0xc9b377:0x7f9858;
   const rings=9,twist=r(-.24,.24);
   for(let j=0;j<=rings;j++) {
     const t=j/rings;

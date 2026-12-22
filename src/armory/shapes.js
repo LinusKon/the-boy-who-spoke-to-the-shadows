@@ -71,9 +71,9 @@ export function shapes(mats,draw){
     const right=new T.Vector3(1,0,0),up=new T.Vector3(0,1,0),p=new T.Vector3();
     const start=sections[0][0],length=sections.at(-1)[0]-start;
     put(surface(sections.length,sides,i=>{
-      const [z,w,low,high,color=col]=sections[i];
-      p.set(0,(low+high)*.5,z);
-      return {p,right,up,w,h:(high-low)*.5,round,u:(z-start)/length,color,sideUV:material==='lock'};
+      const [z,w,low,high,color=col,x=0]=sections[i];
+      p.set(x,(low+high)*.5,z);
+      return {p,right,up,w,h:(high-low)*.5,round,u:(z-start)/length,color,sideUV:material==='lock'||material==='copper'};
     }),material);
   }
   function sweep(material,sections,col,axis,round=1,sides=16){

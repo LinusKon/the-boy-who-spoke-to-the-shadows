@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {Batch,point,radial,random,tau,Sector} from './mesh.js';
 import {cleared,corn,waterY} from './terrain.js';
-import {understory,litter,fernFan} from './understory.js';
+import {understory,litter} from './understory.js';
 import {Grass,trimGrass} from './grass.js';
 import {cattails,wildflowers} from './herbs.js';
 import {reeds} from './reed.js';
@@ -29,7 +29,7 @@ function sedges(group,field,mat,hides) {
         }
         const dead=sprawl>.58&&r()<(old?.83:.36);
         const lean=r(.065,.23)+.39*sprawl+(dead?.28:0);
-        color.setHex(dead?0xb29155:old?0x858448:r()<.63?0x688245:0x486539);
+        color.setHex(dead?0xab966a:old?0x82834d:r()<.63?0x688047:0x4a653b);
         const height=h*r(.77,1.06)*(1-.22*sprawl);
         grass.add(X,field.surface(X,Z),Z,height,angle,r(.012,.025),lean,color,light*r(.85,1.21),48);
       }
@@ -55,23 +55,28 @@ function maizePlant(fine,young) {
     radii.push(width*1.24,width);
   }
   stalk.push(point(0,1.94,0));radii.push(.008);
-  plant.twig(stalk,radii,fine?5:4,young?0x77934b:0x91a453,0,2.1);
+  plant.twig(stalk,radii,fine?5:4,young?0x748c50:0x86955e,0,2.1);
   const stem=plant.pos.length;
   if(fine&&!young) {
     // A full green husk with one open flag and a tuft of spent silks.
-    const ear=point(.108,1.177,.045);
-    plant.twig([point(0,.81,0),point(.044,.88,.023),point(.087,1.076,.04),ear],
-      [.017,.058,.042,.011],7,0x90a553,.052,.58);
-    plant.twig([point(.117,1.04,.039),point(.154,1.139,.051),point(.215,1.154,.043),point(.23,1.09,.049)],
-      [.012,.014,.006,.0005],3,0xb5b763);
-    for(let j=0;j<3;j++) {
-      const a=1.4*j;
-      plant.twig([ear,radial(ear,a,.016,.019),radial(ear,a,.037,.012),radial(ear,a,.046,-.024-.012*j)],
-        [.006,.005,.004,.0004],3,j===0?0xc89c5a:0x99603e,.08,.31);
+    const ear=point(.105,1.142,.045);
+    plant.twig([point(0,.83,0),point(.031,.866,.015),point(.05,.918,.024),point(.067,.985,.031),
+      point(.083,1.052,.038),point(.096,1.106,.042),ear],
+      [.011,.026,.0345,.0355,.0295,.018,.007],9,0x8a9a58,.03,.42);
+    // Loose tips of the outer wrappers.
+    for(let j=0;j<2;j++) {
+      const a=.7+2.5*j,q=point(.085,1.06,.038);
+      plant.twig([radial(q,a,.02),radial(q,a,.034,.07),radial(q,a,.062,.105-.03*j),radial(q,a,.079,.07-.03*j)],
+        [.008,.0075,.004,.0004],3,j?0x9b9a5e:0xaaa56c);
+    }
+    for(let j=0;j<7;j++) {
+      const a=2.4*j,d=.011+.0035*(j%4);
+      plant.twig([ear,radial(ear,a,d,.024-.002*j),radial(ear,a+.5,d*2.5,-.012-.006*(j%3))],
+        [.0021,.0016,.0003],3,j%3?0x8f6c48:0xb59a68);
     }
   }
   for(let i=1;i<plant.pos.length;i+=3)plant.wind.push(Math.max(0,plant.pos[i])**2*.018);
-  const steps=fine?8:2,cols=fine?3:2;
+  const steps=fine?10:2,cols=fine?3:2;
   const vertices=plant.pos.length/3+nodes*(cols*steps+1)+(fine?7:3)*spikes;
   const fold=new Float32Array(3*vertices);
   for(let i=stem;i<plant.pos.length;i+=3) {
@@ -83,7 +88,7 @@ function maizePlant(fine,young) {
     const span=r(.71,.98)*(1-.41*f*f),width=r(.051,.078)*(1-.23*f*f);
     const rise=(young?.82:.68)+f*.7,curl=r(1.18,1.78)-.58*f;
     const twist=r(-1.45,1.45),arc=r(-.68,.68);
-    const tint=young?(j<3?0x7f924c:0x719851):j<2?0xa68854:j===2?0x999455:j<6?0x71864d:0x8c9f59;
+    const tint=young?(j<3?0x7f9050:0x708f52):j<2?0x9a9078:j===2?0x8d8f62:j<6?0x70834f:0x87985b;
     const start=plant.pos.length/3;
     for(let i=0;i<=steps;i++) {
       const t=i/steps,b=a+arc*t,c=Math.cos(b),s=Math.sin(b);
@@ -133,7 +138,7 @@ function maizePlant(fine,young) {
       const width=fine?[.003,.009,.006,0][j]:.009*(1-t);
       for(let k=-1;k<=1;k+=2) {
         p.set(c*d*t-s*k*width,y+rise,s*d*t+c*k*width);
-        plant.vertex(p,n,.12+k*.065,.18+.72*t,j?0xe2bc77:0xb6a364,.91+.33*t);
+        plant.vertex(p,n,.12+k*.065,.18+.72*t,j?0xcdb98a:0xaca06d,.91+.33*t);
         plant.wind.push(p.y*p.y*.018);
         if(!width)break;
       }
@@ -332,7 +337,7 @@ export function cover(group,space,field,mat) {
     // Preserve the planting stream, including all six former wing samples:
     // the next draw decides the very same non-solid sight blocker as before.
     const ripe=.22+.16*Math.sin(.62*x+.47*z)+.11*Math.sin(2.13*z);
-    tint.setHex(r()<ripe?0xffcf8f:0xf9fbe4).multiplyScalar(r(.84,1.37));
+    tint.setHex(r()<ripe?0xf2e5c9:0xf9fbe4).multiplyScalar(r(.84,1.37));
     const leanX=r(-.1,.1),width=r(.85,1.38),leanZ=r(-.1,.1),depth=r(.85,1.38),offset=r(-.1,.1);
     const c=Math.cos(a),s=Math.sin(a);
     matrix.set(c*width,leanX,-s*depth,x, 0,h/2.25,0,field.surface(x,z)+offset*.21, s*width,leanZ,c*depth,z, 0,0,0,1);
@@ -360,11 +365,14 @@ export function cover(group,space,field,mat) {
 
 // Refuges join the world after the landscape is built. Mark only the cells
 // overlapping each ground-level shelter, including both of its worn entrances.
-function shelterPaths(space,tiles) {
+function shelterPaths(space,tiles,paths) {
   for(const {kind,eye,entry,exit} of space.hides) {
     if(kind!=='crawl'&&kind!=='screen'||entry.y>space.ground(entry.x,entry.z)+.6)continue;
     const body=space.obstacle(eye.x,eye.y-.03,eye.z,.02,.06);
-    const path={body,entry,exit};
+    paths.push({body,entry,exit});
+  }
+  for(const path of paths) {
+    const {body}=path;
     for(const tile of tiles) {
       const {x,z,side}=tile;
       if(x>body.x1+2||x+side<body.x0-2||z>body.z1+2||z+side<body.z0-2)continue;
@@ -376,30 +384,30 @@ function worn(paths,x,z) {
   let d2=1;
   for(const {body,entry,exit} of paths) {
     const dx=Math.max(0,body.x0-x,x-body.x1),dz=Math.max(0,body.z0-z,z-body.z1);
-    d2=Math.min(d2,dx*dx+dz*dz,(x-entry.x)**2+(z-entry.z)**2-.15);
+    d2=Math.min(d2,dx*dx+dz*dz);
+    if(entry)d2=Math.min(d2,(x-entry.x)**2+(z-entry.z)**2-.15);
     if(exit)d2=Math.min(d2,(x-exit.x)**2+(z-exit.z)**2-.15);
   }
   return T.MathUtils.smoothstep(d2,.022,.95);
 }
 
 export function meadow(group,space,field,mat) {
-  const r=random(8210),stones=new Batch(),bracken=new Batch();
+  const r=random(8210),stones=new Batch();
   understory(group,field,mat);
   for(let i=0;i<1590;i++) {
     const x=r(14,244),z=r(10,165),y=field.height(x,z);
     if(y<waterY||cleared(x,z,2)||corn(x,z)||field.trail(x,z)>.16||field.woods(x,z)<r(.07,.68)) continue;
     const h=r(.57,1.77);
     for(let j=0;j<5;j++) {
-      const height=h*r(.66,1.25),a=r(0,tau),light=r(.54,.94),lean=r(-.59,.59);
+      const height=h*r(.66,1.25),a=r(0,tau),size=r(.54,.94),lean=r(-.59,.59);
       const dx=(j-2)*.12*h,X=x+dx*Math.cos(a),Z=z+dx*Math.sin(a);
       const base=field.surface(X,Z)-.053;
-      if(j===2)bracken.spray(i%2,X,base,Z,h,height*.81,a,0xbab697,light,.098,lean);
-      else fernFan(bracken,X,base,Z,h*(1.06+.23*lean),height*.79,a,light,.38*lean);
+      if(j===2)mat.crown.add(point(X,base,Z),a,h*.58,height*.77,0,lean*.4);
+      else mat.crown.add(point(X,base,Z),a,h*size,height*.81,3,lean*.42);
     }
     field.shade(x,z,h,.47);
     if(h>1.26&&i%4===0)space.rattles.push({x,y,z,radius:.6,kind:'branch'});
   }
-  bracken.add(group,mat.leaves);
   const gravel=random(9301);
   for(let j=0;j<1780;j++) {
     const x=r(20,237),z=r(15,158),y=field.surface(x,z);
@@ -417,9 +425,9 @@ export function meadow(group,space,field,mat) {
     }
   }
   stones.add(group,new T.MeshStandardMaterial({map:mat.mud,normalMap:mat.mudNormal,vertexColors:true,roughness:.76}),false);
-  const tiles=[],grass=new Grass(),color=new T.Color(),straw=new T.Color(0xb59c65);
+  const tiles=[],grass=new Grass(),color=new T.Color(),straw=new T.Color(0xaea079);
   const rush=new T.Color(0x5a7643),forest=new T.Color(0x62744c),pasture=new T.Color(0x6e8147);
-  const dock=new T.Color(0x677f50),herbs=wildflowers(group,mat,field);
+  const dock=new T.Color(0x58713f),herbs=wildflowers(group,mat,field);
   // Open switchgrass carries to the horizon of the detail pass. Shorter, finer
   // blades fill the spaces between these clumps in smaller cells at our feet.
   for(const fine of [false,true]) {
@@ -498,7 +506,7 @@ export function meadow(group,space,field,mat) {
   const last=point(-60,0,-60);
   let limit=0;
   return view=>{
-    if(!limit)shelterPaths(space,tiles);
+    if(!limit)shelterPaths(space,tiles,field.flattened);
     const scale=mat.grass.update(view);
     if(limit===scale&&last.distanceToSquared(view.eye)<.16) {
       herbs.update(view,false);

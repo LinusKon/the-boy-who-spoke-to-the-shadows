@@ -70,12 +70,14 @@ void main(){
     vec3 n=normalize(cross(abs(hx.z)<abs(lx.z)?hx:lx, abs(hy.z)<abs(ly.z)?hy:ly));
     float angle=6.283185*noise;
     vec2 q=vec2(cos(angle),sin(angle));
+    float distanceBias=smoothstep(.73,4.7,z);
+    float contact=mix(.003,.024,distanceBias), soft=mix(.000003,.00017,distanceBias);
     for(float i=0.;i<steps;i++){
       float ring=(.4+i+.4*noise)/steps;
-      vec2 offset=q*mix(.024,.72,ring*ring)/(max(.9,z)*fov);
+      vec2 offset=q*mix(contact,.72,ring*ring)/(max(.6,z)*fov);
       vec3 v=pos(tc+offset)-p;
       float ds=dot(v,v);
-      occ+=max(dot(n,v)*inversesqrt(ds+.00017)-.08,0.)/(.74+4.*ds);
+      occ+=max(dot(n,v)*inversesqrt(ds+soft)-.08,0.)/(.74+4.*ds);
       q=mat2(-.73737,.67549,-.67549,-.73737)*q;
     }
     occ=clamp(occ*2.18/steps,0.,.72);
@@ -229,7 +231,7 @@ void main(){
 }`;
 
 export function makeGrade(renderer,scene,camera,sky,field){
-  const hdr=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float');
+  const {hdr}=scene.userData;
   const gl=renderer.getContext();
   // Some WebGL 2 devices expose HDR textures but no multisampled HDR
   // renderbuffers. Keep the light and colour passes, not an invalid FBO.
@@ -287,7 +289,7 @@ export function makeGrade(renderer,scene,camera,sky,field){
       u.octave.value=Math.log2(glare.height*m[5]/460);
       u.torch.value=sky.torch.intensity; u.light.value=sky.key.intensity;u.clock.value=v.time;
       u.night.value=g.night;u.stress.value=g.tension;u.grip.value=g.shadow;u.wet.value=g.hidden?.kind==='reed'?smooth(.04,.24,g.dip):0;
-      u.nearFocus.value=g.hidden?.kind==='hay';
+      u.nearFocus.value=g.hidden?.kind==='hay'||g.hidden?.kind==='reed';
       u.sweep.value.copy(sweep).multiplyScalar(blur?1.-smooth(.72,.93,g.attack):0);u.rush.value=blur?smooth(3.2,7,g.speed):0;
       u.bitten.value=g.impactAt>=0;
       u.black.value=g.phase==='lost'?1:smooth(.0,.22,g.cut);

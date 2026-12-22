@@ -1,7 +1,7 @@
 import * as T from 'three';
-import {status,prompt,guide,options,modes,vrguide,drawMap,recordLine} from './interface.js';
+import {status,prompt,guide,options,modes,vrguide,drawMap,recordLine,inventoryKeys,archive} from './interface.js';
 import {clock,recordings,trapKeys,recipes,partsList} from './rules.js';
-import {clues,lead} from './heron.js';
+import {lead} from './heron.js';
 
 const exit=['endVR','Exit VR'],back=['back','Back'],resume=['play','Resume'];
 const help=[['guide','Controls'],['settings','Settings']];
@@ -16,6 +16,7 @@ export function menuOptions({game:g,page,save},sticks){
         items.push(['map','Map & inventory']);
         if(g.phase==='sunset')items.push(['night','Let night fall']);
         if(!g.hidden)items.push(['call','Call out',g.time<g.nextCall]);
+        else if(g.canKnock)items.push(['call','Knock on the marks',g.time<g.nextCall]);
         if(g.hidden?.exit)items.push(['other',g.hidden.kind==='reed'?'Exit on the far bank':'Exit on the other side']);
         if(g.building)items.push(['cancel','Cancel trap']);
       }
@@ -25,8 +26,9 @@ export function menuOptions({game:g,page,save},sticks){
     case 'clues':{
       const a=g.gun,items=[back];
       if(a.taken&&!a.busy()){
-        items.push(['gun',a.out?'Sling shotgun':'Draw shotgun']);
-        if(a.out&&!a.loaded&&a.reserve&&!a.loading)items.push(['reload','Reload']);
+        items.push(['gun',`${a.out?'Sling':'Draw'} ${a.spec.name}`]);
+        if(a.canReload)items.push(['reload','Reload']);
+        if(a.heron&&a.fisher)items.push(['swap','Swap shotguns']);
       }
       return items;
     }
@@ -46,7 +48,7 @@ export function menuOptions({game:g,page,save},sticks){
         items.push(['listen',`${g.playingUntil>g.time?'Stop':'Play'} tape ${recordings[g.tape].no}`]);
         if(!g.hidden&&!g.travel)items.push(['record','Leave recorder',g.space.surface(g.player.x,g.player.y,g.player.z)==='water']);
       }
-      items.push(['clues','Heron notes']);
+      items.push(['clues','Keys & shotguns']);
       return items;
     }
     case 'loss':return [['again','Play again'],['title','Main menu'],exit];
@@ -86,7 +88,7 @@ export function makePanel(scene){
     const hint=prompt(g,true,sticks),tip=guide(g,true,sticks);
     const meter=Math.round(50*(g.hidden?g.air:g.focus?g.boost:g.stamina));
     const reticle=g.hidden?!!g.hidden.reed&&!g.tube:!g.reading&&!g.gun.out;
-    const ammo=g.gun.taken&&!g.hidden?`${+g.gun.loaded} chambered   ·   ${g.gun.reserve} spare`:'';
+    const ammo=g.gun.taken&&!g.hidden?`${g.gun.spec.name}   ${g.gun.loaded} in   ·   ${g.gun.reserve} spare`:'';
     const key=caught?'caught':`${label}${time}|${subtitle}|${hint}|${tip}|${meter}|${reticle}|${ammo}`;
     if(!dirty&&key===lastHud)return;
     lastHud=key;ctx.clearRect(0,0,1280,840);texture.needsUpdate=true;
@@ -127,7 +129,7 @@ export function makePanel(scene){
       text('Use the headset system menu to exit VR.',640,665,30);return;
     }
     if(page!=='title'){
-      const title=page==='clues'?'The white heron':page==='win'&&g.gun.hits===2?'I killed it.':page==='loss'&&g.wasHidden?'It found me.':titles[page];
+      const title=page==='clues'?'Keys & shotguns':page==='win'&&g.gun.hits===2?'I killed it.':page==='loss'&&g.wasHidden?'It found me.':titles[page];
       text(title,640,99,56);
     }
     const [item,,missing]=items[index];
@@ -136,16 +138,15 @@ export function makePanel(scene){
       inventory(app,item,missing);x=1002;y=276;spacing=Math.min(46,395/Math.max(1,items.length-1));size=Math.min(34,spacing-3);
     }else if(page==='clues'){
       const a=g.gun,active=lead(a);
-      text(active,640,205,37,gold);
-      if(a.box&&active!==clues.shells)text(clues.shells,640,296,30);
-      if(a.read&&active!==clues.cabinet)text(clues.cabinet,640,344,30);
-      text([a.key&&'Brass key',a.taken&&'Shotgun',a.box&&`${+a.loaded} chambered   ·   ${a.reserve} spare`].filter(Boolean).join('   ·   '),640,435,32);
-      y=530;spacing=55;size=35;
-      if(a.box||a.taken)tip='Two hits within twelve metres. Right stick down to reload.';
+      text(active,640,181,37,gold);
+      archive(a,active).forEach((v,i)=>text(v,640,248+i*45,31));
+      text(inventoryKeys(a).join('   ·   '),640,414,32);
+      y=488;spacing=50;size=35;
+      if(a.box||a.taken)tip='Two hits. Heron: 12 metres. Fisher: 7 metres. Right stick down to reload.';
     }else if(page==='guide'){
       vrguide(sticks).forEach(([name,control],i)=>{
-        text(name,546,155+i*40,29,gold,'sans-serif','right',486);
-        text(control,602,155+i*40,29,ivory,'sans-serif','left',630);
+        text(name,546,149+i*38,29,gold,'sans-serif','right',486);
+        text(control,602,149+i*38,29,ivory,'sans-serif','left',630);
       });
       text('Break its line of sight before hiding. It can hear your steps and your breath.',640,660,30);y=727;
     }else if(page==='settings'){

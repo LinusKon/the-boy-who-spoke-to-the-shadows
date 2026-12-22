@@ -4,12 +4,12 @@ import {bole} from './bole.js';
 
 // Bald cypress. Set the waterline independently of bed depth: the flutes and knees
 // broke the surface long before the channel silted in around them.
-export function cypress(wood,leaves,p,radius,height) {
+export function cypress(wood,leaves,p,radius,height,foliage) {
   const r=random(Math.round(p.x*1781+p.z*3877));
   const close=p.z>65&&p.z<99&&p.x>34&&p.x<68;
   const old=random(Math.round(512*p.x+99*p.z));
   const tint=r()<.46?0xdccbbb:0xd6cdc7;
-  const crownTint=r()<.58?0xb8caa3:0xccce9f;
+  const riseFactor=r(.67,.936);
   const direction=r(0,tau),tilt=r(.024,.117),twist=r(-1.7,1.7);
   p.y=Math.max(p.y,waterY-.21);
   const stem=[],sizes=[];
@@ -58,13 +58,7 @@ export function cypress(wood,leaves,p,radius,height) {
     const overWalk=q.x>51&&q.x<67&&q.z<88-(q.x-49.7)*.29&&q.z>88-(q.x-49.7)*.65;
     const length=Math.min(h,q.y-1.57,overWalk?q.y-1.37-.227*(q.x-49.7):h);
     if(length<.32)return;
-    const count=close?4:2;
-    for(let l=0;l<count;l++) {
-      const w=r(.24,.49)*length;
-      const hook=radial(q,a,r(-.095,.095),r(-.03,.05));
-      leaves.spray(l===0?2:3,hook.x,hook.y,hook.z,w,-length*r(.53,1.17),
-        a+l*1.29+r(-.28,.28),0xe3ddce,r(.75,1.3),length*.056,r(-.17,.17));
-    }
+    foliage.add(q,a+r(-.28,.28),r(.36,.63)*length,length,2,r(-.038,.038));
   };
   // Round each elbow about its control point. Return the new centre
   // by reference so offshoots, their moss and the limb stay attached.
@@ -101,7 +95,7 @@ export function cypress(wood,leaves,p,radius,height) {
       const branch=radial(at,turn,l*.23,old(-.12,.12)*l);
       wood.twig([at,branch,radial(branch,turn-.47,l*.16,-.085*l)],
         [k*.29,k*.18,.0018],3,0xada697);
-      if(old()<.32)leaves.spray(3,branch.x,branch.y,branch.z,l*.19,-l*.67,turn,0xcecbbb,1,.054,.071);
+      if(old()<.32)foliage.add(branch,turn,l*.34,l*.67,2);
     }
   }
   // Old lateral scaffolds bear flattish sprays; secondary axes sag under the epiphytes.
@@ -144,11 +138,8 @@ export function cypress(wood,leaves,p,radius,height) {
         wood.twig([tip,radial(tip,angle-.5,.18,.05),end],[.004,.003,.001],3,tint);
       }
       if(j<3&&r()<.46)continue;
-      const d=r(1.31,3.26)*(1+.31*t);
-      for(let n=0;n<3;n++) {
-        const q=tip.clone().lerp(elbow,n*.23);
-        leaves.spray(1,q.x,q.y,q.z,d*1.45,d*r(.4,.86),angle+1.57+n*1.82,crownTint,r(.83,1.36),.087,d*r(-.25,.68));
-      }
+      const d=r(1.2,2.44)*(1.+.18*t);
+      foliage.add(tip,angle,d,d*riseFactor,1,r(-.42,.173));
     }
   }
 }
@@ -164,7 +155,7 @@ export function driftwood(wood,leaves) {
       const q=limb[i],angle=a+r(-2.4,2.4),k=r(.15,.53);
       const tip=radial(q,angle,k,r(.06,.29));
       wood.twig([q,radial(q,angle+.46,k*.6,.085),tip,radial(tip,angle,.13,.14)],[.038,.025,.018,.003],5,0xc0ae93,.16);
-      if(i%2)leaves.spray(3,q.x,q.y,q.z,.42,-.21,angle,0x8c925d,.88,.014);
+      if(i%2)leaves.add(q,angle,.33,.27,2);
     }
   }
 }

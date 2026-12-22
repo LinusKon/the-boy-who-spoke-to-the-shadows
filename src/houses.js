@@ -9,6 +9,7 @@ import { basket, lantern, bucket, fork, net, tack, rope, trough, barnDetails } f
 import { clock, shelf, train, harness, porchLife } from './interior/accents.js';
 import { porchLamps, refugeLamps } from './interior/lanterns.js';
 import { livedIn } from './interior/belongings.js';
+import { dispenser } from './interior/baths.js';
 
 const pi=Math.PI;
 function furnish(k,r,kind,x,z,index) {
@@ -118,7 +119,8 @@ function character(k,r,rise) {
       });
       break;
     case 'bath':
-      if(k.house==='white') k.wall(r,'north',2.238,1.754,()=>k.panel('print',0xdac8a1,0,0,.003,1.318,1.237,0,0,4));
+      k.detail(()=>dispenser(k,r));
+      if(k.house==='white') k.wall(r,'north',1.774,0,()=>towel(k));
       break;
     case 'linen':
       k.wall(r,'south',2.524,0,()=>coat(k),.038);
