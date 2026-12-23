@@ -39,7 +39,7 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
   let lastYaw, speed, bank, follow, launch, brake, cycle, length, pivot, yawStride, travel, calm
   // Root-space momentum that the unpinned ends of the coat inherit.
   const driftCoat = new Vector3()
-  let check, springBack
+  let check, springBack, slip
   let rise, stand, peek, lead, pull, punch, release, strikeY, recoil, fall, roll, sag
   let scent, rear, dip, reach, flinch, listen, liftOff, probe, nose, scrape, viewerZ
   let bite, load, push, spring, snap
@@ -58,7 +58,7 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
     length = travel = 1.34
     rise = 0
     throat = drag = sway = thread = 0
-    check = springBack = 0
+    check = springBack = slip = 0
     driftCoat.setScalar(0)
     sniffed = false
     peek = -1
@@ -184,7 +184,7 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
     // The chest folds between the hands on impact. As the hips drive
     // it back up, the skull hangs low for another fraction of a stride.
     const catchHand = (1-run)*motion*Math.cos(2*g-.6)
-    const bound = run*motion
+    const bound = run*motion*(1 - .75*slip)
     const gather = bound*Math.cos(g-1.54), thrust = bound*Math.sin(g-1.54)
     // A bad shoulder buckles under the second catch. Vary its give,
     // never the phase or the planted prints, from one landing to the next.
@@ -211,6 +211,13 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
       lerp(-.775-.065*motion, -.921, run) + .196*thrust + .067*gather - .158*buckle - .186*tuck - .093*launch + .024*catchHand)
     mask.quaternion.setFromEuler(angles.set(.066*(1-run) - .027*catchHand - .09*tuck, .155*bank + .41*bendIn,
       .04*snake*wave + .13*gather + .212*buckle - .049*thrust + .1*bank + .175*leadIn))
+    if (slip) {
+      // Cross the strip of light with the ribs almost level. The skull
+      // leads low, while the shoulders stay over the prints.
+      torso.y -= .183*slip
+      mask.position.y -= .29*slip
+      mask.position.z -= .067*slip
+    }
     if (tall) upright(g, tall, motion)
     if (hurt.limp) {
       const load = hurt.load, side = pose.trapSide
@@ -532,7 +539,7 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
     // the back feet kick free. Clear the ground even in the long reach.
     const lift = Math.sin(Math.PI*lerp(lerp(q, swing, q), q+.059*Math.sin(tau*q), run))
     print.x += sign*arc*(.05 + (hind ? -.027 : .071)*run)*(1-.8*tall)
-    print.y = ground + lift*(hind ? .12 + .387*run : .135 + (.433 - .051*sign)*run)
+    print.y = ground + lift*(1-.28*slip)*(hind ? .12 + .387*run : .135 + (.433 - .051*sign)*run)
     // The folding hock is directly behind the wrist. Hold it back
     // until the claws have come forward past it, on either lead.
     print.z += run*(hind ? .483*q : -.512*(1-q))*Math.sin(Math.PI*q)**2
@@ -803,6 +810,11 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
   }
 
   function update(dt, pose, run, motion, clock, footfall) {
+    // An animal changing cover doesn't open out into a gallop. Shorten
+    // the reach and stagger the contacts; distance still drives the feet.
+    slip = damp(slip, pose.slip ? 1 : 0, 28, dt)
+    if (slip < .001) slip = 0
+    run *= 1 - .37*slip
     const yaw = root.rotation.y, pos = root.position
     const turn = dt ? wrapped(yaw - lastYaw) : 0
     const rate = dt ? turn/dt : 0

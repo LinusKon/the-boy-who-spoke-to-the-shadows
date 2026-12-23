@@ -8,18 +8,23 @@ export function makeInput(app,canvas){
   let vx=0,vy=0,mouse=false,ads=false,locked=false,drag=0;
   function clear(){vx=vy=0;down.clear();ads=mouse=false;drag=0;}
   function keyboard(ev){
-    if(app.renderer.xr.isPresenting||ev.metaKey||ev.altKey)return;
-    const code=ev.code;
+    if(app.renderer?.xr.isPresenting||ev.metaKey||ev.altKey)return;
+    const code=ev.code,help=ev.key==='?'||code==='Slash'||code==='F1';
+    if(app.page==='loading'){
+      if(code==='Escape'){app.pause();if(locked)document.exitPointerLock();}
+      return;
+    }
     if(app.page==='play'){
       ev.preventDefault();down.add(code);
       if(ev.repeat)return;
       if(code==='Escape')app.pause();
+      else if(help)app.command('help');
       else if(code==='KeyM'||code==='Tab')app.command('map');
       else if(code==='KeyR')app.act(app.game.gun.out?'reload':'record');
       else if(actions[code])app.act(actions[code],ev.shiftKey);
     }else if(!ev.repeat){
       if(code==='KeyB'&&app.page==='map'){document.querySelector('[data-do=cell]')?.click();return;}
-      if(code==='Escape'||app.page==='map'&&(code==='Tab'||code==='KeyM')){
+      if(code==='Escape'||app.page==='help'&&help||app.page==='map'&&(code==='Tab'||code==='KeyM')){
         ev.preventDefault();app.command('back');return;
       }
       const items=[...document.querySelectorAll('.choices button')];
@@ -34,16 +39,16 @@ export function makeInput(app,canvas){
   }
   document.addEventListener('keydown',keyboard);
   document.addEventListener('keyup',e=>down.delete(e.code));
-  const onLeave=()=>{clear();if(!app.renderer.xr.isPresenting)app.pause();};
+  const onLeave=()=>{clear();if(!app.renderer?.xr.isPresenting)app.pause();};
   window.addEventListener('blur',onLeave);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)onLeave()});
   document.addEventListener('pointerlockchange',()=>{
     const had=locked;locked=document.pointerLockElement===canvas;
-    if(had&&!locked&&app.page==='play'&&!app.renderer.xr.isPresenting)app.pause();
-    if(locked&&app.page!=='play')document.exitPointerLock();
+    if(had&&!locked&&!app.renderer?.xr.isPresenting)app.pause();
+    if(locked&&app.page!=='loading'&&app.page!=='play')document.exitPointerLock();
   });
   canvas.addEventListener('mousedown',event=>{
-    if(app.page!=='play'||app.renderer.xr.isPresenting)return;
+    if(app.page!=='play'||app.renderer?.xr.isPresenting)return;
     if(!locked){
       if(event.button===2)ads=true;
       drag=1;lock();return;

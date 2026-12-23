@@ -125,7 +125,7 @@ function farmSupper(k) {
   k.at(.905,.787,.887,.62,()=>{k.shade(0,0,.4,.42,.0018);k.scan('napkin',0,0,0,0,{scale:.76});});
   stand(k,'fruit-bowl',.79,.787,.545,.8,{scale:.98});
   stand(k,'bread',.8,.787,.2,-.4);
-  stand(k,'knife',1.0,.787,.19,2.75);
+  k.space.loot.push({kind:'knife',...k.point(1,.787,.19),yaw:2.75});
   crumbs(k,.83,.7882,.32,.26,.12,34);
   stand(k,'bitten-apple',1.098,.787,.537,-.5);
   stand(k,'shaker',1.318,.787,.5,.35);

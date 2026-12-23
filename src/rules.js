@@ -11,11 +11,11 @@ export const levels={
   normal:{name:'Normal',cell:124,sight:1,hearing:1,pace:.97,notice:1,hint:'Break its line of sight. Then go quietly.'},
   hard:{name:'Hard',cell:90,sight:1.16,hearing:1.22,pace:1.05,notice:.61,hint:'It hears farther and closes faster.'}
 };
-export const materials = {cord:'Twine', can:'Tins', flash:'Flash cube', flour:'Flour', wedge:'Oak wedges'};
+export const materials = {cord:'Twine', can:'Tins', flash:'Flash cube', flour:'Flour', wedge:'Oak wedges', knife:'Kitchen knife'};
 export const recipes = {
   can: {name:'Tin tripwire', hint:'Trips it for 3½ s. Crouch to cross quietly.', parts:{cord:1,can:1}, delay:3.65},
   flash: {name:'Flash trap', hint:'Blinds it for 6½ s. It loses your trail.', parts:{cord:1,flash:1}, delay:6.5},
-  snare: {name:'Braided snare', hint:'Holds it for 1½ s. It limps for 9 more.', parts:{cord:2}, delay:1.65},
+  snare: {name:'Braided snare', hint:'Holds it for 1½ s. It limps for 9 more.', parts:{cord:2}, cut:{knife:1,cord:1}, delay:1.65},
   flour: {name:'Flour sack', hint:'Blocks its view. Follow white prints for 27 s.', parts:{cord:1,flour:1}, delay:.76},
   brace: {name:'Door jam', hint:'Wedge a shut door. Holds it off for 6 s.', parts:{cord:1,wedge:1}},
   drop: {name:'Deadfall', hint:'Hang over a single door. Pins it for 4½ s.', parts:{cord:1,wedge:1}, down:true, delay:4.4},
@@ -24,9 +24,12 @@ export const recipes = {
   mouse: {name:'Tin mouse', hint:'After dark, walk across it. It rolls the way you aimed, drawing it away.', parts:{can:1,wedge:1}, down:true}
 };
 export const trapKeys=Object.keys(recipes);
-export function partsList(kind,bag){
+export function preferredParts(kind,bag){
+  return kind==='snare'&&bag.knife?recipes.snare.cut:recipes[kind].parts;
+}
+export function partsList(required,bag){
   const parts=[];
-  for(const [k,n] of Object.entries(recipes[kind].parts)){
+  for(const [k,n] of Object.entries(required)){
     const need=n-(bag?bag[k]:0);
     if(need>0)parts.push(need===1?materials[k]:`${need} × ${materials[k]}`);
   }

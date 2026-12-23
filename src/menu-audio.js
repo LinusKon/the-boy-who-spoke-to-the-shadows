@@ -5,10 +5,10 @@ import {fetchAsset} from './assets.js';
 // Pausing the farm suspends its audio clock, including the spoken thought
 // and the cassette mid-syllable. Run the menu on its own small graph.
 export function makeMenuAudio(app){
-  const settings=app.save,xr=app.renderer.xr;
+  const settings=app.save;
   let ctx,master,score,filter,click,loading=false,stop,step=0;
   let verseClip,voice;
-  const visible=()=>!document.hidden&&(!xr.isPresenting||xr.getSession()?.visibilityState==='visible');
+  const visible=()=>!document.hidden&&(!app.renderer?.xr.isPresenting||app.renderer.xr.getSession()?.visibilityState==='visible');
   const wanted=()=>app.page!=='play'&&visible()&&settings.volume>0;
 
   async function startLoop(){

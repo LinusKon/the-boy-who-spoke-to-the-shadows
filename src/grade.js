@@ -2,6 +2,7 @@ import * as T from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {smooth} from './rules.js';
 import {fieldGLSL} from './light-field.js';
+import {warmSurfaces} from './warm.js';
 
 // Small, tileable 3D turbulence field. Advect it in world space, so wisps
 // keep their depth when the player turns. Generated once, not per ray step.
@@ -283,7 +284,7 @@ export function makeGrade(renderer,scene,camera,sky,field){
   };
   const pass=fragmentShader=>new FullScreenQuad(new T.ShaderMaterial({uniforms:u,vertexShader,fragmentShader,depthWrite:false, depthTest:false}));
   const atmosphere=pass(volume),light=pass(bright),metering=pass(meter),pupil=pass(adapt),film=pass(grade);
-  let quality;
+  let quality,prepared=false;
   return {
     eyes,
     dropDesktopTargets(){
@@ -293,12 +294,16 @@ export function makeGrade(renderer,scene,camera,sky,field){
       for(const eye of eyes)eye.dispose();
       clock=-Infinity;
     },
-    async prepare(){
-      // Warm the same HDR program variants as draw(), including the rig,
-      // instead of linking new materials the first time a door opens.
+    async prepare(progress){
+      // Link the same variants as draw(), including the rig. The desktop
+      // warm-up below also draws to HDR; never draw into a live XR view.
+      progress?.(0);
       if(hdr)renderer.setRenderTarget(target);
-      await renderer.compileAsync(scene,camera);
-      renderer.setRenderTarget(null);
+      try{await renderer.compileAsync(scene,camera);}
+      finally{renderer.setRenderTarget(null);}
+      if(hdr&&!renderer.xr.isPresenting)await warmSurfaces(renderer,scene,camera,target,progress,prepared);
+      else progress?.(1);
+      prepared=true;
     },
     resize(w,h,q){
       const high=q==='high';

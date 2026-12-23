@@ -103,6 +103,18 @@ export async function makeLetter(scene,space,load){
       grip.position.set(-.20*reach,-.38*reach,.16*reach);
     }
     note.position.lerpVectors(home,hand,t);note.position.y+=.49*t*(1-t);
+    if(t>0&&t<1){
+      // Facing away from the table, a direct return pulls the sheet through
+      // the face. Lower it past the left hip before returning it out of view.
+      const back=corner.set(0,0,1).applyQuaternion(rotation);
+      const behind=back.dot(home)-back.dot(view.eye);
+      if(behind>0){
+        const hip=corner.set(-.24,-.72,-.39).applyQuaternion(rotation).add(view.eye);
+        if(t>.2)hip.lerp(hand,(t-.2)/.8);
+        else hip.lerp(home,1-t/.2);
+        note.position.lerp(hip,smooth(0,.3,behind));
+      }
+    }
     note.quaternion.slerpQuaternions(flat,turn,t);
     // Thin paper catches transmitted room light, even with the bulb behind it.
     page.emissiveIntensity=t*(.061-.046*g.night);

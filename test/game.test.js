@@ -4,7 +4,7 @@ import {Space} from '../src/space.js';
 import {Game} from '../src/game.js';
 import {NIGHT, PREP, facing} from '../src/rules.js';
 import {straight} from '../src/navigation.js';
-import {prompt,guide,batteryStatus} from '../src/interface.js';
+import {prompt,guide,batteryStatus,collected} from '../src/interface.js';
 import {menuOptions} from '../src/xr-panel.js';
 import {senses,recordRun,times} from '../src/night.js';
 
@@ -59,10 +59,10 @@ test('Das tote Telefon lockt erst nach der Antwort, dreimal, an seine eigene Pos
   g.begin('story');assert.ok(!g.lineFound&&g.lineAt<0);
 });
 
-test('Die Warnung kommt am Steg, nur im freien Abend steht die Uhr',()=>{
+test('Am Steg ist es still. Wer den Brief verpasst, hört die Warnung kurz vor der Nacht.',()=>{
   const {g,h,heard}=setup();
-  assert.ok(heard.includes('warning'));
-  g.advance(PREP-1);assert.equal(g.phase,'sunset');assert.ok(g.night>.8);
+  assert.ok(!heard.includes('warning'));
+  g.advance(PREP-1);assert.equal(g.phase,'sunset');assert.ok(g.night>.8&&heard.includes('warning'));
   g.advance(1.1);assert.equal(g.phase,'night');assert.notEqual(h.mode,'away');
   g.begin('explore');g.advance(PREP+5);assert.equal(g.night,0);
   g.skipEvening();g.advance(9.1);assert.equal(g.phase,'night');
@@ -199,7 +199,7 @@ test('An der eigenen Leine klimpert es einmal. Ducken ist leise. Nur die Kreatur
   assert.equal(g.traps.length,0);assert.ok(t.fallen>t.rang);assert.equal(heard.filter(x=>x==='can').length,1);
 });
 
-test('Die Schlinge braucht zwei Schnüre und verlangsamt, löscht aber nicht die Spur',()=>{
+test('Ohne Messer braucht die Schlinge zwei Schnüre und verlangsamt, löscht aber nicht die Spur',()=>{
   const {g,h}=setup(s=>{s.bench=pos(18,18,1);});look(g,g.space.bench);
   g.bag.cord=1;g.bench.pattern('snare');assert.ok(!g.bench.craft());assert.equal(g.bag.cord,1);
   g.bag.cord=2;assert.ok(g.bench.craft());g.yaw=0;g.pitch=-1;g.pose(0,{});g.build('snare');g.interact();
@@ -212,6 +212,29 @@ test('Die Schlinge braucht zwei Schnüre und verlangsamt, löscht aber nicht die
   assert.ok(h.stun>0&&h.feet.equals(caught));
   g.advance(.9,{forward:-1});assert.equal(g.phase,'night');assert.equal(h.mode,'hunt');
   assert.ok(h.speed>1 && h.speed<2.3);assert.equal(h.stun,0);
+});
+
+test('Messer und Schnur müssen nebeneinander liegen. Nur die gewählte Anordnung zählt.',()=>{
+  const {g,space}=setup(s=>{s.bench=pos(18,18,1);});
+  look(g,space.bench);
+  const b=g.bench,blocked=()=>menuOptions({game:g,page:'bench'}).find(([cmd])=>cmd==='work:pack')[2];
+  g.bag.cord=2;
+  b.command('work:cell:0:knife');b.command('work:cell:1:cord');
+  assert.ok(blocked()&&!b.craft());assert.equal(g.bag.cord,2);
+  g.bag.knife=1;
+  b.command('work:move:1:2');assert.ok(!b.craft());
+  b.command('work:move:2:3');assert.ok(!b.craft());
+  b.command('work:move:0:2');assert.ok(!blocked()&&b.craft());
+  assert.equal(g.bag.cord,1);assert.equal(g.bag.knife,1);assert.equal(g.kits.snare,1);
+  b.command('work:cell:2:cord');
+  assert.ok(g.available('snare')&&blocked()&&!b.craft());
+  b.command('work:cell:3:knife');
+  assert.ok(!blocked()&&b.craft());assert.ok(!b.craft());
+  assert.equal(g.bag.cord,0);assert.equal(g.bag.knife,1);assert.equal(g.kits.snare,2);
+  g.bag.cord=3;b.command('work:pattern:snare');assert.ok(b.craft());
+  assert.equal(g.bag.cord,2);
+  b.command('work:cell:0:cord');b.command('work:cell:1:cord');assert.ok(b.craft());
+  assert.equal(g.bag.cord,0);assert.equal(g.bag.knife,1);assert.equal(g.kits.snare,4);
 });
 
 test('Mehl verdeckt auch den Lichtkegel. Geräusche bleiben ortbar und der Staub legt sich.',()=>{
@@ -277,8 +300,10 @@ test('Nach dem Brief antwortet es nur hinter der geschlossenen Tür. Kein Gegner
   g.advance(2.2);assert.ok(heard.includes('knuckle')&&!heard.includes('mimic'));
   g.advance(1.1);assert.equal(heard.filter(k=>k==='mimic').length,1);
   assert.equal(h.mode,'away');assert.equal(g.yaw,0);
-  g.begin('story');g.interact();g.advance(23.7);g.setDoor(d,true);g.advance(2);
-  assert.ok(heard.includes('knuckle')&&!heard.includes('mimic'));
+  assert.match(g.thoughts.caption,/only me/);
+  g.advance(3.4);assert.match(g.thoughts.caption,/I need to get out/);
+  g.begin('story');g.interact();g.advance(23.7);g.setDoor(d,true);g.advance(5);
+  assert.ok(heard.includes('knuckle')&&!heard.includes('mimic')&&!g.thoughts.said.has('flee'));
 });
 
 test('Garn nach der Lesung und ein Blick auf den Schrank. Die Gedanken locken es nicht an.',()=>{
@@ -358,6 +383,30 @@ test('Küchentisch: Notiz, Batterie und Lampe sind einzeln erreichbar, auch hint
     assert.ok(g.beam&&!g.cells);assert.equal(g.cell,g.difficulty.cell);
     look(g,space.letter);g.interact();assert.ok(g.reading);
   }
+});
+
+test('Der Blick am Küchentisch trennt Messer, Schnur, Lampe, Brief und Zelle. Neustart legt das Messer zurück.',()=>{
+  // Relative to the standing player at (81.02, 78.66) on the kitchen floor.
+  const knife={kind:'knife',...pos(18.62,17.85,.787)},cord={kind:'cord',...pos(18.73,17.952,.787)};
+  const {g,space}=setup(s=>{
+    s.loot.push(cord,knife);
+    s.letter=pos(17.941,18.401,.797);s.flashlight=pos(17.93,18.10,.826);
+    s.cells.push({...pos(17.781,18.636,.787),kind:'cell'});
+  });
+  for(const item of [space.flashlight,space.letter,space.cells[0],cord,knife]){
+    look(g,item);assert.equal(g.interaction()?.v,item);
+  }
+  assert.deepEqual(prompt(g,false),[['E','Take kitchen knife']]);
+  assert.equal(prompt(g,true)[0][0],'A');
+  g.interact();assert.ok(g.taken.has(knife));assert.equal(g.bag.knife,1);
+  assert.match(collected(g),/Kitchen knife/);assert.match(g.message,/snare/);
+  assert.ok(!g.thoughts.next);assert.notEqual(g.interaction()?.v,knife);
+  look(g,cord);g.interact();assert.ok(g.available('snare'));
+  g.begin('explore');look(g,knife);
+  assert.equal(g.bag.knife,0);assert.equal(g.interaction()?.v,knife);
+  g.player.x-=.4;look(g,knife);assert.notEqual(g.interaction()?.v,knife);
+  g.player.x+=.4;g.pitch=0;g.pose(0,{});assert.notEqual(g.interaction()?.v,knife);
+  space.block(17.5,0,17,17.6,2,19);look(g,knife);assert.notEqual(g.interaction()?.v,knife);
 });
 
 test('Endlose Nacht: Das schwache Licht hält bis zum Einschalten. Neustart legt es zurück.',()=>{
@@ -540,6 +589,14 @@ test('Gebündeltes Licht trifft die Augen nur im Kegel und stösst den Schatten 
   g.advance(.18);assert.ok(!g.focus&&g.lamp);
 });
 
+test('Am Steg wird die Aufnahme erst beim Anhören untertitelt',()=>{
+  const {g,heard}=setup(s=>s.tapes.push({...pos(17,17,.55),id:'jetty'}));
+  const prior=g.message;
+  g.interact();assert.equal(g.tape,'jetty');assert.equal(g.message,prior);
+  assert.ok(!heard.includes('tape'));
+  g.playTape();assert.ok(heard.includes('tape'));assert.match(g.message,/shadow/i);
+});
+
 test('Abgelegter Rekorder lockt zu sich, nicht zum abgewanderten Jungen',()=>{
   const {g,h}=setup(s=>{s.tapes.push({...pos(17,17,.55),id:'jetty'});s.block(10,0,13,19,2.6,13.12)});
   g.interact();g.playTape(true);assert.ok(g.recorder);
@@ -618,6 +675,15 @@ test('Zug am Schloss, vorgelesenes Rätsel, normaler Schlüssel. Freigegeben ers
   take(g,'cabinet');g.advance(.45);g.interact();assert.ok(!a.taken);
   g.advance(.45);assert.match(prompt(g,true)[0][1],/Take shotgun/);g.interact();
   assert.ok(a.heron&&!a.fisher&&g.phase==='sunset');
+});
+
+test('Der Hinweis kommt erst nach dem Reim und nie, wenn der passende Schlüssel schon gefunden ist.',()=>{
+  for(const [lock,key,time] of [['cabinet','key',11.1],['case','copper',8.6]]){
+    const {g}=setup(relics);
+    take(g,lock);g.advance(time);assert.match(g.thoughts.caption,/It’s a riddle/);
+    g.begin('story');take(g,lock);g.advance(time-.39);take(g,key);g.advance(.8);
+    assert.ok(g.gun[key]&&!g.thoughts.said.has('solve'));
+  }
 });
 
 test('Der zweite Schlüssel ist nicht durch die Planke erreichbar und passt nur zum Koffer',()=>{

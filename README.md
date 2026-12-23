@@ -4,9 +4,9 @@
 
 At sunset you find a warning in your own handwriting. Set traps around Backwater Farm. Stay alive until dawn, or find a way to stop what comes after dark. If it sees you hide, it remembers.
 
-Play with headphones. Graphic horror, sudden loud sounds and flashes. The desktop game needs WebGL 2, a mouse and a keyboard. Press **E** to interact, **M** for your map and inventory, or **Esc** for controls and settings. In a WebXR browser, open the HTTPS game link and choose **Play in VR** with two tracked controllers. For offline desktop play, unzip the download and open `Backwater.html`.
+Play with headphones. Graphic horror, sudden loud sounds and flashes. The desktop game needs WebGL 2, a mouse and a keyboard. Choose a mode to load the farm. Press **E** to interact, **M** for your map and inventory, or **Esc** for controls and settings. Press **?** or **F1** to pause and see what the symbols on your screen mean. Press **T** to listen to a tape you've found. In a WebXR browser, open the HTTPS game link and choose **Play in VR** with two tracked controllers. For offline desktop play, unzip the download and open `Backwater.html`.
 
-Build nine kinds of trap at the workbench by the stable stairs. Arrange two supplies side by side or one below the other; twine and tins can make a tripwire or a bell. Pack a trap, choose it with **1–9** or from your inventory, then aim and press **E** to set it.
+Build nine kinds of trap at the workbench by the stable stairs. Arrange two supplies side by side or one below the other; twine and tins can make a tripwire or a bell. Lay the kitchen knife beside twine to cut a snare. You keep the knife. Pack a trap, choose it with **1–9** or from your inventory, then aim and press **E** to set it.
 
 Sprint with **Shift**, break its line of sight and crouch with **C** to change course quietly. Step around loose stones, sticks, tins, glass, chains and lifted floorboards. Crouching softens a misstep but doesn't silence it. Ripples show how loud you are, not whether it heard you. An open eye means you are in view. Three lashes mean it has spotted you. Hard removes the early warning at the edge of its sight. You can turn off both cues in Settings.
 

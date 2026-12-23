@@ -1,10 +1,10 @@
 import * as T from 'three';
 import {goods,collected,status,prompt,guide,options,modes,vrguide,drawMap,drawMark,recordLine,inventoryKeys,archive,batteryStatus} from './interface.js';
-import {levels,recordings,trapKeys,recipes,partsList,materials} from './rules.js';
+import {levels,recordings,trapKeys,recipes,preferredParts,partsList,materials} from './rules.js';
 import {senses,times} from './night.js';
 import {cellLabel,canChangeCell} from './cell.js';
 import {drawSignals} from './signals.js';
-import {verse} from './workbench.js';
+import {verse,knifeTip} from './workbench.js';
 import {clues,lead} from './heron.js';
 
 const exit=['endVR','Exit VR'],back=['back','Back'],resume=['play','Resume'];
@@ -15,11 +15,14 @@ export function menuOptions({game:g,page,save}){
   switch(page){
     case 'title':return [...options,['level:next',`Difficulty · ${levels[save.level].name}`],['records','Personal bests'],...help,exit];
     case 'records':return [back];
-    case 'bench':return [
-      ['work:pack','Make & pack',!g.bench.recipe||!g.available(g.bench.recipe)],
-      ...trapKeys.map(k=>['work:pattern:'+k,recipes[k].name]),
-      ...g.bench.cells.map((part,i)=>['work:cycle:'+i,materials[part]||'Empty']),
-      ['work:clear','Clear board'],['work:read','Read note'],back];
+    case 'bench':{
+      const layout=g.bench.layout;
+      return [
+        ['work:pack','Make & pack',!layout||!g.available(layout.kind,layout.parts)],
+        ...trapKeys.map(k=>['work:pattern:'+k,recipes[k].name]),
+        ...g.bench.cells.map((part,i)=>['work:cycle:'+i,materials[part]||'Empty']),
+        ['work:clear','Clear board'],['work:read','Read note'],back];
+    }
     case 'pause':{
       const items=[resume];
       if(g.phase!=='caught'&&g.phase!=='dawn'&&g.phase!=='slain'){
@@ -109,14 +112,18 @@ export function makePanel(scene){
     const reticle=g.hidden?!!g.hidden.reed&&!g.tube:!g.reading&&!g.gun.out;
     const ammo=g.gun.taken&&!g.hidden?`${g.gun.spec.name}   ${g.gun.loaded} in   ·   ${g.gun.reserve} spare`:'';
     const signals=save.cues?senses(g):0,k=g.time-g.pickTime<2.35?g.picked:null;
-    const battery=batteryStatus(g);
-    const key=caught?'caught':`${label}${time}|${subtitle}|${hint}|${tip}|${meter}|${reticle}|${ammo}|${battery}|${signals}|${k&&g.pickTime}`;
+    const battery=batteryStatus(g),light=g.lamp?'Switch off':'Switch on';
+    const key=caught?'caught':`${label}${time}|${subtitle}|${hint}|${tip}|${meter}|${reticle}|${ammo}|${battery}|${light}|${signals}|${k&&g.pickTime}`;
     if(!dirty&&key===lastHud)return;
     lastHud=key;ctx.clearRect(0,0,1280,840);texture.needsUpdate=true;
     if(caught)return;
     text(`${label}  ${time}`,240,88,32);
     text(ammo,995,88,32);
-    if(battery)text(`Light   ${battery}`,993,574,26,g.cell<24?gold:ivory);
+    text(`${sticks?'Left stick click':'Y'}   Pause · Map & inventory`,993,128,23,ivory,'sans-serif','center',480);
+    if(battery){
+      if(g.cell&&g.cellTime<0)text(`${sticks?'Right stick click':'B'}   ${light}`,993,537,26,ivory);
+      text(battery,993,574,26,g.cell<24?gold:ivory);
+    }
     drawSignals(ctx,signals,640,353);
     if(k){drawMark(ctx,prints,goods[k]||k,113,106,55,1);text(collected(g),185,144,30,gold,'Garamond','left');}
     text(subtitle,640,688,34,ivory,'Garamond','center',1110);
@@ -129,25 +136,26 @@ export function makePanel(scene){
     const g=app.game;
     drawMap(ctx,app,g,36,160,735);
     text(`Twine × ${g.bag.cord}   Tins × ${g.bag.can}   Flash × ${g.bag.flash}`,1002,158,29);
-    text(`Flour × ${g.bag.flour}   Oak wedges × ${g.bag.wedge}`,1002,195,29);
+    text(`Flour × ${g.bag.flour}   Oak wedges × ${g.bag.wedge}   Knife × ${g.bag.knife}`,1002,195,29);
     text(`${Math.min(6,g.found.size)} / 6 tapes${g.found.has('secret')?' + 07':''}   ·   ${g.shelters.size} / ${g.space.hides.length} shelters`,1002,232,28);
     text(`⊞   Stable workbench     ·     Flashlight: ${cellLabel(g)}`,394,681,28,gold,'Garamond','center',725);
     let tip='Start at the farmhouse table. Shelters you find are circled on the map.';
     if(item.startsWith('make:')){
       const kind=item.slice(5);
-      tip=`${missing?'Need '+partsList(kind,g.bag):partsList(kind)}   ·   ${recipes[kind].hint}`;
+      tip=`${kind==='snare'?knifeTip:partsList(recipes[kind].parts)}   ·   ${recipes[kind].hint}`;
     }else if(item==='clues')tip=lead(g.gun);
     else if(item==='cell')tip='Changing a D cell takes both hands. Keep moving.';
     else if(g.recorder)tip='Your recorder is marked on the map. Pick it up to play tapes again.';
     else if(item==='record')tip=missing?'I need dry ground to set it down.':'Play the tape here to draw it away. Pick up the recorder to use it again.';
     else if(g.found.size===6&&item==='play')tip='Go to the jetty and call into the shadows.';
     else if(g.tape)tip=`${recordings[g.tape].no}   ·   ${recordings[g.tape].text}`;
+    else if(g.bag.knife)tip=knifeTip;
     text(tip,640,726,32);
   }
   function bench(app,items,index){
-    const g=app.game,board=g.bench,kind=board.recipe;
+    const g=app.game,board=g.bench,layout=board.layout,kind=layout?.kind;
     Object.keys(materials).forEach((k,i)=>{
-      const x=152+110*i;
+      const x=100+102*i;
       drawMark(ctx,app.prints,goods[k],x-40,136,61,g.bag[k]?1:.46);text(g.bag[k],x+32,176,29,gold);
     });
     board.cells.forEach((k,i)=>{
@@ -166,9 +174,11 @@ export function makePanel(scene){
       if(k)drawMark(ctx,app.prints,k,x-179,y-39,48,selected||g.available(k)?1:.56);
       text(name,x,y,34,off?'#aaa593':selected||k===kind?gold:ivory,'Garamond','center',w-19);
     });
-    const target=trapKeys[index-1]||kind;
+    const choice=trapKeys[index-1],target=choice||kind;
+    const parts=choice?preferredParts(choice,g.bag):layout?.parts;
     const message=index>=10&&index<14?'Left and right change this part.':target?
-      `${g.available(target)?partsList(target):'Need '+partsList(target,g.bag)} · ${recipes[target].hint}`:'Choose a pattern or set two parts on the board.';
+      `${g.available(target,parts)?partsList(parts):'Need '+partsList(parts,g.bag)} · ${recipes[target].hint}`:'Choose a pattern or set two parts on the board.';
+    text(knifeTip,640,756,26);
     text(index===0&&board.note||message,640,721,29,gold);
     text('Left stick up or down   Select      Right trigger   Confirm',640,795,27,ivory,'sans-serif');
   }
@@ -221,7 +231,7 @@ export function makePanel(scene){
         text(name,546,149+i*38,29,gold,'sans-serif','right',486);
         text(control,602,149+i*38,29,ivory,'sans-serif','left',630);
       });
-      text('Flashlight & D cell: farmhouse kitchen table. Change the battery in Map & inventory.',640,644,28);
+      text('Flashlight, D cell & knife: farmhouse kitchen table. Change batteries in Map & inventory.',640,644,28);
       text('Ripples: your noise. Open eye: exposed. Three lashes: seen. Duck or get behind cover.',640,680,28);y=741;
     }else if(page==='settings'){
       y=222;spacing=66;

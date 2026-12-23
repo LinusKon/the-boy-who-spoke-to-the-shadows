@@ -540,7 +540,7 @@ export class Tracker {
       const bend=ahead&&!ahead.via&&dist<1.07?deltaYaw(facing(p,at),facing(at,ahead)):0;
       const lead=bend*.52*smooth(1.07,0,dist);
       const angle=Math.max(this.turn(at,dt,lead),Math.abs(lead));
-      const gap=p.distanceTo(this.target),charge=this.mode==='hunt';
+      const gap=p.distanceTo(this.target),charge=this.mode==='hunt',shift=this.mode==='slip'&&this.ambush.turns>0;
       // A short burst on detection, then a sustained gallop. A boy running
       // flat out gains a little ground around a bend, never by backpedalling.
       const beat=(g.time-this.huntedFrom)*9.4;
@@ -548,7 +548,7 @@ export class Tracker {
       // race the same length; sharp bends, traps and water still slow it down.
       const run=charge?7.14+1.02*smooth(9,26,gap)+1.38*smooth(0,.45,this.surgeUntil-g.time)
         +2.38*Math.sin(beat)+.87*Math.sin(beat*2+.67):
-        this.mode==='slip'?5.9:
+        shift?6.8+5.65*smooth(0,2.1,gap):this.mode==='slip'?5.9:
         this.mode==='listen'?1.34+4.42*smooth(1.7,7,gap):1.32+2.85*smooth(3.2,17,gap);
       const squeezed=this.space.obstacle(p.x,p.y,p.z,.62,height,true)?1:0;
       this.tight=damp(this.tight,squeezed,11,dt);
@@ -556,7 +556,7 @@ export class Tracker {
       const terrain=this.space.material(p.x,p.z);
       const medium=terrain==='corn'?.78:terrain==='water'&&p.y<-.65?.62:1;
       const wanted=pace*medium*(1-.56*smooth(.43,2.42,angle))*(1-this.tight*.082);
-      this.speed=damp(this.speed,wanted,charge?19:6.3,dt);
+      this.speed=damp(this.speed,wanted,shift?25:charge?19:6.3,dt);
       const step=Math.min(dist,this.speed*dt);
       const dx=(at.x-p.x)/dist,dz=(at.z-p.z)/dist;
       // The patrol footprint can turn a tight corner, but the rig reaches

@@ -51,9 +51,15 @@ export function tickLamp(g,dt){
   if(!g.cell||!(g.hidden?g.peek>0:g.lamp))return;
   const before=g.cell;
   g.cell=Math.max(0,before-dt*(g.focus?2:1));
+  // Fire on the downward crossing of the same contact as voltage(). A
+  // voluntary switch, a focus change or pausing inside a gap mustn't repeat it.
+  if(g.cell<25)for(const [at,span] of dropouts){
+    const edge=at+span*.89;
+    if(before>edge&&g.cell<=edge){g.emit('flicker');break;}
+  }
   if(before>24&&g.cell<=24&&!g.hidden&&g.phase==='night')g.thoughts.once('weak');
   if(g.cell<1e-8){
-    g.cell=0;g.lamp=g.focus=false;g.peek=0;g.emit('torch');
+    g.cell=0;g.lamp=g.focus=false;g.peek=0;g.emit('burnout');
     g.remind(g.cells?'Dead. Turn it on again to change the battery.':'Dead. I need a D cell.',2.75);
   }
 }
