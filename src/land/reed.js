@@ -1,149 +1,139 @@
 import * as T from 'three';
+import {dive} from './dive.js';
 import {Batch,point,random,tau} from './mesh.js';
 import {waterY} from './terrain.js';
-import {smooth} from '../rules.js';
+import {nooks} from '../interior/nook.js';
+import {damp,mix,smooth} from '../rules.js';
+import {shapes} from '../armory/shapes.js';
+import {glove,sleeve,thumb} from '../armory/tailor.js';
 
-// Origin is the centre of the break, +Z towards the boy. Keep the splinters
-// continuous across the cut face and down into the dark bore.
+// Origin at the lip end, +Y up the stem. One continuous wall: worn, pale
+// pith at the mouth, two swollen joints, a torn intake and two dark bores.
+const length=.455,gripAt=.215;
 function cane() {
-  const b=new Batch(),sides=32;
+  const b=new Batch(),sides=48;
   const rings=[
-    [-.535,.015,0x96855a],[-.35,.014,0xb79d5c],[-.244,.014,0x85703d],[-.24,.016,0xdbc37c],
-    [-.235,.016,0x948053],[-.23,.014,0x80673a],[-.114,.014,0xbaa35e],[-.083,.0135,0x978457],
-    [-.08,.015,0xd7b778],[-.074,.0155,0xebd894],[-.07,.0135,0x977335],[-.043,.0135,0xd7b16e],
-    [-.003,.014,0xf7d999,1],[0,.014,0xf5d397,1],[0,.014,0xffedbe,1,1],
-    [0,.01,0xffe7a1,1,1],[0,.01,0x754425,1,-1],[-.012,.01,0x291909,1,-1],[-.069,.01,0x130e07,0,-1]
+    [.054,.009,0x100904,0,-1],[.008,.009,0x392312,0,-1],[.001,.0096,0x73411e,0,-1],
+    [0,.0098,0xfce3a7,0,2],[0,.012,0xffedbe,0,2],[.001,.0126,0xf7d999],[.004,.013,0xc99d5e],
+    [.046,.0131,0x997c42],[.11,.0136,0x7e6d3b],[.112,.0147,0x56391a],[.114,.015,0xe6c078],
+    [.118,.014,0x89652d],[.125,.0133,0xc4a450],[.16,.0135,0x988141],[.18,.0134,0x534120],
+    [.25,.0136,0x59411c],[.275,.0141,0xb6934e],[.322,.0135,0x897643],[.364,.0135,0x968247],[.37,.014,0x604719],
+    [.373,.0153,0xd7b778],[.38,.0155,0xebd894],[.382,.0135,0x977335],[.411,.0135,0xd7b16e],
+    [.452,.014,0xf7d999,1],[length,.014,0xf5d397,1],[length,.014,0xffedbe,1,1],
+    [length,.0105,0xffe7a1,1,1],[length,.0105,0x754425,1,-1],[.444,.01,0x291909,1,-1],[.38,.01,0x130e07,0,-1]
   ];
   for(let i=0;i<=sides;i++) {
     const a=i*tau/sides,c=Math.cos(a),s=Math.sin(a);
-    const split=-.021*s+.003*Math.sin(7*a)+.002*Math.cos(13*a)+(i===22?.014:i===27?.009:0);
+    const split=-.019*s+.002*Math.sin(7*a)+.0014*Math.cos(13*a)+(i===32?.009:i===39?.006:0);
     const grain=.97+.17*Math.sin(11*a)+.08*Math.cos(5*a)+.06*Math.sin(15*a);
+    const lip=.00055*Math.sin(9*a)+.00032*Math.cos(17*a)-.0023*s;
     for(const [y,r,color,cut=0,face=0] of rings) {
-      const p=point(c*r+.019*y,y+cut*split,s*r+.061*y);
-      const n=face===1?point(0,.55,.84):point(c,0,s).multiplyScalar(face||1);
+      const width=r*(1+.015*Math.cos(5*a)+.009*Math.sin(13*a));
+      const p=point(c*width,y+cut*split+(y<.006?lip:0),s*width);
+      const n=face===1?point(0,.59,.81):face===2?point(0,-1,0):point(c,0,s).multiplyScalar(face||1);
       const j=b.pos.length/3;
-      b.vertex(p,n,i/sides,(y+.55)*2.4,color,face===1?1.85:grain);
+      b.vertex(p,n,i/sides,y*2.4,color,face>0?1.52*grain:grain);
       if(i&&j%rings.length)b.quad(j-rings.length-1,j-rings.length,j,j-1);
     }
   }
-  // Narrow slivers peel away from the break. They start on the outer
-  // wall and follow the tilt of the cut instead of crossing the opening.
-  for(const i of [1,4,13,16,19,27]) {
-    const a=i*tau/sides,c=Math.cos(a),s=Math.sin(a),y=-.021*s;
-    b.twig([point(.013*c,y-.017,.013*s),point(.015*c,y+.002,.015*s),
-      point(.019*c,y+.008+.004*c,.018*s)],[.0012,.0009,.00007],3,0xe8c285);
+  for(const i of [1,4,13,16,19,27,37,40]) {
+    const a=i*tau/sides,c=Math.cos(a),s=Math.sin(a),y=length-.019*s;
+    b.twig([point(.013*c,y-.014,.013*s),point(.014*c,y+.001,.014*s),
+      point(.017*c,y+.008+.004*c,.017*s)],[.001,.0007,.00007],3,0xe8c285);
   }
-  // Torn sheath, with a fine thread still curling off the node.
-  b.twig([point(-.009,-.083,0),point(-.025,-.058,.003),point(-.061,-.036,.005),point(-.09,-.029,.001),point(-.12,-.043,-.01)],
+  // A loose ribbon of sheath at the top joint. It stays with the same end
+  // through the turn, even when the aperture is seen edge on.
+  b.twig([point(-.01,.373,0),point(-.025,.397,.003),point(-.056,.413,.005),point(-.083,.415,.001),point(-.107,.396,-.01)],
     [.005,.006,.004,.002,.0002],6,0xc8ae63);
-  b.twig([point(-.025,-.059,.003),point(-.044,-.041,.01),point(-.064,-.018,.01)],[.002,.002,.0002],4,0xf5d191);
-  b.twig([point(.011,-.061,0),point(.021,-.012,.006),point(.019,.011,.008)],[.002,.0015,.0001],5,0xd8a64e);
+  b.twig([point(-.025,.396,.003),point(-.044,.414,.01),point(-.064,.437,.01)],[.002,.002,.0002],4,0xf5d191);
+  b.twig([point(.011,.394,0),point(.021,.443,.006),point(.019,.466,.008)],[.002,.0015,.0001],5,0xd8a64e);
   return b.geometry();
 }
 
-function fibres(mat) {
-  const material=new T.MeshStandardMaterial({map:mat.wood.map,roughness:.32,vertexColors:true,side:T.DoubleSide});
-  material.onBeforeCompile=shader=>{
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-      vec3 pos=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
-      float wet=1.-smoothstep(${waterY},${waterY+.027},pos.y);
-      vec3 n=(vec4(normal,0.)*viewMatrix).xyz;
-      float sky=.44+.56*max(0.,dot(n,vec3(-.61,.69,.39)));
-      vec3 fibre=vColor.rgb*(.32+.68*diffuseColor.rgb);
-      float ridges=sin(188.5*vMapUv.x+.47*sin(vMapUv.y*25.));
+// Refract only the submerged length, in the physical eye's frame. The cuff
+// and reed share the same distortion and travelling strip of reflected sky.
+function wet(material,weather,straw=false) {
+  const hook=material.onBeforeCompile,key=material.customProgramCacheKey();
+  material.customProgramCacheKey=()=>key+(straw?'/cane':'/soaked');
+  material.onBeforeCompile=function(shader,renderer){
+    hook.call(this,shader,renderer);
+    shader.uniforms.pondClock=weather.time;shader.uniforms.pondEye=weather.eye;
+    const common='uniform float pondClock;uniform vec3 pondEye;varying vec3 pondAt;\n';
+    shader.vertexShader=common+shader.vertexShader.replace('#include <project_vertex>',`
+      pondAt=(modelMatrix*vec4(transformed,1.)).xyz;
+      float h=pondAt.y-(${waterY}),above=smoothstep(-.035,.035,pondEye.y-(${waterY}));
+      float through=mix(max(0.,h),max(0.,-h),above);
+      vec2 p=pondAt.xz-pondEye.xz;
+      vec2 wobble=sin(p*41.+p.yx*15.+pondClock*vec2(4.,-3.3));
+      vec3 apparent=pondAt;
+      apparent.y+=above*min(.062,through*.29);
+      apparent.xz+=smoothstep(0.,.066,through)*(.004*wobble+.042*p*(2.*above-1.));
+      vec4 mvPosition=viewMatrix*vec4(apparent,1.);
+      gl_Position=projectionMatrix*mvPosition;`);
+    shader.fragmentShader=common+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 pn=(vec4(normal,0.)*viewMatrix).xyz;
+      float h=pondAt.y-(${waterY}),soaked=1.-smoothstep(-.01,.032,h);
+      float surface=exp(-410.*abs(h));
+      float ridge=sin(pondAt.x*27.+pondClock*3.+2.2*sin(pondAt.z*16.-pondClock));
+      float pondStrip=pow(max(0.,pn.y*.72+.28),4.)*(.36+.64*smoothstep(-.9,.86,ridge));
+      float pondEdge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+      ${straw?`
       float grain=1.-smoothstep(.004,.024,fwidth(vMapUv.x));
-      outgoingLight+=fibre*sky*.55;
-      outgoingLight*=1.+grain*(.12*ridges+.08*sin(339.3*vMapUv.x));
-      outgoingLight*=mix(vec3(1.),vec3(.51,.79,.86),wet);
-      outgoingLight+=wet*vec3(.029,.056,.067)*pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+      float ribs=sin(188.5*vMapUv.x+.47*sin(vMapUv.y*25.));
+      vec3 fibre=vColor.rgb*(.38+.62*diffuseColor.rgb);
+      outgoingLight+=fibre*(.19+.36*max(0.,dot(pn,vec3(-.61,.69,.39))));
+      outgoingLight*=1.+grain*(.13*ribs+.09*sin(339.3*vMapUv.x));`:`
+      outgoingLight+=vColor.rgb*(.055+.39*max(0.,pn.y));`}
+      outgoingLight*=mix(vec3(1.),vec3(.58,.85,.89),soaked);
+      outgoingLight+=vec3(.083,.152,.19)*(pondStrip+pondEdge*.66+surface*1.15)*(.48+.52*soaked);
+      ${straw?`
+      // The damp pith absorbs almost all the light inside the sleeve.
+      outgoingLight*=smoothstep(.004,.135,vColor.r);
+      float shadow=max(smoothstep(.012,.11,vMapUv.y),smoothstep(.126,.173,distance(pondEye,pondAt)));
+      outgoingLight*=.12+.88*shadow;`:''}
       #include <opaque_fragment>`);
   };
   return material;
 }
 
-// Snags of waterlogged roots, seen in silhouette against the surface from below.
-function roots(group,hides,material) {
-  const b=new Batch(),r=random(362);
-  for(const h of hides) {
-    const base=h.reed.clone().add(point(-.01,-.535,-.033).applyAxisAngle(point(0,1,0),h.angle));
-    b.twig([point(base.x+.035,waterY-.81,base.z),base],[.022,.015],7,0x614c29);
-    // Two submerged crowns and their clotted runners sit beyond the cane,
-    // never between the player and the break, even during a full dive.
-    const local=(x,y,z)=>point(h.x,waterY+y,h.z).addScaledVector(h.right,x).addScaledVector(h.forward,z);
-    for(const side of [-1,1]) {
-      const foot=local(.265*side,-.51,.638),fork=local(.211*side,-.028,.579);
-      b.twig([foot,local(.237*side,-.16,.621),fork,local(.163*side,.039,.56),local(.034*side,.009,.552)],
-        [.044,.057,.047,.023,.004],8,0x62452d,.17);
-      for(let i=0;i<13;i++) {
-        const x=side*r(.151,.351),z=r(.52,.657),y=r(-.041,.014);
-        const root=local(x,y,z),tip=local(x*1.13,y-r(.071,.234),z-.034);
-        b.twig([fork,root,local(x*.9,y-.053,z-.031),tip],[.012,.007,.003,.0004],5,i%2?0x685732:0x8d7442);
-        if(i%3)continue;
-        const height=h.id==='jetty.reed'?r(.26,.542):r(.453,.871);
-        b.twig([root,local(x,.119,z),local(x*1.32,height,z+.085)],
-          [.014,.009,.002],6,0x82723e);
-      }
-    }
-    for(const side of [-1,1])for(let j=0;j<4;j++) {
-      const a=h.yaw-side*r(.64,1.24),d=r(.71,.99);
-      const start=point(h.x-Math.sin(a)*d,waterY+.006,h.z-Math.cos(a)*d);
-      const end=start.clone().add(point(r(-.11,.11),r(-.24,-.086),r(-.05,.05)));
-      const leaf=start.clone().add(point(.033,.016,-.048));
-      b.twig([leaf.clone().add(point(.099,-.04,.026)),leaf,start,end],[.0003,.006,.009,.003],5,0x62502e);
-      for(let k=0;k<7;k++) {
-        const path=[start.clone().lerp(end,r())];
-        for(let i=1;i<6;i++)path.push(path[i-1].clone().add(point(r(-.024,.018),r(-.052,-.008),r(-.025,.025))));
-        b.twig(path,[.0021,.0019,.0016,.0012,.0008,.0001],3,k%3?0x584830:0x88714a);
-      }
-    }
-  }
-  b.add(group,material,false);
-}
-
-// A patch of capillary highlights seen from below, in world space for both eyes.
-// Only the underside is drawn. Depth testing cuts out stems and dangling roots.
-function surface(group,weather) {
-  const wake={value:new T.Vector2()};
-  const material=new T.ShaderMaterial({
-    uniforms:{time:weather.time,night:weather.night,wake},transparent:true,depthWrite:false,
-    vertexShader:`varying vec2 p;
-      void main(){
-        p=vec2(position.x,position.y);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-    fragmentShader:`varying vec2 p;
-      uniform float time,night;
-      uniform vec2 wake;
-      void main(){
-        vec2 q=p+.036*sin(8.*p.yx+vec2(.81,-.67)*time);
-        float d=length(p-wake);
-        float eddy=sin(27.*q.y-7.*q.x+2.1*time)+.6*sin(33.*q.x+19.*q.y-1.8*time);
-        float wind=.52+.23*sin(12.*q.x+1.37*time)+.25*sin(7.*q.y-.73*time);
-        float light=smoothstep(.1,1.5,eddy)*wind;
-        float chop=sin(dot(q,vec2(49.,53.))-2.5*time)+sin(dot(q,vec2(77.,-63.))+3.1*time);
-        float crest=cos(93.*d-time*5.+eddy*1.8+chop*.69);
-        float ripple=smoothstep(.34,1.,crest)*exp(-7.*d)*smoothstep(-.5,1.6,chop+.7*eddy);
-        float lip=1.-smoothstep(.014,.032+.006*chop,d);
-        float alpha=(.26*light+.44*ripple+.23*lip)*(1.-smoothstep(.69,1.18,length(p)));
-        gl_FragColor=vec4(mix(vec3(.27,.53,.48),vec3(.041,.12,.16),night),alpha);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
-  const skin=new T.Mesh(new T.PlaneGeometry(2.36,2.36),material);
-  skin.rotation.x=Math.PI/2;skin.renderOrder=1;
-  skin.visible=false;
-  group.add(skin);
-  return (h,centre)=>{
-    skin.visible=!!h;
-    if(!h)return;
-    skin.position.set(h.x,waterY-.002,h.z);
-    wake.value.set(centre.x-h.x,centre.z-h.z);
+// Same glove pattern, indigo cuff and seams as the paper and the gun. The
+// knuckles arc round the far side, the thumb opposes them on the near side.
+function grasp(gear,weather){
+  const fabric=source=>{
+    const m=source.clone();Object.assign(m.defines,source.defines);
+    m.onBeforeCompile=source.onBeforeCompile;
+    m.customProgramCacheKey=source.customProgramCacheKey;
+    return wet(m,weather);
   };
+  const mats={leather:fabric(gear.leather),linen:fabric(gear.linen)};
+  const hand=shapes(mats,({put})=>{
+    const axis=[0,1,0],wrist=sleeve(put,[70,-46,47],[.59,-.79,.13],axis,430);
+    const fingers=[];
+    for(let i=0;i<4;i++){
+      const y=[-28,-10,9,28][i],r=[8.2,9.3,9.7,9.5][i],short=i===0?6:0;
+      fingers.push([[30,y,-8+short,r,11],[19,y+1,-20+short*.4,r,10],[0,y+1,-23,r*.96,9.6],
+        [-16,y,-16,r*.92,9.2],[-22,y-2,-1-short*.5,r*.89,8.7],[-17,y-4,13-short,r*.83,8.3]]);
+    }
+    const palm=glove(put,wrist,axis,[[59,-32,37,32,22],[46,-17,25,37,19],[36,-5,13,39,16],[33,0,2,38,15]],fingers);
+    thumb(put,[[63,-30,42,13,13],[50,-13,38,20,20],[35,3,34,19,19],[22,17,29,15,15],
+      [9,25,25,12.7,12],[-6,29,23,11.5,11],[-15,28,17,10.5,10]],[0,1,0],-.52,palm);
+  });
+  // Spread the distal pads, not the stitched webs. Bring the thumb over
+  // the index last and squeeze again just before breaking the surface.
+  const leather=hand.children.find(m=>m.material===mats.leather);
+  const g=leather.geometry,p=g.attributes.position;
+  const open=new T.BufferAttribute(new Float32Array(p.count*3),3);
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    const pad=smooth(25,-12,x),thumb=smooth(12,22,z)*smooth(8,25,y);
+    open.setXYZ(i,-11*pad,thumb*pad*8,pad*(thumb*35-14));
+  }
+  g.morphTargetsRelative=true;g.morphAttributes.position=[open];leather.updateMorphTargets();
+  hand.scale.setScalar(.001);
+  return {hand,fingers:leather.morphTargetInfluences};
 }
 
-function suspended(group,weather) {
-  const ripple=surface(group,weather);
+function suspended(group) {
   const foam=new T.MeshPhongMaterial({color:0x94bfc4,transparent:true,depthWrite:false,shininess:88});
   foam.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -157,40 +147,44 @@ function suspended(group,weather) {
   const silt=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial({color:0x91ac98,transparent:true,opacity:.51,depthWrite:false}),216);
   const r=random(718),m=new T.Matrix4(),dust=[];
   for(let i=0;i<silt.count;i++) {
-    const a=r(-1.48,1.48),d=r(.48,1.83);
+    const a=r(0,tau),d=r(.24,1.56);
     dust.push({x:d*Math.sin(a),z:-d*Math.cos(a),y:r(-.59,-.04),size:r(.0006,.0026)});
   }
   group.add(bubbles,silt);
   bubbles.frustumCulled=silt.frustumCulled=false;
   bubbles.visible=silt.visible=false;
-  let last=0,air=0,depth=0;
-  return (h,view,centre,pulse)=>{
-    const time=view.time;
-    const dt=Math.max(0,time-last);last=time;
-    const plunge=view.dip>depth&&view.dip<.27?smooth(.08,.16,view.dip):0;
-    depth=view.dip;
-    silt.visible=!!h&&depth>.095;
-    ripple(silt.visible?h:null,centre);
-    air=(!h||depth<.05)?0:Math.max(plunge,pulse,air-dt*1.7);
-    bubbles.visible=air>0;
+  bubbles.renderOrder=4;
+  let start=-10,depth=0;
+  return (h,view,centre)=>{
+    const {time,dip}=view;
+    // Air trapped in the cuff breaks free once. Subsequent breaths leave
+    // through the top of the reed; holding still must not spawn a bubble jet.
+    if(!h||dip<.04)start=-10;
+    else if(depth<=.095&&dip>.095){
+      start=time;
+      bubbles.position.lerpVectors(view.eye,centre,.58);bubbles.position.y=waterY;
+      bubbles.rotation.y=h.stem.rotation.y;
+    }
+    depth=dip;
+    silt.visible=!!h&&depth>.075;
+    const age=time-start;
+    bubbles.visible=age>=0&&age<1;
     if(silt.visible) {
-      silt.material.opacity=.51*smooth(.095,.15,depth);
-      silt.position.set(h.x,waterY,h.z);silt.rotation.y=h.yaw;
+      silt.material.opacity=.51*smooth(.075,.15,depth);
+      silt.position.set(h.x,waterY,h.z);
       for(let i=0;i<dust.length;i++) {
         const {x,y,z,size}=dust[i];
-        m.makeScale(size*1.6,size*.76,size).setPosition(x+.115*Math.sin(time*.34+z*5),y+.027*Math.sin(i+time*.91),z);
+        m.makeScale(size*1.6,size*.76,size).setPosition(x+.085*Math.sin(time*.34+z*5),y+.027*Math.sin(i+time*.91),z);
         silt.setMatrixAt(i,m);
       }
       silt.instanceMatrix.needsUpdate=true;
     }
     if(!bubbles.visible)return;
-    bubbles.position.copy(centre);
-    bubbles.rotation.y=h.stem.rotation.y;
     for(let i=0;i<bubbles.count;i++) {
-      const f=(time*(.72+.15*Math.sin(i))+i*.133)%1;
-      const s=(.0032+.002*Math.sin(i*5+.7)+.0016*f*f)*air*smooth(0,.16,f)*smooth(1,.93,f);
-      const spread=.044+f*.086;
-      m.makeScale(s,s*.86,s).setPosition(Math.sin(i*4.49+f*1.81)*spread,(f-1)*.375-.007,.8*spread*Math.cos(i+f*4));
+      const f=age*(1.32+.32*Math.sin(i))+.18*Math.cos(i*2.7);
+      const s=(.0039+.0028*Math.sin(i*5+.7)+.0017*f*f)*smooth(0,.14,f)*smooth(1,.96,f);
+      const spread=.069+f*.056;
+      m.makeScale(s,s*(.89+.09*Math.sin(f*18+i)),s).setPosition(Math.sin(i*4.49+f*1.4)*spread,(f-1)*.242-.007,.8*spread*Math.cos(i+f*2));
       bubbles.setMatrixAt(i,m);
     }
     bubbles.instanceMatrix.needsUpdate=true;
@@ -198,9 +192,10 @@ function suspended(group,weather) {
 }
 
 export function reeds(group,mat,hides) {
-  const geometry=cane(),material=fibres(mat),drift=suspended(group,mat.weather);
+  const material=wet(new T.MeshStandardMaterial({map:mat.wood.map,roughness:.32,vertexColors:true,side:T.DoubleSide}),mat.weather,true);
+  const geometry=cane(),drift=suspended(group),inside=nooks(group),below=dive(group,hides,mat.weather);
   function rest(h) {
-    h.stem.position.copy(h.reed);
+    h.stem.position.copy(h.reed);h.stem.position.y-=length;
     h.stem.rotation.set(0,h.angle,0,'YXZ');
   }
   for(const h of hides) {
@@ -209,34 +204,55 @@ export function reeds(group,mat,hides) {
     h.stem.receiveShadow=true;
     rest(h);group.add(h.stem);
   }
-  roots(group,hides,material);
-  let active=null,picked=null;
-  const held=point(),centre=point();
+  let active=null,picked=null,hand,fingers,last=0,breathing=0;
+  const base=point(),centre=point(),axis=point(),contact={centre,pulse:0};
   return view=>{
+    inside(view);
     const h=hides.find(o=>o.id===view.hide);
-    if(active!==h||!view.tube) {
+    const {time,dip,tube,holding,forward,eye}=view;
+    const dt=Math.max(0,time-last);last=time;
+    if(active!==h||!tube&&picked!==null) {
       if(active&&picked!==null)rest(active);
-      active=h;picked=null;
+      if(hand)hand.visible=false;
+      active=h;picked=null;breathing=0;
     }
-    if(!h){drift(null,view,null,0);return}
-    const {time,dip,tube,holding}=view;
+    if(!h){drift(null,view);below(view,null);return}
     const {stem,side}=h;
-    let pull=0;
+    let pulse=0;
     if(tube) {
+      if(!hand){({hand,fingers}=grasp(view.gear,mat.weather));group.add(hand);}
       if(picked===null)picked=time;
-      pull=smooth(0,.57,time-picked);
-      const arc=Math.sin(pull*Math.PI),sway=holding?0:Math.sin(time*2.63);
-      const angle=h.yaw-side*(.31+.16*dip+.02*sway);
-      held.set(-.394*Math.sin(angle),.046+.82*dip+.005*sway,-.394*Math.cos(angle)).add(view.eye);
-      stem.position.lerpVectors(h.reed,held,pull);
-      stem.position.y+=.078*arc;
-      stem.rotation.set(-.115*pull-.16*arc,h.angle+(angle-h.angle)*pull,side*(.053*pull+.22*arc),'YXZ');
+      const t=time-picked,reach=smooth(0,.18,t),lift=smooth(.14,.58,t),seal=smooth(.70,1.08,t);
+      const dive=smooth(0,.31,dip);
+      breathing=damp(breathing,holding?0:1,holding?14:6,dt);
+      const breath=breathing*Math.sin(2.71*t+.24*Math.sin(4.3*t));
+      // The mouth follows a small turn; the far end stays out to the side.
+      // The projected heading is continuous even looking straight up or back.
+      const turn=forward.dot(h.right);
+      const yaw=mix(h.angle,h.yaw-side*(.425+.13*dive+.018*breath)-.31*turn,lift);
+      const tilt=lift*1.36-seal*(.24+.47*dive+.019*breath);
+      const distance=mix(.184,.061,seal),drop=mix(.032,.104,seal);
+      base.set(-distance*Math.sin(yaw),-drop+.004*breath,-distance*Math.cos(yaw)).add(eye);
+      base.addScaledVector(h.right,seal*(.012*turn-.029*side));
+      base.addScaledVector(h.forward,seal*.032*Math.min(0,forward.y));
+      stem.position.copy(h.reed);stem.position.y-=length;
+      stem.position.lerp(base,lift);
+      stem.rotation.set(-tilt,yaw,side*.09*Math.sin(Math.PI*lift),'YXZ');
+      hand.visible=true;
+      fingers[0]=1-smooth(.085,.22,t)+.25*(1-seal)*lift+.035*breathing*(1+breath);
+      hand.position.set(side*.089*(1-reach),gripAt-.24*(1-reach),.068*(1-reach)).applyQuaternion(stem.quaternion).add(stem.position);
+      hand.quaternion.copy(stem.quaternion);hand.rotateY(side*(.05+.36*lift+.19*(1-reach)));
+      hand.scale.x=side*.001;
+      pulse=4*lift*(1-lift)+seal*breathing*(.18+.14*Math.sin(t*2.71));
     }
-    const breath=holding?0:(tube?.68:.32)*smooth(.095,.21,dip);
-    // Intersect the tilted shaft with the surface, not the air intake above it.
-    centre.set(.019,1,.061).applyQuaternion(stem.quaternion);
-    centre.multiplyScalar((waterY-stem.position.y)/centre.y).add(stem.position);
-    drift(h,view,centre,Math.max(breath,4*pull*(1-pull)));
-    return tube?centre:null;
+    // The ray can miss altogether while the cane clears the surface.
+    axis.set(0,1,0).applyQuaternion(stem.quaternion);
+    const crossing=(waterY-stem.position.y)/axis.y;
+    centre.copy(stem.position).addScaledVector(axis,T.MathUtils.clamp(crossing,0,length));
+    centre.y=waterY;
+    if(crossing<0||crossing>length)pulse=0;
+    drift(h,view,centre);below(view,h,centre,pulse,axis);
+    contact.pulse=pulse;
+    return contact;
   };
 }

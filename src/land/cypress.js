@@ -1,161 +1,79 @@
 import {point,radial,random,tau} from './mesh.js';
 import {waterY} from './terrain.js';
-import {bole} from './bole.js';
+import {Skeleton,sweep} from './limbs.js';
+import {raise} from './species.js';
+import {tiles} from './bark.js';
+import * as T from 'three';
+
+const mix=T.MathUtils.lerp;
 
 // Bald cypress. Set the waterline independently of bed depth: the flutes and knees
 // broke the surface long before the channel silted in around them.
-export function cypress(wood,leaves,p,radius,height,foliage) {
-  const r=random(Math.round(p.x*1781+p.z*3877));
-  const close=p.z>65&&p.z<99&&p.x>34&&p.x<68;
-  const old=random(Math.round(512*p.x+99*p.z));
-  const tint=r()<.46?0xdccbbb:0xd6cdc7;
-  const riseFactor=r(.67,.936);
-  const direction=r(0,tau),tilt=r(.024,.117),twist=r(-1.7,1.7);
-  p.y=Math.max(p.y,waterY-.21);
-  const stem=[],sizes=[];
-  const rise=[-.93,-.11,.19,.53,1.06,1.75,2.83,height*.24,height*.39,height*.56,height*.73,height*.9,height];
+export function cypress(foot,radius,height,knees) {
+  const seed=Math.round(foot.x*1781+foot.z*3877),r=random(seed),near=foot.z>65&&foot.z<99&&foot.x>34&&foot.x<68;
+  const tint=r()<.46?0xa2a4a7:0x979ba1,lean=r(0,tau),tilt=r(.01,.06),b=r(0,tau);
+  foot.y=Math.max(foot.y,waterY-.21);
+  const p=point();
+  const spine=[],girth=[],top=height*r(.88,.97);
+  const rise=[-.93,.1,.9,2.1,3.6,height*.32,height*.5,height*.68,height*.84,top];
   for(const [i,y] of rise.entries()) {
-    const t=Math.max(0,y/height),offset=y*tilt*(.32+t*.77);
-    const q=radial(p,direction+t*twist,offset,y);
-    // Above the buttresses a wind-kink survives several metres of new
-    // growth. Keep the thicker foot inside its collision footprint.
-    const scar=radius*.41*Math.sin(y*.84+direction)*Math.min(1,Math.max(0,y-1.6));
-    q.x+=Math.sin(y*.91)*(.034+.12*t)-scar*Math.sin(direction);
-    q.z+=Math.cos(y*.73)*(.021+.16*t)+scar*Math.cos(direction);
-    stem.push(q);
-    const flare=r(-.082,.091)+1.08*(1-t**1.42)+.21*Math.exp(-Math.max(0,y)*1.08);
-    sizes.push(radius*(i===rise.length-1?.015:Math.max(.17,flare)));
+    const t=Math.max(0,y/height),free=Math.max(0,y-2)/height;
+    // Keep the thick foot inside its collision footprint; the wind bent the rest.
+    spine.push(point(p.x+height*tilt*free*Math.cos(lean)+.05*Math.sin(y*.9)+.26*free*Math.sin(y*.5+b),p.y+y,
+      p.z+height*tilt*free*Math.sin(lean)+.05*Math.cos(y*.7)+.26*free*Math.cos(y*.43+b)));
+    girth.push(radius*(i===rise.length-1?.1:1.2-1.02*t**.86+.16*Math.exp(-Math.max(0,y)*.8)));
   }
-  const feet=close?13:8, roots=[];
-  for(let i=0;i<feet;i++) {
-    const a=(i+r(-.21,.21))*tau/feet,bend=r(-.09,.09),s=radius*r(.69,1.28);
-    const reach=r(1.84,4.16)*radius,crown=r(1.56,3.61);
-    roots.push([a,reach,crown,bend,r(.84,1.66)]);
-    if(close&&r()<.56) {
-      const heel=radial(p,a+bend*.43,reach*.88,.19);
-      const fork=radial(heel,a+.43,r(.34,.81),r(-.19,.08));
-      wood.twig([radial(p,a,radius*.91,.22),heel,fork,radial(fork,a+.7,.34,-.44)],
-        [s*.36,s*.24,s*.12,.012],7,0xab9989,.15);
-    }
-  }
-  bole(wood,leaves,p,stem,sizes,roots,tint,close?6:4,true);
-  for(let j=0,n=Math.floor(r(6,14));j<n;j++) {
-    const a=r(0,tau),d=r(1.19,3.51),s=r(.046,.172),h=r(.18,.94);
-    const q=radial(p,a,d,-.46),knob=radial(q,a,r(-.15,.24),.46+h);
-    if(d>2.45&&h<.41)continue;
-    const lip=knob.clone().lerp(q,.164),top=radial(knob,a,s*.27,.51*s);
-    wood.twig([q,radial(q,a,.06,.36),lip,knob,top,radial(top,a,.01,s*.16)],
-      [s*1.67,s*1.12,s*.92,s*.72,s*.42,.008],close?9:6,0xb09882,.28,1.12);
-    if(close&&j%3===1){
-      const bud=radial(lip,a-2,s*.91,s*.38);
-      wood.twig([q,bud,radial(bud,a-2,s*.13,s*.58),radial(bud,a-2,s*.1,s*.67)],
-        [s*.94,s*.63,s*.32,.005],6,0xbcad96,.24);
-    }
-  }
-  const veil=(q,a,h)=>{
-    // High overhanging sprays above the approach; allow the central vista to
-    // breathe while retaining full length ragged streamers on each side.
-    const overWalk=q.x>51&&q.x<67&&q.z<88-(q.x-49.7)*.29&&q.z>88-(q.x-49.7)*.65;
-    const length=Math.min(h,q.y-1.57,overWalk?q.y-1.37-.227*(q.x-49.7):h);
-    if(length<.32)return;
-    foliage.add(q,a+r(-.28,.28),r(.36,.63)*length,length,2,r(-.038,.038));
-  };
-  // Round each elbow about its control point. Return the new centre
-  // by reference so offshoots, their moss and the limb stay attached.
-  function scaffold(path,radii,sides) {
-    if(!close)return wood.twig(path,radii,sides,tint,.11);
-    const limb=[path[0]],width=[radii[0]];
-    let prev=path[0];
-    for(let j=1;j<path.length-1;j++) {
-      const joint=path[j],b=joint.clone(),next=path[j+1];
-      const q=b.clone().lerp(prev,.43),s=b.clone().lerp(next,.43);
-      const f=sides>=7?4:2;
-      for(let i=0;i<=f;i++){
-        const u=i/f,v=1-u;
-        const a=q.clone().multiplyScalar(v*v).addScaledVector(b,2*u*v).addScaledVector(s,u*u);
-        if(i*2===f)joint.copy(a);
-        limb.push(a);
-        width.push(radii[j]+.43*((radii[j-1]-radii[j])*v*v+(radii[j+1]-radii[j])*u*u));
-      }
-      prev=b;
-    }
-    limb.push(path.at(-1));width.push(radii.at(-1));
-    wood.twig(limb,width,sides,tint,.13);
-  }
-  // A dead lateral forks back on itself and loses its fine outer spray.
-  // Taper the bones down to slivers rather than leaving an exposed beam.
-  function forklets(root,a,l,k){
-    const elbow=radial(root,a,l*.32,old(-.19,.15)*l);
-    const crooked=a+old(-1.18,1.18);
-    const crook=radial(elbow,crooked,l*.36,-.16*l);
-    const tip=radial(crook,a,l*.35,old(-.3,.12)*l);
-    scaffold([root,elbow,crook,tip],[k,k*.61,k*.31,.0025],4);
-    for(const [j,at] of [elbow,crook].entries()){
-      const turn=a+(j?1:-1)*old(.46,1.21);
-      const branch=radial(at,turn,l*.23,old(-.12,.12)*l);
-      wood.twig([at,branch,radial(branch,turn-.47,l*.16,-.085*l)],
-        [k*.29,k*.18,.0018],3,0xada697);
-      if(old()<.32)foliage.add(branch,turn,l*.34,l*.67,2);
-    }
-  }
-  // Old lateral scaffolds bear flattish sprays; secondary axes sag under the epiphytes.
-  const count=close?13:10;
-  const basal=height*r(.21,.37);
+  const feet=near?12:9,roots=[];
+  for(let i=0;i<feet;i++)roots.push([(i+r(-.24,.24))*tau/feet,r(1.75,3.5)*radius,r(1.9,4.3),r(-.09,.09),r(.8,1.5)]);
+  const at=y=>{let i=1;while(i<rise.length-1&&rise[i]<y)i++;const f=(y-rise[i-1])/(rise[i]-rise[i-1]);
+    return {q:spine[i-1].clone().lerp(spine[i],f),g:mix(girth[i-1],girth[i],f)};};
+  const bones=new Skeleton(r),walk=point(57-foot.x,0,85-foot.z);
+  // Level, crooked arms in loose tiers under a flat, storm-cut crown.
+  const count=near?17:14,low=height*r(.26,.4);
   for(let j=0;j<count;j++) {
-    const t=j/count,y=basal+(height*.93-basal)*t;
-    const i=rise.findIndex(v=>v>=y);
-    const origin=stem[i-1].clone().lerp(stem[i],(y-rise[i-1])/(rise[i]-rise[i-1]));
-    const a=direction+j*2.4+r(-.49,.49),reach=height*r(.16,.32)*(1-.5*t*t),bend=r(-.44,.44);
-    const lift=reach*r(.07,.56),k=radius*(1-.72*t)*r(.29,.57);
-    const b=[origin,radial(origin,a,reach*.14,reach*r(.075,.15)),
-      radial(origin,a+bend*.42,reach*.34,lift*.56+reach*.11),
-      radial(origin,a+bend,reach*.58,lift*.8+reach*.084),
-      radial(origin,a+bend*.81,reach*.79,lift*.93+reach*.043),
-      radial(origin,a+bend*.64,reach,lift)];
-    const oldLimb=close&&j<5;
-    if(oldLimb){
-      const dip=old(.3,.68),curl=old(-.57,.57);
-      for(let i=2;i<b.length;i++){
-        const bow=Math.sin((i-1)*1.79);
-        b[i].y+=dip*(.37*bow-.21*(i-1));
-        b[i].z+=curl*bow*Math.cos(a);b[i].x-=curl*bow*Math.sin(a);
-      }
+    const f=(j+r(.1,.8))/count,y=mix(low,top*.985,f**.86),{q,g}=at(y),az=lean+j*2.4+r(-.5,.5);
+    const crown=.45+.75*Math.sin(Math.PI*(.2+.66*f)),len=height*.2*crown*r(.72,1.3),tiltUp=mix(-.05,.42,f)+r(-.12,.2);
+    const limb=bones.limb(q,point(Math.cos(az)*Math.cos(tiltUp),Math.sin(tiltUp),Math.sin(az)*Math.cos(tiltUp)),len,
+      Math.min(g*.6,.016+.017*len),1,{crook:.62,sag:.12,rise:.3,tip:.2});
+    // The lowest arms have died back and carry nothing but moss.
+    const dead=j<(near?4:3)&&r()<.75;
+    if(!dead)bones.ramify(limb,{gap:[.52,.46,.4],spread:[.4,.5],kind:'wet',size:r(.8,1),crook:.5,rise:.12,droop:.1,pitch:.16,from:.2});
+    else for(let k=0;k<4;k++){
+      const {p:s,d,girth:w}=bones.at(limb,r(.3,.98));
+      bones.limb(s,bones.fork(d,k%2?1:-1,r(.5,1.3),r(-.4,.6)),r(.3,1.1),w*.5,2,{crook:1.1,tip:.12});
     }
-    scaffold(b,[1.24,.94,.66,.46,.28,.059].map(f=>k*f),close?7:5);
-    if(oldLimb&&b[2].y>4.8)forklets(b[2],a+bend+old(-.19,.58),reach*.33,k*.25);
-    if(r()<.65)veil(b[3],a+bend,r(1.26,4.9));
-    for(let m=0;m<(close?4:3);m++) {
-      const fork=b[m+2],sign=m%2===0?1:-1;
-      const angle=a+bend+sign*r(.34,1.42),span=r(.19,.59)*reach;
-      const elbow=radial(fork,angle,span*.55,span*r(.11,.43));
-      const tip=radial(elbow,angle+r(-.64,.32),span*.51,span*r(-.32,.47));
-      const joint=(k*.38+.008)*(1-.28*m);
-      scaffold([fork,elbow,tip],[joint,joint*.53,.004],4);
-      if(oldLimb&&m<2&&elbow.y>4.6)forklets(elbow,angle+sign*.53,span*.59,joint*.44);
-      if(r()<.61)veil(elbow,angle,r(.75,3.72));
-      if(close) {
-        const end=radial(tip,angle+.63,.49,.15);
-        wood.twig([tip,radial(tip,angle-.5,.18,.05),end],[.004,.003,.001],3,tint);
-      }
-      if(j<3&&r()<.46)continue;
-      const d=r(1.2,2.44)*(1.+.18*t);
-      foliage.add(tip,angle,d,d*riseFactor,1,r(-.42,.173));
+    if(r()<(dead?.95:.72)) {
+      // Leave the view from the landing to the porch open beneath the veils.
+      const vista=q.distanceTo(walk)<16&&Math.abs(Math.sin(az-Math.atan2(-.29,1)))<.5;
+      bones.drape(limb,r(.12,.3),r(.7,.98),r(.9,3.1),{gap:near?.12:.17,floor:waterY-foot.y+(vista?3.7:2.5),thick:1.05});
     }
   }
+  for(let j=0;j<3;j++) {
+    const az=j*2.2+b,limb=bones.limb(spine.at(-1).clone(),point(Math.cos(az)*1.4,1,Math.sin(az)*1.4),height*r(.05,.1),girth.at(-2)*.4,1,{crook:.7});
+    bones.ramify(limb,{gap:[.5,.45,.4],spread:[.45,.5],kind:'wet',size:.86,crook:.5,rise:.1,droop:.08,pitch:.2});
+  }
+  // Knees stand in the shallows round the foot, polished by every flood.
+  for(let j=0,n=Math.floor(r(6,14));j<n;j++) {
+    const a=r(0,tau),d=r(1.19,3.51),h=r(.12,.72)*r(.6,1.1),s=h*r(.13,.21)+.02;
+    if(d>2.45&&h<.41)continue;
+    const root=radial(foot,a,d,-.5),tip=radial(root,a+r(-1,1),r(.02,.12),.5+h);
+    sweep(knees,{path:[root,radial(root,a,.03,.3),root.clone().lerp(tip,.74),tip,radial(tip,a,.012,s*.5)],radii:[s*3.1,s*2.1,s*1.2,s*.74,.006],girth:s,seed:r(),len:.5+h,order:1},
+      {tile:tiles.wet,tint:0x98938e,sides:near?10:7,ring:.11,collar:0,gnarl:.17});
+  }
+  return raise(bones,{p,stem:{spine,girth,roots,wet:true,rise:.46,gnarl:.045},bark:'wet',fibres:near?5:4,seed,tint,leaf:0xffffff,light:1.04});
 }
 
-export function driftwood(wood,leaves) {
+export function driftwood(wood) {
   const r=random(4967);
   // Sun-bleached snag, washed up with a tide line of twigs by the jetty.
   for(const [x,z,a,len] of [[57.3,86.37,-.12,2.24],[61.68,89.87,.67,1.81],[61,84.85,.92,1.35],[44.82,86.63,1.8,2.5]]) {
     const p=point(x,waterY-.086,z),limb=[];
     for(let i=0;i<8;i++)limb.push(radial(p,a+r(-.066,.066),len*i/7,Math.sin(i*.49)*.18));
-    wood.twig(limb,[.175,.16,.12,.094,.092,.068,.055,.014],9,0xb3a28b,.26,.94);
+    wood.twig(limb,[.175,.16,.12,.094,.092,.068,.055,.014],9,0xc8bcab,.2,.94);
     for(let i=1;i<6;i++) {
       const q=limb[i],angle=a+r(-2.4,2.4),k=r(.15,.53);
       const tip=radial(q,angle,k,r(.06,.29));
-      wood.twig([q,radial(q,angle+.46,k*.6,.085),tip,radial(tip,angle,.13,.14)],[.038,.025,.018,.003],5,0xc0ae93,.16);
-      if(i%2)leaves.add(q,angle,.33,.27,2);
+      wood.twig([q,radial(q,angle+.46,k*.6,.085),tip,radial(tip,angle,.13,.14)],[.038,.025,.018,.003],5,0xcfc3b2,.16);
     }
   }
 }

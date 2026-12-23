@@ -2,7 +2,7 @@ import * as T from 'three';
 import {clamp,smooth} from './rules.js';
 import {makePanel,menuOptions} from './xr-panel.js';
 
-const Y=new T.Vector3(0,1,0),angles=[15,30,45];
+const Y=new T.Vector3(0,1,0);
 const USE=1,LIGHT=2,CALL=4,MENU=8,CAN=16,FLASH=32,RECORD=64,FOCUS=128;
 const deadzone=.18;
 const axis=v=>Math.sign(v)*Math.max(0,(Math.abs(v)-deadzone)/(1-deadzone));
@@ -35,20 +35,18 @@ export function makeXR(app,renderer,scene,rig){
 
   function changed(){
     if(!xr.isPresenting)return;
-    if(app.page!=='play')choices=menuOptions(app,sticks);
+    if(app.page!=='play')choices=menuOptions(app);
     selection=0;dirty=true;centered=false;
   }
   function adjust(key,step){
     const value=app.save[key];
     let next;
     if(key==='volume'||key==='music')next=clamp(Math.round(100*value+5*step)/100,0,1);
-    else if(key==='snap')next=angles[(angles.indexOf(value)+step+angles.length)%angles.length];
-    else if(key==='stickOnly'||key==='xrHigh')next=!value;
+    else if(key==='xrHigh'||key==='cues')next=!value;
     else return;
     if(next===value)return;
     app.change(key,next);
-    sticks=app.save.stickOnly||left.gamepad.buttons.length<6||right.gamepad.buttons.length<6;
-    choices=menuOptions(app,sticks);dirty=true;
+    choices=menuOptions(app);dirty=true;
   }
   function menuButtons(pressed,x,y){
     const magnitude=Math.max(Math.abs(x),Math.abs(y));
@@ -58,6 +56,9 @@ export function makeXR(app,renderer,scene,rig){
         selection=(selection+Math.sign(y)+choices.length)%choices.length;dirty=true;centered=false;
         if(choices.length>1&&!choices[selection][2])app.menuAudio.tick();
       }else if(app.page==='settings')adjust(choices[selection][0],Math.sign(x));
+      else if(app.page==='bench'&&choices[selection][0].startsWith('work:cycle:')){
+        const index=selection;app.command(`${choices[index][0]}:${Math.sign(x)}`);selection=index;
+      }
     }else if(magnitude<.32)scroll=false;
     if(pressed&(LIGHT|MENU)){app.command('back');return;}
     if(!(pressed&(USE|FOCUS)))return;
@@ -71,7 +72,7 @@ export function makeXR(app,renderer,scene,rig){
     }else{
       const index=selection;
       app.command(key);
-      if(key==='nextTape')selection=index;
+      if(key==='nextTape'||key==='level:next'||key.startsWith('work:cycle:'))selection=index;
     }
   }
 
@@ -104,6 +105,27 @@ export function makeXR(app,renderer,scene,rig){
     }
     turnQ.setFromAxisAngle(Y,yaw);head.multiplyQuaternions(turnQ,localHead);
   }
+  // Bound both asymmetric lenses in head space, including canted displays.
+  // The horizontal sector also encloses a rolled head and a reflection in
+  // the water. Looking through the zenith or nadir admits every bearing.
+  const inverse=new T.Quaternion(),relative=new T.Quaternion();
+  function bounds(views){
+    const v=app.view;
+    inverse.copy(localHead).invert();
+    let x=0,y=0;
+    for(const eye of views){
+      const m=eye.projectionMatrix;
+      relative.copy(eye.transform.orientation).premultiply(inverse);
+      for(let i=0;i<4;i++){
+        dir.set(((i&1?1:-1)+m[8])/m[0],((i&2?1:-1)+m[9])/m[5],-1).applyQuaternion(relative);
+        if(dir.z>=0){v.fov=180;v.aspect=1;v.xrSpread=Math.PI;return;}
+        x=Math.max(x,Math.abs(dir.x/dir.z));y=Math.max(y,Math.abs(dir.y/dir.z));
+      }
+    }
+    v.fov=Math.atan(y)*360/Math.PI;v.aspect=x/y;
+    const diagonal=Math.hypot(x,y),span=diagonal/Math.sqrt(1+diagonal*diagonal)/Math.cos(euler.x);
+    v.xrSpread=span<1?Math.asin(span):Math.PI;
+  }
   function aim(ray){
     hasHand=!!ray;
     if(ray){
@@ -118,10 +140,12 @@ export function makeXR(app,renderer,scene,rig){
     get hasHand(){return hasHand},
     reset(){rebase=true;},
     async check(){
-      app.immersive=false;app.vrError='';
-      if(!navigator.xr)return;
-      try{app.immersive=await navigator.xr.isSessionSupported('immersive-vr');}
-      catch(error){app.vrError=`Could not check WebXR support (${error.name}).`;}
+      let supported=false;
+      try{supported=await navigator.xr.isSessionSupported('immersive-vr');}
+      catch(error){console.warn('Headset detection unavailable:',error.name);}
+      if(supported===app.immersive)return;
+      app.immersive=supported;
+      if(!xr.isPresenting&&(app.page==='title'||app.page==='pause'))app.show(app.page);
     },
     async enter(){
       const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
@@ -131,7 +155,7 @@ export function makeXR(app,renderer,scene,rig){
       try{await xr.setSession(session);}
       catch(error){await session.end();throw error;}
       neutralHeight=null;prevHide=null;rebase=true;oldButtons=0;scroll=snap=focusBlocked=false;
-      blocked=true;rayLoss=fade=0;notice='';sticks=app.save.stickOnly;
+      blocked=true;rayLoss=fade=0;notice='';sticks=false;
       const reference=xr.getReferenceSpace();
       reference.addEventListener('reset',resetOrigin);
       xr.setFoveation(.84);
@@ -151,7 +175,7 @@ export function makeXR(app,renderer,scene,rig){
       const pose=session.visibilityState==='visible'&&frame.getViewerPose(reference);
       if(!pose){resetOrigin();return null;}
       pos.copy(pose.transform.position);localHead.copy(pose.transform.orientation);
-      euler.setFromQuaternion(localHead,'YXZ');
+      euler.setFromQuaternion(localHead,'YXZ');bounds(pose.views);
       neutralHeight??=pos.y;
       let l,r;
       for(const s of session.inputSources){
@@ -161,7 +185,7 @@ export function makeXR(app,renderer,scene,rig){
       }
       if(l!==left||r!==right){
         interrupt();left=l;right=r;
-        if(l&&r){sticks=app.save.stickOnly||l.gamepad.buttons.length<6||r.gamepad.buttons.length<6;changed();}
+        if(l&&r){sticks=l.gamepad.buttons.length<6||r.gamepad.buttons.length<6;changed();}
       }
       const ray=r?.targetRaySpace&&frame.getPose(r.targetRaySpace,reference);
       const tracked=ray&&l?.targetRaySpace&&frame.getPose(l.targetRaySpace,reference);
@@ -204,7 +228,7 @@ export function makeXR(app,renderer,scene,rig){
       // The panel must always share the rig's yaw. No snap between
       // freezing the room and showing the win/loss menu.
       if(app.page==='play'&&g.phase!=='caught'&&g.phase!=='dawn'&&!lift&&!snap&&Math.abs(twist)>.63){
-        yaw-=Math.sign(twist)*app.save.snap*Math.PI/180;snap=true;fade=.12;
+        yaw-=Math.sign(twist)*Math.PI/6;snap=true;fade=.12;
       }
       reader.grip=tracked?.transform;
       reader.rebase=rebase;
@@ -228,7 +252,9 @@ export function makeXR(app,renderer,scene,rig){
             lift=true;app.act(stock>0?'reload':u.run&&g.gun.heron&&g.gun.fisher?'swap':'gun');
           }
           if(g.gun.out&&u.focus&&(pressed&FOCUS)&&!(pressed&USE)){
+            const fired=g.gun.fireAt;
             g.pose(0,u);app.act('fire');
+            if(fired!==g.gun.fireAt)r.gamepad.hapticActuators?.[0]?.pulse(.88,94);
           }
         }
       }
@@ -266,7 +292,7 @@ export function makeXR(app,renderer,scene,rig){
       const fadeOut=g.phase==='lost'?1:impact?.58*smooth(0,.11,g.time-g.impactAt):0;
       veil.material.opacity=Math.max(fadeOut,fade/.12,smooth(0,.22,g.cut),g.travel?smooth(0,.24,Math.min(g.travel.t,1-g.travel.t))*.97:0,g.dip*.5);
       veil.visible=veil.material.opacity>.005;
-      if(playing)panel.hud(g,sticks,dt,dirty);
+      if(playing)panel.hud(app,sticks,dt,dirty);
       else if(dirty)panel.menu(app,choices,selection,sticks,notice,centered);
       dirty=false;
     }

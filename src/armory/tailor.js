@@ -5,7 +5,7 @@ const bell=x=>exp(-x*x);
 const fade=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
 const vec=(...xyz)=>new T.Vector3(...xyz);
 const point=vec(),other=vec(),tint=new T.Color(),edgeTint=new T.Color();
-const hide=new T.Color(0x8e7059),rubbed=new T.Color(0xc9a988),indigo=new T.Color(0x485868),frayed=new T.Color(0x949e9e);
+const hide=new T.Color(0x9c7955),rubbed=new T.Color(0xe0b985),indigo=new T.Color(0x485868),frayed=new T.Color(0x949e9e);
 
 // A closed strip with a separate pair of coordinates for the needle path.
 // All distances, even stitch spacing, are in the sculpt's millimetres.
@@ -77,17 +77,19 @@ function digit(rows,axis,seed,seam=.56,thenar=false){
       for(let j=0;j<=sides;j++){
         const phi=turn*j/sides-PI*.25,x=sin(phi),y=-cos(phi);
         // Shallow diagonal pleats gather on one side of a bent joint only.
-        const bend=t+.16*x+.073*sin(phi*2+seed+t),d=bend-Math.round(bend);
+        const bend=t+.19*x+.084*sin(phi*2+seed+t),d=bend-Math.round(bend);
         const fold=(bell((d+.24)*8)-.53*bell((d+.082)*9)+.35*bell((d-.27)*11))*active;
-        const stress=.34+.66*abs(cos(phi+seed+t*.5)),ridge=fold*stress;
-        const pad=1+.032*y*sin(t*3.1+seed)-.083*ridge+.037*active*bell(d*5);
+        const stress=.17+.83*bell((y-.66*sin(seed+t*1.72))*.96),ridge=fold*stress;
+        const crown=active*bell(d*5);
+        const pad=1+.041*y*sin(t*3.1+seed)-.087*ridge+.067*crown;
         const xx=x*(1+.115*y*y)*pad,yy=y*(1+.13*x*x)*pad;
         point.copy(center).addScaledVector(tip,.86*radius*sin(angle))
           .addScaledVector(width,w*xx*scale).addScaledVector(back,h*yy*scale);
         const wear=.14+.22*active*bell(d*4)+.29*fade(last-.88,last,t)+.088*sin(seed+3*phi+t*4);
         // The pads carry gun oil and lamp black. Knuckles are only rubbed dry.
-        const grime=fade(last-1.5,last-.1,t)*fade(.35,-.7,y);
-        tint.copy(hide).lerp(rubbed,wear).multiplyScalar(.95-.32*ridge-.16*x*x+.05*cos(t*4.6-phi*3)-.3*grime);
+        const grime=fade(last-1.5,last-.1,t)*(1-fade(-.7,.35,y));
+        const web=bell(t*.82)*x*x;
+        tint.copy(hide).lerp(rubbed,wear).multiplyScalar(.97-.36*ridge-.17*x*x+.05*cos(t*4.6-phi*3)-.31*grime-.35*web);
         grid.vertex(i+a,j,u/hideRepeat+seed,(j/sides-.625)*grain+seed*.7,
           u,h*(y*scale-edge+.054*sin(t*2+seed)),fade(.05,.67,t));
         grid.detail.setXYZW((i+a)*(sides+1)+j,bend,x,y,-active*stress);
@@ -123,7 +125,7 @@ function inset(thumb,palm){
       if(j<0)continue;
       point.fromBufferAttribute(pos,i);other.fromArray(facing,j);
       const lift=other.x*(point.x-them[j])+other.y*(point.y-them[j+1])+other.z*(point.z-them[j+2]);
-      const weight=fade(near-1,0,max(0,lift)),fold=1-.4*exp(-((max(0,lift)/(s?4.6:2.4))**2));
+      const weight=1-fade(0,near-1,lift),fold=1-.4*exp(-((max(0,lift)/(s?4.6:2.4))**2));
       point.fromArray(old[s],i*3).addScaledVector(other,weight).normalize();
       normal.setXYZ(i,point.x,point.y,point.z);
       rgb.setXYZ(i,rgb.getX(i)*fold,rgb.getY(i)*fold,rgb.getZ(i)*fold);
@@ -178,7 +180,7 @@ export function glove(put,wrist,axis,rows,fingers){
       const tension=u+4*sin(3*theta+.2)+2*sin(theta*5+u*.12);
       const fold=bell((tension-33)/2.4)+.56*bell((tension-41)/2.3)-.36*bell((tension-37)/2.1);
       const pull=sin(u*.37+3*theta+1.6*cos(theta*2))*wrist;
-      const relief=.56*pull-2.6*fold+.48*sin(4*theta+u*.043);
+      const relief=.72*pull-2.1*fold+.64*sin(4*theta+u*.043);
       point.copy(center).addScaledVector(width,cos(theta)*flesh*(w+relief)).addScaledVector(back,sin(theta)*flesh*(h+relief)+tendon);
       const [digit,k]=rim[j%around];
       if(blend){
@@ -211,17 +213,17 @@ export function glove(put,wrist,axis,rows,fingers){
 
 // A rolled double hem bears down on the glove. The excess shirt length
 // fans into diagonal folds, with a different fall all round the forearm.
-export function sleeve(put,origin,direction,axis,reach=370){
+export function sleeve(put,origin,direction,axis,reach=370,tab){
   origin=vec(...origin);direction=vec(...direction).normalize();
   const width=vec(...axis),back=vec().crossVectors(direction,width).normalize();width.crossVectors(back,direction);
   const profile=[[31,28,23],[29,32,26],[28,36,30],[29,38,32],[31,39,33],[34,39,33],
     [38,38,32],[42,38,32],[55,39,33],[62,40,34],[65,41,35],[67,41,35],[69,38,32],[70,37,31],
     [73,38,33],[76,41,35],[80,44,39],[84,47,42],[89,48,43],[95,47,43],[101,47,43],[108,48,43],
     [116,49,44],[125,49,44],[135,50,45],[148,51,46],[163,51,46],[180,52,47],[205,54,49],[242,55,50],[reach,61,56]];
-  // The tracked torch stops just beyond the first fold, within the
-  // controller's original reach. Close the return for views from behind.
-  if(reach===110)profile.splice(21,profile.length,[105,45,41],[108,39,35],[110,0,0]);
-  const count=64,grid=strip(profile.length,count,false);
+  // The top leaf overlaps the lower one. Set a real horn button into the
+  // depression it makes in the cloth, in the same draw as the sleeve.
+  const count=64,grid=strip(profile.length,count,false),centre=vec();
+  const clasp=Math.round((tab??Math.atan2(width.z,-back.z))*count/turn);
   for(let i=0;i<profile.length;i++){
     const [u,w,h]=profile[i],loose=fade(69,88,u),fadeOut=1-fade(140,244,u);
     for(let j=0;j<=count;j++){
@@ -230,16 +232,34 @@ export function sleeve(put,origin,direction,axis,reach=370){
       const roll=sin(3*a+u*.027)+.48*cos(7*a-u*.035);
       const tuck=u+13*cos(a+.75)+5*sin(3*a+u*.043);
       const crease=bell((tuck-97)/6)+.85*bell((u-122+16*sin(a*2))/8)+.7*bell((tuck-166)/10);
-      const folds=roll*(.71+loose*3.3)+fadeOut*loose*(2.5*cos(a*5-u*.06)-6.4*crease);
+      const cross=((j-clasp+count*1.5)%count/count-.5)*240;
+      const seam=cross-14+.018*(u-49)**2;
+      const lap=bell((seam+6)/9)-.89*bell((seam-2)/3);
+      const pinch=bell(cross/9)*bell((u-50)/10);
+      const folds=roll*(1.03+loose*3)+fadeOut*loose*(2.5*cos(a*5-u*.06)-7.6*crease)
+        +(1-loose)*(2.5*lap-2*pinch+1.23*cos(4*a+.12*u));
       point.copy(origin).addScaledVector(direction,u);
       if(w)point.addScaledVector(direction,hem*(1+loose))
         .addScaledVector(width,x*(w+folds)).addScaledVector(back,y*(h+folds)-loose*2.1);
+      if(j<count&&!cross&&(u===42||u===55))centre.addScaledVector(point,.5);
       const wear=.18*bell((u-31)/3)+.13*bell((u-65)/3)+.058*roll+.035*sin(u*.09+5*a);
-      tint.copy(indigo).lerp(frayed,wear).multiplyScalar((.86+.044*folds-.35*loose*crease-.43*bell((u-70)/4))*(.38+.62*fade(0,4,i)));
-      grid.vertex(i,j,u/262,j/count,u<69?j/count*240:u,u<69?min(u-31,66-u):x*45+11,
+      tint.copy(indigo).lerp(frayed,wear).multiplyScalar((.9+.036*folds-.31*loose*crease-.4*bell((u-70)/4))*(.38+.62*fade(0,4,i)));
+      grid.vertex(i,j,u/262,(j-clasp)/count,u<69?j/count*240:u,u<69?min(u-31,66-u):x*45+11,
         u<69?fade(2,5,i)*(1-fade(10,12,i)):loose*.76);
     }
   }
   grid.finish(put,'linen');
+  const angle=turn*clasp/count;
+  const normal=vec().addScaledVector(width,sin(angle)).addScaledVector(back,-cos(angle));
+  const tangent=vec().crossVectors(direction,normal);
+  const rim=[[4.6,-2],[6.4,.7],[6.6,2.1],[6.1,2.8],[5.1,2.8],[4.4,2],[0,1.8]];
+  const horn=strip(rim.length,24,false);
+  for(let i=0;i<rim.length;i++)for(let j=0;j<=24;j++){
+    const [r,h]=rim[i],x=r*cos(turn*j/24),y=r*sin(turn*j/24);
+    point.copy(centre).addScaledVector(normal,h).addScaledVector(tangent,x).addScaledVector(direction,y);
+    tint.setHex(i===3||i===4?0xc4a475:0x82694a);
+    horn.vertex(i,j,x/18,y/18,x,y,-1);
+  }
+  horn.finish(put,'linen');
   return {origin,direction};
 }

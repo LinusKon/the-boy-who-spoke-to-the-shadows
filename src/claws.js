@@ -370,6 +370,9 @@ export function dressHands(body, horn, bones) {
       ...p.fromBufferAttribute(horn.attributes.position,i).addScaledVector(q,-sunk).toArray())
   }
   horn.setAttribute('claw',horny)
+
+  // The point of every claw, in the frame of its own joint.
+  return new Map([...claws.values()].map(({bone,chain}) => [names[bone],chain.at(-1).clone().sub(pivots[bone])]))
 }
 
 // Only the new collars need normals; the first loop keeps the normal of the

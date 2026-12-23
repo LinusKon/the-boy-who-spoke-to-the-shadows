@@ -1,6 +1,9 @@
 import * as T from 'three';
 import {flat, smooth} from './rules.js';
 import {movingShadows} from './sunlight.js';
+import {boyRig} from './silhouette.js';
+
+const risen=new Set(['dawn','morning','won','lost']);
 
 // A tapered forearm, knuckles and hooked nails; deformation is in world
 // space so the shadow crawls over wood, dirt and changes of elevation.
@@ -19,82 +22,50 @@ function claw(){
   return new T.CanvasTexture(c);
 }
 
-// Only rendered into depth by the lights, not over the first-person view.
-// The boy cups a hand around his mouth to call. Late at night his shadow
-// sometimes makes that same gesture *before* anything speaks.
-function silhouette(scene,sky,hunter,rope){
-  const shape=new T.InstancedMesh(new T.SphereGeometry(1,11,7),
-    new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,fog:false}),24);
-  shape.castShadow=true;
-  shape.boundingSphere=new T.Sphere(new T.Vector3(0,.9,0),1.28);
-  shape.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  const refresh=movingShadows(scene,sky,shape,hunter,rope);
-  const joint=new T.Object3D(),up=new T.Vector3(0,1,0),axis=new T.Vector3();
-  let index=0,lastStride,lastBob,lastStance,lastSpeak,lastLamp;
-  function sphere(x,y,z,a,b,c){
-    joint.position.set(x,y,z);joint.scale.set(a,b,c);
-    joint.updateMatrix();shape.setMatrixAt(index++,joint.matrix);joint.quaternion.identity();
-  }
-  function limb(x,y,z,X,Y,Z,r){
-    const len=axis.set(X-x,Y-y,Z-z).length();
-    joint.quaternion.setFromUnitVectors(up,axis.divideScalar(len));
-    sphere((x+X)/2,(y+Y)/2,(z+Z)/2,r,r+len*.5,r);
-  }
-  return g=>{
-    const visible=!g.hidden&&!g.travel&&g.time>0&&g.phase!=='lost';
-    const moved=shape.visible!==visible||shape.rotation.y!==g.yaw||!shape.position.equals(g.player);
-    shape.visible=visible;
-    if(!visible){refresh(moved);return;}
+// The boy opens his hand, then drops it. The shadow doesn't. Later in
+// the night it sometimes cups its mouth even before the voice calls.
+function silhouette(scene,sky,hunter,rope,gear){
+  const {body,pose,show}=boyRig(scene,gear);
+  const {prepare,refresh}=movingShadows(scene,sky,body,hunter,rope);
+  let lastStride,lastBob,lastStance,lastRaise,lastCup,lastSpeech,lastLamp,lastReach;
+  function update(g,xr){
+    // The boy who walks out into the morning doesn't cast one.
+    const visible=!g.hidden&&!g.travel&&g.time>0&&!risen.has(g.phase);
+    const moved=body.visible!==visible||body.rotation.y!==g.yaw||!body.position.equals(g.player);
+    body.visible=visible;
+    if(!visible){show(g,0);refresh(moved);return;}
+    body.rotation.y=g.yaw;body.position.copy(g.player);
     const stride=Math.min(1,g.speed/5.5);
-    const call=smooth(0.,.9,g.replyAt-g.time);
-    const mimic=g.phase==='night'?smooth(5.,.87,g.echoIn)*smooth(0,.57,g.echoIn):0;
-    const gesture=Math.max(call,mimic);
-    const pose=lastStride!==stride||lastBob!==g.bob||lastStance!==g.stance||lastSpeak!==gesture||lastLamp!==g.lamp;
-    refresh(moved||pose);
-    shape.rotation.y=g.yaw;shape.position.copy(g.player);
-    if(!pose)return;
-    lastStride=stride;lastBob=g.bob;lastStance=g.stance;lastSpeak=gesture;lastLamp=g.lamp;
-    index=0;
-    const bend=smooth(1.5,.90,g.stance);
-    const y=Math.max(.76,g.stance),shoulder=y-.213,hip=Math.max(.32,shoulder-.492+.22*bend);
-    const back=.071+.15*bend;
-    sphere(0,y-.022,.018,.105,.137,.118);
-    sphere(.012,y+.044,.004,.117,.077,.131);
-    sphere(0,y-.025,-.099,.031,.024,.021);
-    limb(0,y-.108,.047,0,shoulder,.068,.057);
-    sphere(0,shoulder-.031,.093,.211,.122,.113);
-    joint.rotation.x=-bend*.4;
-    sphere(0,(shoulder+hip)/2,back,.177,(shoulder-hip)*.5+.117,.132);
-    for(const s of [-1,1]){
-      const swing=s*Math.sin(g.bob)*stride,lift=Math.max(0,-s*Math.cos(g.bob))*stride;
-      const knee=hip*.56+.08*lift,kz=-.31*bend+.22*swing;
-      const foot=.082+.27*lift,fz=.51*swing+.21*lift+.11*bend;
-      limb(s*.087,hip,back,s*.104,knee,kz,.089);
-      limb(s*.104,knee,kz,s*.103,foot,fz,.067);
-      sphere(s*.103,foot-.022,fz-.049,.063,.058,.127);
-      const speak=s===-1?gesture:0,lit=s===1&&g.lamp?1:0;
-      const ex=s*(.204+speak*.136),ey=shoulder-.275+.226*speak,ez=.038-.151*swing-.096*speak;
-      const hx=s*(.208-.152*speak),hy=T.MathUtils.lerp(shoulder-.506+.31*stride+.37*lit,y-.078,speak);
-      const hz=T.MathUtils.lerp(-.081-.196*lit-.152*stride-.23*swing,-.136,speak);
-      limb(s*.15,shoulder,.069,ex,ey,ez,.068);
-      limb(ex,ey,ez,hx,hy,hz,.044);
-      sphere(hx,hy,hz,.044,.084,.039);
-      if(lit)sphere(hx,hy,hz-.057,.043,.043,.137);
-    }
-    shape.count=index;shape.instanceMatrix.needsUpdate=true;
-  };
+    const t=g.callAt<0?-1:g.time-g.callAt;
+    const lift=smooth(.02,.73,t),release=smooth(4.02,3.47,t);
+    const mimic=g.phase==='night'?smooth(4.1,3.36,g.echoIn)*smooth(0,.66,g.echoIn):0;
+    const raise=Math.max(lift*release,mimic);
+    const cup=Math.max(smooth(1.95,2.7,t)*release,mimic*smooth(2.98,2.27,g.echoIn));
+    const speech=cup*(.52+.32*Math.sin(g.time*18)+.16*Math.sin(g.time*31));
+    // Don't put an untracked hand in the headset or over the letter.
+    const reach=.51+.38*smooth(.22,.96,g.shoulder);
+    show(g,!xr&&!g.reading&&!g.building&&!g.gun.out?lift*smooth(1.8,1.17,t):0,reach,stride);
+    const changed=lastStride!==stride||lastBob!==g.bob||lastStance!==g.stance||lastRaise!==raise||
+      lastCup!==cup||lastSpeech!==speech||lastLamp!==g.lamp||raise&&lastReach!==reach;
+    refresh(moved||changed);
+    if(!changed)return;
+    lastStride=stride;lastBob=g.bob;lastStance=g.stance;lastRaise=raise;lastCup=cup;lastSpeech=speech;lastLamp=g.lamp;
+    lastReach=reach;
+    pose(g,stride,raise,cup,speech,reach);
+  }
+  return {prepare,update};
 }
 
-export function makeShadows(scene,space,sky,hunter,rope){
+export function makeShadows(scene,space,sky,hunter,rope,gear){
   const mat=new T.MeshBasicMaterial({map:claw(),transparent:true,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-  const boy=silhouette(scene,sky,hunter,rope);
+  const boy=silhouette(scene,sky,hunter,rope,gear);
   const strips=[-1,1].map(side=>{
     const geo=new T.PlaneGeometry(1,1,2,32);
     const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;scene.add(mesh);
     return {side,mesh,pts:geo.attributes.position};
   });
-  return game=>{
-    boy(game);
+  function update(game,xr){
+    boy.update(game,xr);
     const from=game.hunter.feet,to=game.player;
     const distance=flat(from,to);
     const active=game.shadow>0&&game.phase==='night'&&distance>.1;
@@ -118,5 +89,6 @@ export function makeShadows(scene,space,sky,hunter,rope){
       }
       pts.needsUpdate=true;
     }
-  };
+  }
+  return {prepare:boy.prepare,update};
 }

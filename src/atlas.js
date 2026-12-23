@@ -74,7 +74,7 @@ export const plans = {
         room("tack", "Tack room", 0, 12, 5, 6, "tack .35 .43;tack 2.6 .43;fork 3.7 4;rope .6 4.8"),
         room("aisle", "Stable aisle", 5, 0, 4, 18, "bucket .45 12.5;lamp 1.13 13.15;rope .32 15.9;fork .37 9.2"),
         room("hay", "Hay store", 9, 0, 5, 10, "hay .45 .45;hay 2.5 .45;hay 2.7 2;hay 2.7 5.9;hay 2.7 7.4;fork .45 7.7"),
-        room("rise", "Loft stairs", 9, 10, 5, 8, "bucket .6 6.85;rope 2 6.8;bench .46 .35"),
+        room("rise", "Workshop", 9, 10, 5, 8, "bucket .6 6.85;rope 2 6.8;bench .46 .35"),
       ],
       doors: [
         door('box1', 'aisle', 5, 2.2, 'z', -1, 1.6),

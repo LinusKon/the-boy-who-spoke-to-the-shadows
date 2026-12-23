@@ -5,9 +5,12 @@ import {DepthTexture, DoubleSide, LessEqualCompare, LinearFilter, Mesh, Perspect
 // One capture at load time. Only the furniture, trim and shell of this house
 // cast into it; use the existing batches/vertex buffers, not a second model.
 const span=10, cols=15, border=1.056;
+// Reserve a rectangle in the lower right for the boy. Share the room
+// atlas rather than spend a seventeenth sampler on the scan materials.
+const across=4,high=5,full=cols-across;
 const axes=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 export function captureBulbs(renderer, scene, sources){
-  const rows=Math.ceil(sources.length*6/cols);
+  const rows=Math.max(high,Math.ceil((sources.length*6+across*high)/cols));
   const face=Math.min(208,Math.floor(renderer.capabilities.maxTextureSize/Math.max(cols,rows)));
   const w=cols*face,h=rows*face;
   const depth=new DepthTexture(w,h,UnsignedShortType);
@@ -47,11 +50,13 @@ export function captureBulbs(renderer, scene, sources){
     for(let f=0;f<6;f++){
       camera.up.set(0,axes[f][1]?0:1,axes[f][1]?1:0);
       camera.lookAt(point.fromArray(axes[f]).add(camera.position));
-      const tile=i*6+f;
+      const id=i*6+f,tile=id+across*Math.min(high,Math.floor(id/full));
       atlas.viewport.set(tile%cols*face,Math.floor(tile/cols)*face,face,face);
       renderer.setRenderTarget(atlas);renderer.render(casters,camera);
     }
   }
+  atlas.viewport.set(full*face,0,across*face,high*face);
+  atlas.scissor.copy(atlas.viewport);atlas.scissorTest=true;
   renderer.autoClear=clear;renderer.setRenderTarget(prior);
   material.dispose();
   return atlas;
@@ -113,6 +118,18 @@ export function doorShadows(space,sources){
 // the cube seam, so all four PCF taps are on the same projection.
 export const lampVisibility=`
 uniform highp sampler2DShadow bulbDepth;
+uniform vec4 portraitFrame;
+float portraitAt(vec4 sun){
+  vec2 p=(sun.xy-portraitFrame.xy)*portraitFrame.zw;
+  // Leave a guard band so bilinear taps never borrow a neighbouring bulb.
+  if(portraitFrame.z==0.||max(abs(p.x),abs(p.y))>=.495)return 1.;
+  vec2 size=vec2(textureSize(bulbDepth,0));
+  vec2 q=(vec2(${full}.,0.)+(p+.5)*vec2(${across}.,${high}.))*size.x/${cols}.;
+  vec2 st=q/size,o=vec2(.53)/size;
+  float z=sun.z-.000029;
+  return .25*(texture(bulbDepth,vec3(st-o,z))+texture(bulbDepth,vec3(st+o,z))
+             +texture(bulbDepth,vec3(st+vec2(-o.x,o.y),z))+texture(bulbDepth,vec3(st+vec2(o.x,-o.y),z)));
+}
 float castByRoom(int id,vec3 rel,vec3 normal,float dist){
   vec2 pitch=1./vec2(textureSize(bulbDepth,0));
   float stepM=2.*dist*pitch.x*${cols}.;
@@ -130,6 +147,7 @@ float castByRoom(int id,vec3 rel,vec3 normal,float dist){
     cell+=p.z<0.?5:4;
     xy=vec2(-p.x*sign(p.z),p.y)/a.z;
   }
+  cell+=${across}*min(${high},cell/${full});
   vec2 scale=vec2(1.,pitch.y/pitch.x)/${cols}.;
   vec2 st=(vec2(cell%${cols},cell/${cols})+.5+xy*${.5/border})*scale;
   float depth=(length(p)-.005-stepM*.24)/${span}.;

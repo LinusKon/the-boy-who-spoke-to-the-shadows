@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {waterY} from './terrain.js';
+import {perch} from '../imprints.js';
 import {point, radial, random, tau, Batch} from './mesh.js';
 
 // Apply the same optical path to the underside and to submerged objects. The physical
@@ -48,7 +49,8 @@ function submerged(material,weather) {
 // Large Nymphaea have a rolled rim and submerged stem. The smaller pads
 // can share their wax, pigmentation and veins in the same draw call.
 function waterLilies(group,field,mat){
-  const r=random(583),leaves=new Batch(),up=point(0,1,0);
+  const r=random(583),up=point(0,1,0);
+  let leaves=new Batch();
   function flower(p,scale){
     // Whorls close from the outside in. Each petal cups a little light.
     for(let rank=0;rank<=2;rank++)for(let j=0;j<8;j++){
@@ -167,11 +169,19 @@ function waterLilies(group,field,mat){
     }
   }
   leaves.add(group,wax,false);
+  leaves=new Batch();
+  for(const [x,z] of [[287,85],[289,90],[295,82],[288,97],[299,100],[302,94],[296,108],[302,103]]) {
+    for(let i=0;i<41;i++) {
+      const d=scatter(-1.65,1.65);
+      small(x+d,z+.33*d+scatter(-.74,.74),scatter(.036,.17));
+    }
+  }
+  return leaves.add(group,wax,false);
 }
 
 // Salvinia and duckweed drift into the lee of the bank. The sheet lies in the
 // surface film; its cover is decided per vertex, single leaves per fragment.
-function floatingWeed(detail,field,mat,clear){
+function floatingWeed(detail,field,mat,clear,east=false){
   const step=.64,pos=[],normal=[],cover=[],index=[],ids=new Map();
   const ring=[.55,1.15,1.9,2.8,3.9].map(d=>[d,Array.from({length:9},(_,i)=>[d*Math.cos(i*tau/9+d),d*Math.sin(i*tau/9+d)])]);
   function lee(x,z){
@@ -198,8 +208,9 @@ function floatingWeed(detail,field,mat,clear){
     }
     return ids.get(key);
   }
-  for(let i=0;i<172/step;i++)for(let j=12;j<122/step;j++){
-    if(i*step>70&&j*step>36)continue;
+  const [x0,z0,x1,z1]=east?[277,71,312,117]:[0,7.68,172,122];
+  for(let i=Math.floor(x0/step);i<x1/step;i++)for(let j=Math.round(z0/step);j<z1/step;j++){
+    if(!east&&i*step>70&&j*step>36)continue;
     if(Math.max(at(i,j),at(i+1,j),at(i,j+1),at(i+1,j+1))<.02)continue;
     const a=vertex(i,j),b=vertex(i,j+1),c=vertex(i+1,j+1),d=vertex(i+1,j);
     index.push(a,b,d,b,c,d);
@@ -274,12 +285,13 @@ function floatingWeed(detail,field,mat,clear){
   const sheet=new T.Mesh(g,weed);
   sheet.name='Floating weed';sheet.receiveShadow=true;sheet.renderOrder=1;
   detail.add(sheet);
+  return sheet;
 }
 
 const shader={
   name:'Oxbow',
   uniforms:{...T.UniformsLib.fog,tDiffuse:{value:null},textureMatrix:{value:null},color:{value:null},
-    drift:{value:null},planar:{value:0},pulse:{value:0},center:{value:point()},stereo:{value:0},captureEye:{value:point()},
+    drift:{value:null},planar:{value:0},pulse:{value:0},liftOff:{value:0},center:{value:point()},stereo:{value:0},captureEye:{value:point()},
     lampAt:{value:point()},lampPower:{value:0},lampMatrix:{value:null},lampDepth:{value:null}},
   vertexShader:`
     uniform mat4 textureMatrix;
@@ -309,7 +321,7 @@ const shader={
   fragmentShader:`
     uniform sampler2D tDiffuse, drift;
     varying float depth;
-    uniform float time,night,planar,travel,pulse,lampPower;
+    uniform float time,night,planar,travel,pulse, liftOff,lampPower;
     uniform vec3 sun,eye,center,lampAt;
     uniform mat4 lampMatrix;
     uniform highp sampler2DShadow lampDepth;
@@ -350,7 +362,18 @@ const shader={
       float ring=length(offset)-phase;
       slope+=wake(offset,.043*(1.-smoothstep(.0,.22,abs(ring)))*(1.-smoothstep(.0,.91,phase)));
       if(travel>0. && eye.y-world.y<1.75)slope+=wake(p-eye.xz,travel*.11);
-      if(pulse>0.)slope+=wake(p-center.xz,pulse*.054);
+      if(pulse>0.){
+        vec2 stem=p-center.xz;
+        float d=length(stem),crest=cos(67.*d-time*8.2);
+        slope+=wake(stem,pulse*.09);
+        slope+=stem/max(.01,d)*(.18*crest*pulse*exp(-11.*d)+.21*exp(-175.*abs(d-.018)));
+      }
+      if(liftOff>.31&&liftOff<4.4){
+        vec2 origin=p-vec2(${perch.x},${perch.z});
+        float dist=length(origin),delta=dist-.667*(liftOff-.31);
+        float rise=smoothstep(.31,.56,liftOff)*(1.-smoothstep(1.38,4.4,liftOff));
+        slope+=origin/max(dist,.001)*(.098*rise*sin(delta*29.)*exp(-9.*delta*delta));
+      }
       vec3 N=normalize(vec3(-slope.x,1.,-slope.y));
       vec3 V=normalize(cameraPosition-world);
       float face=clamp(dot(V,N),0.,1.);
@@ -431,6 +454,8 @@ const shader={
     }`
 };
 
+export const atSlough=(x,z)=>(x-295)**2+(z-94)**2<35**2;
+
 export function bayou(group,detail,field,mat) {
   mat.weather.depthBelow={value:0};
   for(const material of [mat.ground,mat.wood,mat.sawn,mat.willow,mat.bark,mat.leaves,mat.maize,mat.grass.material])submerged(material,mat.weather);
@@ -447,6 +472,11 @@ export function bayou(group,detail,field,mat) {
   // The plane already has UVs; store broad bank exposure there, not in
   // another height texture. Actual contacts use the fine geometry above.
   for(let i=0;i<p.count;i++)g.attributes.uv.setX(i,waterY-field.height(p.getX(i)+84,66-p.getY(i)));
+  // Both basins lie on the same water table and are separated by a whole
+  // forest. Share one reflection camera and target; submit only the near basin.
+  const slough=new T.PlaneGeometry(36,48,36,48);
+  const bank=slough.attributes.position;
+  for(let i=0;i<bank.count;i++)slough.attributes.uv.setX(i,waterY-field.height(bank.getX(i)+295,94-bank.getY(i)));
   const pond=new Reflector(g,{textureWidth:960,textureHeight:576,multisample:0,shader});
   pond.position.set(84,waterY,66);pond.rotation.x=-Math.PI/2;
   const water=pond.material, u=water.uniforms;
@@ -460,13 +490,16 @@ export function bayou(group,detail,field,mat) {
     new T.Box3(point(52,waterY,7),point(89,waterY,42)),
     new T.Box3(point(89,waterY,7),point(172,waterY,30))
   ];
+  const sloughBounds=new T.Box3(point(278,waterY,72),point(312,waterY,116));
   let allow=false,unreflected=null,clock=0,last=-1,interval=1/30;
   const lastCamera=point(),lastRotation=new T.Quaternion();
   const cyclops=new T.PerspectiveCamera(),target=pond.getRenderTarget();
+  target.addEventListener('dispose',()=>{u.planar.value=0;});
   let xrPass=false,nextCapture=0;
   function capture(renderer,scene,camera) {
     frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    if(!basins.some(box=>frustum.intersectsBox(box))) {u.planar.value=0;return false}
+    const visible=pond.geometry===slough?frustum.intersectsBox(sloughBounds):basins.some(box=>frustum.intersectsBox(box));
+    if(!visible) {u.planar.value=0;return false}
     // Without float colour attachments the mirror clips to eight bits. Let the
     // sRGB curve spend them on the night, before the target is first allocated.
     if(!scene.userData.hdr&&target.texture.type!==T.UnsignedByteType) {
@@ -518,14 +551,22 @@ export function bayou(group,detail,field,mat) {
     }
   };
   group.add(pond);
-  waterLilies(group,field,mat);
+  const lilies=waterLilies(group,field,mat);
   // The hides, the swim steps and what lies below them stay open water.
   floatingWeed(detail,field,mat,[[49.26,86.73,1.5,3.1],[57.32,109.45,1.25,2.3],[50.26,92.94,1.1,2.4]]);
+  const weeds=floatingWeed(detail,field,mat,[[293,94,5,10]],true);
   return (dt,view,straw)=>{
     clock+=dt;
     const x=view.eye.x,z=view.eye.z;
     u.depthBelow.value=T.MathUtils.smoothstep(waterY-view.eye.y,0,.045);
-    allow=x<92&&z<139||z<58&&x<184;
+    const east=x>222;
+    lilies.visible=weeds.visible=east;
+    if(east!==(pond.geometry===slough)){
+      pond.geometry=east?slough:g;
+      pond.position.set(east?295:84,waterY,east?94:66);
+      u.planar.value=0;
+    }
+    allow=x<92&&z<139||z<58&&x<184||atSlough(x,z);
     // All four buildings and this eye lie in a convex patch of dry land.
     // No segment between them can reflect across the water. Keep the real
     // buildings, light and shadows; omit the duplicate geometry pass.
@@ -543,7 +584,11 @@ export function bayou(group,detail,field,mat) {
     u.lampAt.value.copy(torch.position);
     u.lampMatrix.value=torch.shadow.matrix;
     u.lampDepth.value=torch.shadow.map?.depthTexture??null;
-    if(straw)u.center.value.copy(straw);
-    u.pulse.value=straw?1:0;
+    // In a reed bed the rippled underside in dive.js replaces this mirror;
+    // compositing both would black out the refraction and its contact shadow.
+    pond.visible=!straw||view.eye.y>=waterY;
+    if(straw)u.center.value.copy(straw.centre);
+    u.pulse.value=straw?.pulse??0;
+    u.liftOff.value=view.flight;
   };
 }

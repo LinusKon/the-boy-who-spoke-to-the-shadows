@@ -178,11 +178,11 @@ export async function makeSky(scene,space){
   const key=new T.DirectionalLight();
   key.name='Sun & Moon'; key.castShadow=true;
   key.shadow.autoUpdate=false;key.shadow.needsUpdate=true;
-  key.shadow.mapSize.set(3072,2048);
+  key.shadow.mapSize.set(4096,3072);
   key.shadow.camera.layers.enable(sunLayer);
   Object.assign(key.shadow.camera,{left:-47,right:47,top:30,bottom:-18,near:2,far:450});
   key.shadow.camera.updateProjectionMatrix();
-  key.shadow.normalBias=.012;key.shadow.bias=-.000059/2;key.shadow.radius=1.6;
+  key.shadow.normalBias=.012;key.shadow.bias=-.000059/2;key.shadow.radius=1.15;
   const torch=new T.SpotLight(0xf7f8ff,0,52,.54,.31,1.28);
   torch.castShadow=true;torch.shadow.mapSize.set(768,768);torch.map=reflector();
   torch.shadow.autoUpdate=false;torch.shadow.needsUpdate=true;torch.shadow.camera.near=.09;
@@ -193,9 +193,9 @@ export async function makeSky(scene,space){
   for(let i=0;i<2;i++){
     const light=new T.PointLight(0xffad68,0,2); scene.add(light);lamps.push(light);
   }
-  let shadowDelay=0,filterAt=-1,focus=0, exposure=1;
+  let shadowDelay=0,filterAt=-1,focus=0,exposure=1,glare=1;
   const right=new T.Vector3(),vertical=new T.Vector3(),bearing=new T.Vector3();
-  const centre=new T.Vector3(132,1,84),follow=new T.Vector3(Infinity,0,0);
+  const centre=new T.Vector3(187,1,84),follow=new T.Vector3(Infinity,0,0);
   let doorMoving=false;
   function daylight(dt,view,g){
     const {eye}=view,{shadow}=key,{camera,mapSize}=shadow;
@@ -248,7 +248,7 @@ export async function makeSky(scene,space){
       if(!lamp){light.intensity=0;continue;}
       light.color.setHex(lamp.color);light.position.copy(lamp);light.distance=lamp.range;
       const flicker=1+.024*Math.sin(37*t+lamp.x)*Math.sin(t*8.94);
-      light.intensity=lamp.power*lamp.factor*(1.-.42*night)*flicker;
+      light.intensity=lamp.power*lamp.factor*(1.-.86*night)*flicker;
     }
     const age=game.time-game.gun.fireAt;
     if(age<.19){
@@ -257,18 +257,33 @@ export async function makeSky(scene,space){
     }else if(game.flash){
       const l=lamps[1];l.position.copy(game.flash.at);l.position.y+=.53;l.distance=15;
       l.color.setHex(0xfff6dd);l.intensity=265*Math.exp(-(game.time-game.flash.time)*10);
-    }else if(game.phase==='caught'||game.phase==='lost'){
+    }else if(game.attack>0){
       // Keep the light *behind* the face-to-eye contact plane for every
       // direction of attack. A world-X offset can enter the creature's
       // nose at impact and turn individual triangles pitch black.
       const l=lamps[1],a=game.hunter.yaw,x=Math.sin(a),z=Math.cos(a);
       l.position.set(eye.x-.127*x-.152*z,eye.y-.052,eye.z-.127*z+.152*x);
-      l.distance=2.9;l.color.setHex(0xd7e6ff);l.intensity=1.44*(1.-.62*game.attack);
+      l.distance=2.9;l.color.setHex(game.lamp?0xffeddf:0xd7e6ff);
+      l.intensity=(.92+.83*(1-smooth(.74,.94,game.attack)))*(1-.46*smooth(.948,1,game.attack));
+    }else if(game.cellTime>=0){
+      // Only the gloves are close enough to catch this cold return.
+      const l=lamps[1];l.position.copy(eye);l.position.y+=.23;l.distance=.94;
+      l.color.setHex(0xabcaff);l.intensity=.21*night;
     }else if(game.hidden&&night>0){
       // The eye adapts to the black. A very local bounce picks out edges
       // of the straw and glances off wet teeth without lighting the room.
       const l=lamps[1];l.position.copy(eye);l.position.y-=.105;l.distance=2.9;
-      l.color.setHex(0x97b5bd);l.intensity=(game.hidden.kind==='closet'?.105:.041)*night;
+      l.color.setHex(0x97b5bd);l.intensity=(game.hidden.kind==='closet'?.042:.017)*night;
+      if(game.hidden.kind==='closet'){
+        // A short, cool return OUTSIDE the crack. A passing profile
+        // catches an edge of light; the back wall and the inside stay dark.
+        const slit=game.hidden.slit,eyelet=game.hidden.eye,w=lamps[0];
+        w.position.subVectors(slit,eyelet);w.position.y=0;w.position.normalize();
+        const a=w.position.x,b=w.position.z;
+        w.position.set(slit.x+2.37*a-.47*b,slit.y+.68,slit.z+2.37*b+.47*a);
+        w.color.setHex(0xbac7dd);w.distance=2.37;
+        w.intensity=1.44*night*(1-smooth(.17,.49,eye.distanceTo(eyelet)));
+      }
       if(game.hunter.pry>0){
         // The growing aperture admits more of the room’s cold return.
         // Sweep it across the teeth, into the same corner as the bite light.
@@ -284,13 +299,14 @@ export async function makeSky(scene,space){
   // the central lobe against actual leaves, walls and the floor; never
   // pin the return to the camera (especially with a hand-held light in XR).
   const bounce=new T.Vector4(),beam=new T.Vector4(),hit=new T.Vector3();
-  function returnLight(dt,indoors,start,dir){
+  function throwOf(start,dir){
+    const d=8*space.ray(start,hit.copy(start).addScaledVector(dir,8));
+    if(dir.y>-.02)return d;
+    const floor=(space.level(start.x,start.z,start.y)-start.y)/dir.y;
+    return floor>0?Math.min(d,floor):d;
+  }
+  function returnLight(dt,indoors,start,dir,d){
     if(!indoors||!torch.intensity){bounce.w=0;return;}
-    let d=8*space.ray(start,hit.copy(start).addScaledVector(dir,8));
-    if(dir.y<-.02){
-      const floor=(space.level(start.x,start.z,start.y)-start.y)/dir.y;
-      if(floor>0)d=Math.min(d,floor);
-    }
     // A broad source has no hot spot at its origin. Its reach contracts
     // with the hotspot as the lens is focused. Fade into open thresholds.
     const radius=.16+.38*d*torch.angle;
@@ -316,25 +332,28 @@ export async function makeSky(scene,space){
       }
       key.color.setHex(isMoon?0x8eb6e4:morning?0xffdbac:0xffc67d);
       if(!isMoon&&!morning)key.color.lerp(tint.setHex(0xff8452),smooth(.02,.38,night));
-      key.intensity=isMoon?.54*smooth(.56,.94,night):5.1*smooth(-.035,.14,alt);
-      sky.horizon.value.copy(fogColor.setHex(morning?0xe8c1ac:0xe3bd9b).lerp(tint.setHex(0xb99692),smooth(0,.36,night)).lerp(tint.setHex(0x213044),dark));
+      key.intensity=isMoon?.236*smooth(.56,.94,night):5.1*smooth(-.035,.14,alt);
+      sky.horizon.value.copy(fogColor.setHex(morning?0xe8c1ac:0xe3bd9b).lerp(tint.setHex(0xb99692),smooth(0,.36,night)).lerp(tint.setHex(0x101b29),dark));
       scene.fog.color.copy(fogColor);scene.fog.density=view.xr?mix(.0085,.011,night):mix(.0055,.008,night);
       hemi.color.setHex(0xdce5fd).lerp(tint.setHex(0x8daabb),dark);
       hemi.groundColor.setHex(0xb59474).lerp(tint.setHex(0x536574),dark);
-      hemi.intensity=mix(.43,.228,dark)+(scene.environment?0:mix(.72,.065,dark));
-      scene.environmentIntensity=mix(.43,.037,dark);
+      hemi.intensity=mix(.43,.087,dark)+(scene.environment?0:mix(.72,.026,dark));
+      scene.environmentIntensity=mix(.43,.014,dark);
       scene.environmentRotation.y=morning?Math.PI:0;
       const indoors=!!space.room(eye.x,eye.y,eye.z);
       const lowLight=indoors&&(g.hidden||!g.lamp)&&g.phase!=='caught';
-      exposure=damp(exposure,lowLight?1.15+dark*(g.hidden?.87:.32):1,lowLight?1.09:5.9,dt);
+      exposure=damp(exposure,lowLight?mix(1.15,g.hidden?1.36:1.14,dark):1,lowLight?1.09:5.9,dt);
       daylight(dt,view,g);
       focus=damp(focus,+g.focus,13,dt);
-      const enabled=(g.hidden?g.peek>0:g.lamp)&&g.phase!=='lost'&&g.phase!=='caught';
-      torch.intensity=!enabled?0:g.hidden?4.8*smooth(0,.09,g.peek):35+106*focus;
+      const enabled=g.phase==='lost'||g.phase==='caught'?0:g.beam;
+      const reach=enabled?throwOf(lightAt,lightAim):8;
+      // The pupil closes on a wall at arm's length before it burns out.
+      glare=damp(glare,g.hidden?1:Math.min(1,(Math.max(.2,reach)/2.4)**torch.decay),9,dt);
+      torch.intensity=enabled*(g.hidden?4.8*smooth(0,.09,g.peek):glare*(43+119*focus));
       torch.angle=g.hidden?.424:mix(.595,.328,focus);torch.position.copy(lightAt);
       torch.target.position.copy(lightAt).addScaledVector(lightAim,12);
       if(enabled)torch.shadow.needsUpdate=true;
-      returnLight(dt,indoors,lightAt,lightAim);
+      returnLight(dt,indoors,lightAt,lightAim,reach);
       motes.timer.value=t; motes.night.value=night; motes.indoors.value=+indoors;
       motes.aim.value.copy(lightAim);motes.origin.value.copy(lightAt);motes.beam.value=enabled?1:0;
       lanterns(t,g,eye,dark);

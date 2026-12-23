@@ -277,18 +277,31 @@ function sewn(shader){
   ${shader.fragmentShader}`.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     float edge=stitch.y;
     float aa=.5*fwidth(edge)+.04;
-    float strength=stitch.z*(1.-smoothstep(.6,2.,aa));
+    float strength=max(0.,stitch.z)*(1.-smoothstep(.6,2.,aa));
     float groove=(1.-smoothstep(.11-aa,.50+aa,abs(edge)))*strength;
     float lip=(1.-smoothstep(.23-aa,1.47+aa,abs(edge)))*strength;
     float thread=threadAt(stitch.x,edge-1.62,aa)*strength;
     #ifdef INDIGO
-      vec3 yarn=vec3(.33,.289,.21);
+      vec3 yarn=vec3(.395,.34,.246);
+      vec2 tab=vec2((fract(vMapUv.y+.5)-.5)*240.,vMapUv.x*262.-49.);
+      float overlap=tab.x-14.+.018*tab.y*tab.y;
+      float flap=1.-smoothstep(16.,19.,abs(tab.y));
+      float tuck=flap*exp(-1.3*abs(overlap));
+      thread=max(thread,flap*threadAt(tab.y,overlap+2.,.5*fwidth(overlap)+.04));
+      diffuseColor.rgb*=1.-.78*tuck-.55*(1.-smoothstep(6.,9.,length(tab)));
       roughnessFactor=max(.69,roughnessFactor);
+      if(stitch.z<0.){
+        vec2 hole=abs(stitch.xy)-1.56;
+        float d=length(hole),crossing=abs(abs(stitch.x)-abs(stitch.y));
+        float knot=(1.-smoothstep(.12,.61,crossing))*(1.-smoothstep(1.96,2.68,length(stitch.xy)));
+        diffuseColor.rgb=mix(vColor.rgb*(.41+.59*smoothstep(.42,.98,d)),yarn,knot);
+        roughnessFactor=.42;
+      }
     #else
       vec3 yarn=vec3(.46,.298,.167);
       float palm=max(0.,leather.w);
       // Sweat, oil and dry dust, in patches larger than a finger.
-      float oil=smoothstep(.62,.3,texture2D(roughnessMap,vRoughnessMapUv*.23+.31).g);
+      float oil=1.-smoothstep(.3,.62,texture2D(roughnessMap,vRoughnessMapUv*.23+.31).g);
       diffuseColor.rgb*=1.09-.34*oil*vec3(.86,1.,1.12);
       roughnessFactor-=.42*oil;
       // Curved yoke above the gathered wrist; three pressed darts end
@@ -307,8 +320,12 @@ function sewn(shader){
       float stress=max(0.,-leather.w)*(1.-smoothstep(.047,.17,fwidth(along)));
       float pleat=stress*(exp(-29.*flex)+.68*exp(-37.*abs(flex-.15-.055*across)));
       float buff=stress*exp(-17.*abs(flex-.073))+.32*lip;
-      diffuseColor.rgb*=1.04-.49*line-.34*flute-.63*pleat-.17*band*(1.-smoothstep(-1.,1.,yoke));
-      diffuseColor.rgb+=vec3(.055,.029,.014)*buff;
+      // A folded strip of darker calf follows the side seam. Only the
+      // rolled lip, not the whole gusset, catches the light on a turn.
+      float welt=exp(-1.42*abs(edge+.96))*strength;
+      float gusset=strength*(1.-smoothstep(-1.,1.,edge))*(1.-palm);
+      diffuseColor.rgb*=1.13-.52*line-.44*flute-.66*pleat-.21*band*(1.-smoothstep(-1.,1.,yoke))-.16*gusset;
+      diffuseColor.rgb+=vec3(.072,.042,.018)*(buff+welt);
       // Dry at the gathered wrist, polished by handles further down.
       float dry=palm*(1.-smoothstep(36.,84.,along));
       roughnessFactor=clamp(.47+.38*roughnessFactor+.16*dry-.09*buff+.15*pleat,.42,.9);
@@ -316,9 +333,11 @@ function sewn(shader){
     diffuseColor.rgb*=1.+.22*lip-.87*groove;
     diffuseColor.rgb=mix(diffuseColor.rgb,yarn,thread*.73);
     // Differentiate the unfiltered height, never a previous derivative.
-    float relief=-.29*stitch.z*exp(-2.6*abs(edge));
-    #ifndef INDIGO
-      relief-=.3*band*exp(-2.*abs(yoke))+.32*max(0.,-leather.w)*exp(-26.*flex);
+    float relief=-.32*max(0.,stitch.z)*exp(-2.6*abs(edge));
+    #ifdef INDIGO
+      relief-=.54*tuck;
+    #else
+      relief+=.29*stitch.z*exp(-1.42*abs(edge+.96))-.3*band*exp(-2.*abs(yoke))-.32*max(0.,-leather.w)*exp(-26.*flex);
     #endif
   `).replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+pressed);
 }

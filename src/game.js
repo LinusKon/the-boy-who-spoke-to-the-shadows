@@ -6,11 +6,16 @@ import {Mishear} from './mishear.js';
 import {threshold, veiled} from './traps.js';
 import {mount,under} from './ambush.js';
 import {Heron} from './heron.js';
-import {Thoughts} from './thoughts.js';
-import {PREP, NIGHT, start, warning, materials, recipes, trapKeys, partsList, recordings, flat, clamp, smooth, mix, damp, facing, deltaYaw} from './rules.js';
+import {Thoughts,lastLines} from './thoughts.js';
+import {tracks,witness} from './imprints.js';
+import {PREP, NIGHT, start, warning, levels, materials, recipes, trapKeys, recordings, questions, flat, clamp, smooth, mix, damp, facing, deltaYaw} from './rules.js';
+import {Workbench} from './workbench.js';
+import {voltage,tickLamp,replaceCell} from './cell.js';
+import {bite,strike} from './night.js';
 
 const RADIUS=.275, BODY=1.62, STEPS=.025;
-const reach=.24, bite=1.54, hold=.72;
+const hold=.8;
+const wornCharge=14; // Ordinary beam seconds left in the old flashlight.
 const emptyInput={};
 
 export class Game {
@@ -19,14 +24,23 @@ export class Game {
   quietOrigin=new Vector3(); scratch=new Vector3();
   found=new Set(); taken=new Set(); shelters=new Set(); traps=[]; clouds=[];
   stats={};
+  bench=new Workbench(this);
+  mice=[];
   mishear=new Mishear();
   gun=new Heron(this);
   thoughts=new Thoughts(this);
+  trace=tracks.map(()=>({at:-1,watch:0,count:0}));
 
   constructor(space,sound,rand=Math.random,spawn=start){
     this.space=space;this.sound=sound;this.rand=rand;this.spawn=spawn;
     this.nav=new Navigation(space);
     this.routes=[spawn,...space.hides.map(h=>h.entry),...space.links.map(h=>h.a)];
+    // The two through trails lead to the far loop and the shallow ford.
+    // Both are patrol stops even when nobody has made a sound out there.
+    if(space.woodsPaths)for(let i=0;i<2;i++){
+      const path=space.woodsPaths[i],[x,z]=path[Math.floor(path.length/2)];
+      this.routes.push(new Vector3(x,space.ground(x,z),z));
+    }
     this.hunter=new Tracker(this);
     this.reset('story');
   }
@@ -40,37 +54,57 @@ export class Game {
     if(!this.inscription||this.time>=this.messageUntil)this.note(text,seconds);
   }
 
-  reset(mode){
+  pickup(kind,number){
+    this.picked=kind;this.quantity=number;this.pickTime=this.time;
+    this.emit(kind==='heron'||kind==='fish'?'key':'pickup');
+  }
+
+  noise(point,range,priority=1,running=false,step=false){
+    const n=range<=6?1:range<=19?2:3;
+    if(step){this.stepLevel=n;this.stepUntil=this.time+.49;}
+    else if(n>=this.loudness||this.time>=this.loudUntil){this.loudness=n;this.loudUntil=this.time+.78;}
+    this.hunter.hear(point,range*this.difficulty.hearing,priority,running);
+  }
+
+  reset(mode,level='normal'){
+    this.level=level;this.difficulty=levels[level];
+    this.bench.clear();this.bench.open=false;this.kits=Object.fromEntries(trapKeys.map(k=>[k,0]));this.mice.length=0;
+    this.callAt=-1;this.loudUntil=this.stepUntil=0;this.loudness=this.stepLevel=0;
+    this.picked=null;this.pickTime=-10;this.result=null;this.readVerse=false;
     this.hidden?.pose?.(false);
     for(const h of this.space.hides){h.torn=false;h.pull?.(0);}
-    this.knocked=null;this.dragFrom=null;
+    this.knocked=null;this.lineFound=false;this.lineAt=this.ringAt=-1;this.repeats=0;
     this.sound.reset();this.hunter.reset();this.mishear.reset();this.gun.reset();
     for(const d of this.space.doors){
       d.open=d.initial;d.broken=d.fall=d.impactSide=0;d.brace=null;d.amount=+d.initial;this.space.poseDoor(d,d.amount);
     }
-    for(const r of this.space.rattles)r.boy=r.creature=false;
+    for(const r of this.space.rattles){r.boy=r.creature=false;r.at=-1;}
     this.mode=mode; this.phase='sunset';this.time=0;this.evening=PREP;
     this.survived=0;this.transition=0;this.night=0;this.dawn=0;
     this.frozen=mode==='explore';this.lamp=false;this.focus=false;this.boost=1;
+    this.hasLamp=mode==='endless';this.cell=this.hasLamp?wornCharge:0;
+    this.cells=+(level==='easy');this.cellTime=-1;this.flinch=-10;
     this.peek=0;this.tube=this.under=false;this.shoulder=this.glance=0;
     this.speed=0;this.run=false;this.tired=false;this.crouching=false;this.exertion=0;
     this.stamina=1;this.air=1;this.holding=false;this.gasp=false;this.bob=0;
     this.lean=0;this.dip=0;this.stance=1.57;this.distance=0;
     this.yaw=this.spawn.yaw; this.pitch=this.spawn.pitch;this.player.copy(this.spawn);
     this.hidden=null;this.travel=null;this.preview=null;this.building=null;
-    this.reading=false;this.readAt=-1;this.recognized=false;
+    this.reading=false;this.readAt=this.writeAt=-1;this.recognized=false;
+    for(const mark of this.trace){mark.at=-1;mark.watch=mark.count=0;}
+    this.birdAt=-1;
     this.thoughts.reset();
     this.taken.clear();this.found.clear();this.shelters.clear();this.traps.length=0;this.clouds.length=0;
     this.bag=Object.fromEntries(Object.keys(materials).map(id=>[id,0]));this.stats.sprung=0;
     this.tape=null;this.recorder=null;this.playingUntil=-1;this.lastPulse=-1;
-    this.replyAt=-1;this.replyUntil=this.nextCall=0;this.warned=false;this.setTrail();
+    this.replyAt=-1;this.replyUntil=this.nextCall=this.calls=0;this.warned=false;this.setTrail();
     this.shadow=0;this.tension=0;this.flash=null;this.cut=0;
     this.wasHidden=false;this.attack=0;this.impactAt=-1;this.note('',0);
     this.pose(1,emptyInput);
   }
 
-  begin(mode){
-    this.reset(mode);
+  begin(mode,level){
+    this.reset(mode,level);
     if(mode==='endless'){this.skipEvening();return;}
     this.emit('warning');this.note(warning,5.3);
     this.thoughts.until=4.85;
@@ -90,6 +124,9 @@ export class Game {
     this.note(this.mode==='endless'?'There won’t be a sunrise this time.':'Last light.',3.5);
   }
 
+  get beam(){return this.hasLamp&&(this.hidden?this.peek>0:this.lamp)&&this.cellTime<0?voltage(this.cell):0;}
+  changeCell(){replaceCell(this);}
+
   changeLamp(){
     if(this.hidden?.kind==='reed'){
       if(this.gasp&&!this.tube){this.note('Catch my breath first.',1.4);return;}
@@ -98,12 +135,21 @@ export class Game {
       if(this.under&&!this.tube)this.note('No air. I need a hollow reed.',1.4);
       return;
     }
+    if(this.cellTime>=0)return;
+    if(!this.hasLamp||!this.cell){this.changeCell();return;}
     if(this.hidden){this.peek=this.peek?0:.31;this.emit('torch');return;}
     this.lamp=!this.lamp;this.emit('torch');
   }
 
+  blocksLeaf(d){
+    const p=this.player;
+    for(const leaf of d.leaves)if(touches(leaf,p.x,p.y,p.z,RADIUS,BODY))return true;
+    return false;
+  }
+
   setDoor(d,open,byPlayer=true){
     if(open===d.open||d.broken)return;
+    if(open&&this.blocksLeaf(d)){this.note('Step back from the door.',1.5);return;}
     const p=this.player,h=this.hunter.feet;
     if(!open&&(touches(d.box,p.x,p.y,p.z,RADIUS,BODY)||
       this.hunter.mode!=='away'&&(touches(d.box,h.x,h.y,h.z,.27,1.42)||
@@ -117,7 +163,7 @@ export class Game {
     }
     d.open=open;if(!open)d.box.enabled=true;
     this.emit('door',d,{open});
-    if(byPlayer)this.hunter.hear(d,this.run?34:18,1);
+    if(byPlayer)this.noise(d,this.run?34:this.crouching?6:18);
   }
 
   hide(h){
@@ -159,15 +205,15 @@ export class Game {
       hound.recoil('shove',1.65,side);this.emit('slam',h.entry);this.note('Run!',1.15);
     }
     this.under=this.tube=false;this.dip=0;this.lean=0;this.stance=1.54;h.pose?.(false);
-    this.emit('hide',dest,{hide:h.kind,enter:false});this.hunter.hear(dest,9);
+    this.emit('hide',dest,{hide:h.kind,enter:false});this.noise(dest,shove?42:this.crouching?4:9);
     this.pose(0,emptyInput);
     if(this.phase==='night'&&this.thoughts.said.has('still')&&!hound.proof&&hound.feet.distanceToSquared(dest)>36&&
-        !hound.clearLine(this.eye,hound.muzzle,2))this.thoughts.once('wait');
+        !hound.clearLine(this.eye,hound.muzzle,2))this.thoughts.once(this.thoughts.said.has('quiet')?'wait':'quiet');
   }
 
   takeLink({link,from,to}){
     this.travel={from,to,t:0};this.player.copy(from);this.emit('board',from);
-    this.hunter.hear(from,22); this.build(null);this.note(link.name,1.6);
+    this.noise(from,22); this.build(null);this.note(link.name,1.6);
   }
 
   // Aim disambiguates e.g. two supplies on the same table. A closed door or
@@ -178,6 +224,7 @@ export class Game {
     const space=this.space,p=this.player,eye=this.eye,point=this.scratch;
     let best=null,score=-Infinity;
     const offer=(type,v,where,raise,r,bonus,ignore)=>{
+      if(this.cellTime>=0&&type!=='door')return;
       const d=flat(where,p);
       if(d>r||Math.abs(where.y+raise-eye.y)>1.82)return;
       point.copy(where);point.y+=raise;
@@ -194,7 +241,11 @@ export class Game {
       }
       if((v.height&&type==='trap'||type==='key')&&alignment<.84)return;
       if(type==='copper'?alignment<.89:alignment<.35&&d>.45)return;
-      const value=bonus+alignment*2.4-d*.34;
+      // Ease out the reach bias on a direct look at small props, so a
+      // nearby item can't eclipse the one under the reticle.
+      const bias=bonus-d*.34;
+      const tabletop=type==='letter'||type==='flashlight'||type==='cell'||type==='material';
+      const value=alignment*2.4+(tabletop?mix(bias,.3,smooth(.98,1,alignment)):bias);
       if(value<=score)return;
       point.copy(where);point.y+=raise;
       if((1-space.ray(eye,point,ignore))*length>(type==='copper'?0:.17))return;
@@ -202,7 +253,11 @@ export class Game {
     };
     for(const o of space.tapes)if(!this.found.has(o.id))offer('tape',o,o,.06,1.8,.28);
     for(const o of space.loot)if(!this.taken.has(o))offer('material',o,o,.11,1.8,.27);
+    for(const o of space.cells)if(!this.taken.has(o))offer('cell',o,o,.036,1.76,.24);
+    if(space.exchange)offer('line',space.exchange,space.exchange,0,1.48,.36);
     if(space.letter)offer('letter',space.letter,space.letter,.022,1.43,.24);
+    if(space.flashlight&&!this.hasLamp)offer('flashlight',space.flashlight,space.flashlight,0,1.54,.24);
+    if(space.bench)offer('bench',space.bench,space.bench,.02,1.65,.18);
     const q=space.quest,a=this.gun;
     if(q){
       if(!a.box)offer('shells',q.shells,q.shells,0,1.54,.5);
@@ -218,7 +273,7 @@ export class Game {
       if(flat(p,from)<1.55)offer('link',{link:l,from,to:from===l.a?l.b:l.a},from,1.04,1.55,.12);
     }
     if(this.recorder)offer('recorder',this.recorder,this.recorder,.08,1.52,.31);
-    for(const t of this.traps)if(!t.door)offer('trap',t,t,t.height??.18,t.height?2.12:1.55,-.04);
+    for(const t of this.traps)if(!t.door&&t.lastRing===undefined)offer('trap',t,t,t.height??.18,t.height?2.12:1.55,-.04);
     return best;
   }
 
@@ -240,6 +295,7 @@ export class Game {
       case 'shells':case 'key':case 'cabinet':case 'case':case 'copper':this.gun.found(type);break;
       case 'letter':
         this.reading=true;this.readAt=this.time;this.emit('paper');this.note('',0);
+        if(this.writeAt<0)this.writeAt=this.time+lastLines[0];
         if(!this.recognized){
           if(!this.recorder&&this.time<this.playingUntil)this.stopTape();
           this.thoughts.once('letter',true);
@@ -247,23 +303,62 @@ export class Game {
         break;
       case 'hide':this.hide(v);break;
       case 'link':this.takeLink(v);break;
+      case 'bench':return 'bench';
+      case 'flashlight':
+        this.hasLamp=this.lamp=true;this.cell=wornCharge;
+        this.pickup('torch');this.emit('torch');
+        break;
+      case 'cell':
+        this.taken.add(v);this.pickup('cell',++this.cells);
+        if(this.tension<.42)this.thoughts.once('cell');
+        break;
+      case 'line':this.answerLine();break;
       case 'material':{
-        this.taken.add(v);this.bag[v.kind]++;this.emit('pickup');
-        if((this.readAt>=0||this.phase==='night')&&this.tension<.42)this.thoughts.once(v.kind);
-        const kind=trapKeys.find(k=>recipes[k].parts[v.kind]===this.bag[v.kind]&&this.available(k));
-        this.remind(kind?`I can make a ${recipes[kind].name.toLowerCase()} now.`:`Picked up ${materials[v.kind].toLowerCase()}.`,2.3);
+        this.taken.add(v);this.pickup(v.kind,++this.bag[v.kind]);
+        if(!this.gun.loading&&this.tension<.42)this.thoughts.once(v.kind);
+        if(!this.readVerse&&trapKeys.some(k=>recipes[k].parts[v.kind]&&this.available(k)))
+          this.remind('I can put these together at the workbench by the stable stairs.',3.2);
         break;
       }
       case 'trap':{
         this.removeTrap(v,false);
-        this.emit('pickup');this.note('I’ve got the parts back.');break;
+        this.emit('pickup');this.note(`${recipes[v.kind].name} packed.`,1.9);break;
       }
       case 'tape':
-        this.found.add(v.id);this.tape=v.id;this.emit('pickup');
+        this.found.add(v.id);this.tape=v.id;this.pickup('tape');
         if(this.found.size===6)this.note('All six tapes. I should call out again, down by the jetty.',5);
-        else this.note(recordings[v.id].text,5.7);
+        else this.note(recordings[v.id].text,7);
         break;
       case 'recorder':this.stopTape();this.recorder=null;this.emit('pickup');this.note('I’ve got the recorder back.',2);break;
+    }
+  }
+
+  answerLine(){
+    if(!this.lineFound){
+      this.lineFound=true;this.thoughts.once('lineverse',true);
+      this.note('After dark I can leave my voice here once.',9,true);
+      return;
+    }
+    if(this.lineAt>=0){this.note('Dead again.',1.7);return;}
+    if(this.phase!=='night'){this.note('Not till dark.',1.6);return;}
+    this.lineAt=this.time;this.thoughts.once('answer',true);
+  }
+
+  deadLine(){
+    const at=this.space.exchange;
+    if(!at)return;
+    if(this.lineAt<0){
+      const gap=this.player.distanceToSquared(at);
+      if(gap<28*28&&this.time>this.ringAt){this.ringAt=this.time+18;this.emit('telephone',at);}
+      if(gap<4*4&&!this.lineFound&&!this.thoughts.busy)this.thoughts.once('deadwire');
+      return;
+    }
+    // The telephone, not the fleeing child, is where the voice comes from.
+    // A hunter that can still see him cannot be fooled by a call.
+    if(this.phase==='night'&&this.repeats<3&&this.time-this.lineAt>=5+5*this.repeats){
+      this.repeats++;this.emit('deadLine',at);
+      const p=this.scratch.copy(at);p.x+=.77*Math.sin(at.yaw);p.z+=.77*Math.cos(at.yaw);
+      p.y=this.space.ground(p.x,p.z);this.hunter.hear(p,620,3);
     }
   }
 
@@ -290,12 +385,15 @@ export class Game {
     const dock=this.space.tapes.find(t=>t.id==='jetty');
     if(this.found.size===6&&dock&&flat(dock,this.player)<12){
       this.found.add('secret');this.tape='secret';
-      this.emit('tape',dock,{id:'secret',handheld:false});this.note(recordings.secret.text,7);this.replyUntil=this.time+7;
-      this.hunter.hear(this.player,136,3);this.nextCall=this.time+10;return;
+      this.emit('tape',dock,{id:'secret',handheld:false});this.note(recordings.secret.text,recordings.secret.seconds);
+      this.replyUntil=this.nextCall=this.time+recordings.secret.seconds;
+      this.noise(this.player,136,3);return;
     }
-    this.emit('call',null,{urgent:this.exertion>.32||this.tension>.35});this.note('Where are you?',1.62);
-    this.hunter.hear(this.player,148,2);this.nextCall=this.time+6;
-    this.replyAt=this.time+1.62+this.rand()*1.3;
+    // He asks who. The second time he asks what for, and that has an answer.
+    const {id,text,seconds}=questions[this.calls++%2];
+    this.callAt=this.time;this.emit('call',null,{line:id});this.note(text,seconds);
+    this.noise(this.player,148,2);this.nextCall=this.time+6;
+    this.replyAt=this.time+seconds+.3+this.rand()*1.1;
   }
 
   stopTape(){this.emit('stopTape');this.playingUntil=-1;}
@@ -312,8 +410,9 @@ export class Game {
     }
     this.thoughts.interrupt();
     this.emit('tape',this.recorder||this.eye,{id:this.tape,handheld:!drop});
-    this.note(drop?'It’ll hear that.':recordings[this.tape].text,drop?2.3:6.7);
-    this.playingUntil=this.time+9;this.lastPulse=this.time-2;
+    const {text,seconds}=recordings[this.tape];
+    this.note(drop?'It’ll hear that.':text,drop?2.3:seconds-1.4);
+    this.playingUntil=this.time+seconds;this.lastPulse=this.time-2;
   }
 
   available(kind){
@@ -329,16 +428,16 @@ export class Game {
       this.stats.sprung++;
       if(t.kind==='can'||t.kind==='drop'||t.kind==='lure')t.fallen=this.time;
     }
-    else for(const k in recipes[t.kind].parts)this.bag[k]+=recipes[t.kind].parts[k];
+    else this.kits[t.kind]++;
   }
 
   build(kind){
     this.preview=null;
     if(!kind||this.building===kind){this.building=null;return;}
-    if(this.hidden||this.travel)return;
+    if(this.hidden||this.travel||this.cellTime>=0)return;
     if(this.reading)this.putDown();
-    if(!this.available(kind)){
-      this.note(`Still need: ${partsList(kind,this.bag).toLowerCase()}.`);this.building=null;return;
+    if(!this.kits[kind]){
+      this.note(`Make a ${recipes[kind].name.toLowerCase()} at the workbench by the stable stairs.`);this.building=null;return;
     }
     this.building=kind;
     this.preview=this.findSite();
@@ -367,32 +466,51 @@ export class Game {
   placeTrap(){
     const t=this.findSite();
     if(!t.valid){this.note(t.reason||'No room for the tripwire.',1.9);return;}
-    for(const k in recipes[t.kind].parts)this.bag[k]-=recipes[t.kind].parts[k];
+    this.kits[t.kind]--;
     if(t.door){t.door.brace=t;t.wear=0;t.blow=0;}
     t.armed=this.time+.75;
     if(t.kind==='lure'){t.rings=4;t.nextRing=8;}
-    this.traps.push(t);this.emit('place',t);this.hunter.hear(t,t.kind==='can'?24:13);
+    this.traps.push(t);this.emit('place',t);this.noise(t,t.kind==='can'?24:13);
     this.note(`${recipes[t.kind].name} armed.`,2);this.build(null);
-    if(this.tension<.42&&t.kind!=='brace')this.thoughts.once(t.kind==='lure'?'knocker':t.kind==='drop'?'drop':'wire');
+    if(this.tension<.42&&t.kind!=='brace')this.thoughts.once(t.kind==='lure'?'knocker':t.kind==='drop'?'drop':t.kind==='mouse'?'mouse':'wire');
   }
 
-  brushTins(p){
-    for(const t of this.traps){
-      if(t.kind!=='can'||t.armed>this.time)continue;
+  crossLine(p){
+    for(let i=this.traps.length-1;i>=0;i--){
+      const t=this.traps[i];
+      if((t.kind!=='can'&&(t.kind!=='mouse'||this.phase!=='night'))||t.armed>this.time)continue;
       const x=p.x-t.x,z=p.z-t.z;
       if(Math.abs(p.y-t.y)>.41||Math.max(Math.abs(x),Math.abs(z))>t.width+.34){t.touched=false;continue;}
       const s=Math.sin(t.yaw),c=Math.cos(t.yaw);
       // Hysteresis prevents a rattle per tick at the edge of the wire.
       const near=Math.abs(x*s+z*c)<(t.touched?.36:.18)&&Math.abs(x*c-z*s)<t.width+.08;
       if(near&&!t.touched&&!this.crouching){
-        t.rang=this.time;this.emit('brush',t);
-        this.hunter.hear(t,46,2);this.note('I hit the wire. Crouch to cross quietly.',2.1);
+        if(t.kind==='mouse'){
+          this.removeTrap(t,true);t.fallen=this.time;t.pulse=0;
+          this.mice.push(t);this.note('Go on. Follow it.',1.4);
+        }else{
+          t.rang=this.time;this.emit('brush',t);
+          this.noise(t,46,2);this.note('I hit the wire. Crouch to cross quietly.',2.1);
+        }
       }
       t.touched=near;
     }
   }
 
   knocks(dt){
+    // The spring rolls the toy for five seconds. A threshold or the bank
+    // stops the wheels; the winding key still chatters where it came to rest.
+    for(let i=this.mice.length-1;i>=0;i--){
+      const t=this.mice[i],age=this.time-t.fallen;
+      if(age>=5){this.mice.splice(i,1);continue;}
+      if(!t.stopped){
+        const d=3.72*dt*smooth(0,.32,age)*smooth(5,4.3,age);
+        const x=t.x-d*Math.sin(t.yaw),z=t.z-d*Math.cos(t.yaw),y=this.space.walkY(x,z,t.y,.11,.15);
+        if(Math.abs(y-t.y)>.06||this.space.surface(x,y,z)==='water')t.stopped=true;
+        else{t.x=x;t.z=z;t.y=y;}
+      }
+      if(age>=t.pulse){this.emit('mouse',t);this.hunter.hear(t,64,3);t.pulse+=.65;}
+    }
     // The spring is latched until dark. Sound travels even if he is
     // stunned, hammering on another door or too far away to be fooled.
     for(let i=this.traps.length-1;i>=0;i--){
@@ -408,7 +526,7 @@ export class Game {
     const p=h.feet;
     for(let i=0;i<this.traps.length;i++){
       const t=this.traps[i];
-      if(t.door||t.kind==='lure'||t.armed>this.time||Math.abs(t.y-p.y)>.46||flat(p,t)>t.width+1.65)continue;
+      if(t.door||t.kind==='lure'||t.kind==='mouse'||t.armed>this.time||Math.abs(t.y-p.y)>.46||flat(p,t)>t.width+1.65)continue;
       if(t.kind==='drop'){
         if(!under(this,h,t))continue;
         this.removeTrap(t,true);this.emit('drop',t);
@@ -424,6 +542,11 @@ export class Game {
         if(!straight(this.space,p,t,.045,.5,false))continue;
         this.removeTrap(t,true);
         const side=dx*Math.cos(h.yaw)-dz*Math.sin(h.yaw)>0?-1:1;
+        if(t.kind==='bell'){
+          h.bellUntil=this.time+24;this.emit('bell',t);
+          if(p.distanceToSquared(this.eye)<26**2)this.thoughts.once('bell');
+          return false;
+        }
         h.recoil(t.kind,recipes[t.kind].delay,side);this.emit(t.kind,t);
         if((t.kind==='snare'||t.kind==='flash')&&p.distanceToSquared(this.eye)<23**2)
           this.thoughts.once(t.kind==='snare'?'tangle':'blind',true);
@@ -446,6 +569,7 @@ export class Game {
   }
 
   hitsWithLight(at,range,angle){
+    if(this.beam<.12)return false;
     const ray=this.scratch.subVectors(at,this.lightOrigin);
     return ray.lengthSq()<range*range&&ray.normalize().dot(this.lightDirection)>angle&&
       this.space.ray(this.lightOrigin,at)>=.995&&!veiled(this,this.lightOrigin,at);
@@ -473,12 +597,34 @@ export class Game {
   }
 
   rustle(at,boy){
-    const flag=boy?'boy':'creature';
-    for(const r of this.space.rattles){
-      const near=Math.abs(at.x-r.x)<r.radius&&Math.abs(at.y-r.y)<1.65&&flat(at,r)<r.radius;
-      if(near&&!r[flag]&&(!boy||!this.crouching)){
-        r.shake?.();this.emit(r.kind,r);
-        if(boy)this.hunter.hear(at,r.kind==='sheet'?this.run?23:7:43,2);
+    const flag=boy?'boy':'creature',rattles=this.space.rattles;
+    for(let i=0;i<rattles.length;i++){
+      const r=rattles[i];
+      // Floor debris is a risk for the boy, not a network of free alarms.
+      // The hunter can still brush hanging hardware or trip a set line.
+      if(!boy&&r.underfoot)continue;
+      let x=at.x-r.x,z=at.z-r.z,radius=r.radius;
+      if(Math.abs(x)>=radius||Math.abs(z)>=radius||Math.abs(at.y-r.y)>=(r.underfoot?.28:1.65)){
+        if(r[flag])r[flag]=false;
+        continue;
+      }
+      if(r.line){
+        const line=r.line,d=clamp(x*line.x+z*line.z,-line.half,line.half);
+        x-=d*line.x;z-=d*line.z;radius=line.width;
+      }
+      const near=x*x+z*z<radius*radius;
+      if(near&&!r[flag]&&(!boy||!this.crouching||r.underfoot)&&
+          !(r.at>=0&&(r.kind==='twig'||r.kind==='looseStone'))){
+        r.at=this.time;r.shake?.();
+        if(r.underfoot){
+          // One impulse drives loudness at the listener and range at the hunter.
+          const force=this.crouching?17:this.run?46:34;
+          this.emit(r.kind,r,{weight:force/46});
+          this.noise(at,force*(r.carry??1),2);
+        }else{
+          this.emit(r.kind,r);
+          if(boy)this.noise(at,r.kind==='sheet'?this.run?23:7:43,2);
+        }
       }
       r[flag]=near;
     }
@@ -489,7 +635,7 @@ export class Game {
     this.holding=!!held&&!this.gasp;
     this.air=clamp(this.air+(this.holding?-1/11:1/8)*dt,0,1);
     if(!this.air&&!this.gasp){
-      this.gasp=true;this.exertion=1;this.hunter.hear(this.player,18,2);
+      this.gasp=true;this.exertion=1;this.noise(this.player,18,2);
       if(this.under&&!this.tube){this.under=false;this.emit('dive',this.eye,{under:false});}
       this.note('I need air.',1.8);
     }
@@ -497,7 +643,7 @@ export class Game {
     const cx=u.side||0,cz=u.forward||0,amount=Math.hypot(cx,cz);
     this.crouching=!!(u.crouch||u.headY&&u.headY<1.21);
     if(!this.crouching&&!this.hidden&&this.space.obstacle(p.x,p.y,p.z,RADIUS,BODY))this.crouching=true;
-    this.run=!!(u.run&&!this.crouching&&amount>.1&&cz>amount*.53&&!this.tired&&!this.hidden&&!this.travel&&!this.gun.loading);
+    this.run=!!(u.run&&!this.crouching&&amount>.1&&cz>amount*.53&&!this.tired&&!this.hidden&&!this.travel&&!this.gun.loading&&this.cellTime<0);
     const rear=u.rear&&!this.hidden&&!this.reading&&!this.building&&!this.gun.loading;
     this.glance=clamp(this.glance+(rear?dt:-dt)/.275,0,1);
     this.shoulder=2.96*smooth(0,1,this.glance);
@@ -525,9 +671,9 @@ export class Game {
           const surface=this.space.surface(p.x,p.y,p.z);
           this.emit('step',p,{surface,speed:this.speed,crouch:this.crouching});
           const volume=surface==='corn'?.69:surface==='rug'?.48:surface==='water'?1.42:1;
-          this.hunter.hear(p,(this.run?30:this.crouching?3.5:10)*volume,1,this.run);
+          this.noise(p,(this.run?30:this.crouching?3.5:10)*volume,1,this.run,true);
         }
-        this.rustle(p,true);this.brushTins(p);
+        this.rustle(p,true);this.crossLine(p);
       }
     }else{
       this.speed=0;
@@ -542,8 +688,9 @@ export class Game {
     this.exertion=damp(this.exertion,running||this.gasp?1:0,running?.38:.29,dt);
     if(!this.stamina)this.tired=true;
     if(this.stamina>.34)this.tired=false;
-    if(this.hidden)this.peek=u.focus&&!this.under?.12:Math.max(0,this.peek-dt);
-    this.focus=!!(u.focus&&!this.hidden&&!this.gun.out&&!this.building&&this.boost>.008);
+    const powered=this.hasLamp&&this.cell>0&&this.cellTime<0;
+    if(this.hidden)this.peek=u.focus&&powered&&!this.under?.12:Math.max(0,this.peek-dt);
+    this.focus=!!(u.focus&&powered&&!this.hidden&&!this.gun.out&&!this.building&&this.boost>.008);
     if(this.focus)this.lamp=true;
     this.boost=clamp(this.boost+(this.focus?-1/4:u.focus?0:1/9)*dt,0,1);
   }
@@ -572,8 +719,8 @@ export class Game {
   dusk(dt){
     const prev=this.evening;
     if(!this.frozen)this.evening=Math.max(0,prev-dt);
-    if(this.time>=6&&this.time-dt<6&&this.evening>50&&!this.taken.size){
-      this.remind('Twine and empty tins. I left them on the farmhouse table.',5.4);
+    if(this.time>=6&&this.time-dt<6&&this.evening>50&&!this.hasLamp){
+      this.remind('My flashlight’s on the farmhouse kitchen table, beside the note.',5.4);
     }
     if(prev>32&&this.evening<=32)this.remind('It’s almost dark.',3.5);
     const target=.19*smooth(145,22,this.evening)+.81*smooth(26,0,this.evening);
@@ -606,7 +753,7 @@ export class Game {
     }
     const d=p.distanceTo(h.feet), was=this.shadow;
     const reaches=h.visible&&!this.hidden&&d<8.6&&Math.abs(p.y-h.feet.y)<.64&&h.stun<=0&&
-      !(this.lamp&&(this.hitsWithLight(h.muzzle,16,.89)||this.hitsWithLight(h.feet,12,.84)));
+      !(this.hitsWithLight(h.muzzle,16,.89)||this.hitsWithLight(h.feet,12,.84));
     this.shadow=clamp(was+dt*(reaches?.46:-1.95),0,1);
     if(was<.17&&this.shadow>=.17){
       this.emit('shadow',h.feet);this.note('Shine the light on its shadow!',1.6);
@@ -622,15 +769,12 @@ export class Game {
     this.yaw+=this.shoulder;this.shoulder=this.glance=0;this.gun.putAway();
     this.wasHidden=!!this.hidden;this.reading=false;
     this.thoughts.interrupt();
-    if(this.hidden){
-      if(this.hunter.pry>=0)this.dragFrom=this.eye.clone();
-      this.emerge();
-      if(this.dragFrom){this.dragTo=this.eye.clone();this.eye.copy(this.dragFrom);}
-    }
+    if(this.hidden)this.emerge();
+    this.cut=0;this.cellTime=-1;
     this.build(null);this.stopTape(); this.note('',0);this.tension=1;
     const h=this.hunter,space=this.space,p=this.player;
     h.speed=0;
-    this.attackFrom=h.feet.clone();this.lunge=h.feet.clone();
+    this.attack=strike(0);
     const gap=flat(h.feet,p),angle=gap>.07?facing(h.feet,p):h.yaw;
     // A short grip in a cramped room beats pushing a 1.8m lunge backwards
     // through a cabinet. Both the lunge and its line to the boy must be clear.
@@ -642,21 +786,18 @@ export class Game {
         q.y=space.level(q.x,q.z,h.feet.y);
         if(Math.abs(q.y-h.feet.y)>.62||!straight(space,h.feet,q,hunterRadius+.012,hunterHeight,false)||
           !straight(space,q,p,.225,hunterHeight,false))continue;
-        this.lunge.copy(q);break endPoint;
+        h.feet.copy(q);break endPoint;
       }
     }
-    h.yaw=gap>.07?angle:facing(this.lunge,p);
+    if(flat(h.feet,p)>.03)h.yaw=facing(h.feet,p);
+    this.emit('attack');
   }
 
   ending(dt){
     const before=this.transition;this.transition+=dt;
     if(this.phase==='caught'){
-      this.attack=clamp((this.transition-reach)/(bite-reach),0,1);
-      if(this.dragFrom)this.eye.lerpVectors(this.dragFrom,this.dragTo,smooth(0,.54,this.transition));
-      const h=this.hunter;
-      h.feet.lerpVectors(this.attackFrom,this.lunge,smooth(0,.64,this.transition));
-      if(flat(h.feet,this.player)>.03)h.yaw=facing(h.feet,this.player);
-      if(before<.51&&this.transition>=.51)this.emit('attack',h.muzzle);
+      // Contact is the first image. The neck recoils, then the jaw snaps shut.
+      this.attack=strike(this.transition);
       if(before<bite&&this.transition>=bite){this.impactAt=this.time;this.emit('bite');}
       if(this.transition>=bite+hold)this.phase='lost';
     }else if(this.phase==='slain'){
@@ -673,6 +814,7 @@ export class Game {
       }
     }else if(this.phase==='dawn'){
       this.dawn=smooth(0,7,this.transition);this.night=1-this.dawn;
+      if(before<2.4&&this.transition>=2.4)this.thoughts.once('dawn',true);
       if(this.dawn===1)this.phase='won';
     }
   }
@@ -687,15 +829,21 @@ export class Game {
       this.space.poseDoor(d,smooth(0,1,d.amount));
     }
     this.locomotion(dt,u);this.pose(dt,u);this.gun.tick(dt,u);
+    tickLamp(this,dt);this.deadLine();
+    if(this.phase==='sunset')witness(this,dt);
     this.thoughts.tick();
     if(this.clouds.length&&this.time-this.clouds[0].time>=7)this.clouds.shift();
     if(this.replyAt>=0&&this.replyAt<=this.time){
       this.replyAt=-1;
       if(this.phase==='night'){
-        this.note('“Here.”',2);
         if(this.knocked){
+          this.note('“Here.”',2);
           this.emit('answer',this.knocked.eye,{follow:false});this.hunter.hear(this.knocked.entry,120,3);
-        }else this.emit('answer',this.hunter.muzzle);
+        }else{
+          const line=this.calls%2?'echo':'mine';
+          this.note(line==='mine'?'“My voice.”':'“Who… are… you?”',2.4);
+          this.emit('answer',this.hunter.muzzle,{line});
+        }
       }
       else this.note('No answer.',1.6);
       this.knocked=null;this.replyUntil=this.messageUntil;
@@ -705,10 +853,11 @@ export class Game {
       if(this.mode!=='endless'&&this.survived+1e-8>=NIGHT){
         this.survived=NIGHT;this.phase='dawn';this.transition=0;this.speed=0;
         this.hunter.reset();this.tension=0;this.shadow=0;this.build(null);
-        this.thoughts.interrupt();this.stopTape();this.emit('dawn');this.note('Listen. The first bird.',4.5);return;
+        this.thoughts.interrupt();this.stopTape();this.emit('dawn');return;
       }
       if(this.playingUntil>this.time&&this.time-this.lastPulse>1.2){
-        this.hunter.hear(this.recorder||this.player,this.recorder?90:40,3);this.lastPulse=this.time;
+        if(this.recorder)this.hunter.hear(this.recorder,90,3);else this.noise(this.player,40,3);
+        this.lastPulse=this.time;
       }
       this.knocks(dt);this.mishear.tick(this);this.hunter.update(dt);
       if(this.phase==='night')this.shadows(dt);

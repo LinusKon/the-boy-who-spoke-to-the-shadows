@@ -5,6 +5,26 @@ import * as T from 'three';
 export const sunLayer=3, torchLayer=4;
 const passLayer=5;
 
+// A finger is smaller than one texel of the landscape map. Render only
+// the boy at about 2 mm resolution, with the same light, depth interval and
+// receiver bias. Remap the sun's existing UVs, also in mirrors and stereo.
+function portrait(scene,camera,boy){
+  const halfW=.98,halfH=1.225,close=camera.clone(),centre=new T.Vector3();
+  function draw(renderer){
+    const {atlas,frame}=scene.userData.portrait;
+    if(!boy.visible){frame.set(0,0,0,0);return;}
+    centre.copy(boy.position);centre.y+=1.12;
+    centre.applyMatrix4(camera.matrixWorldInverse);
+    close.position.copy(camera.position);close.quaternion.copy(camera.quaternion);
+    close.left=centre.x-halfW;close.right=centre.x+halfW;
+    close.top=centre.y+halfH;close.bottom=centre.y-halfH;close.updateProjectionMatrix();
+    const dx=camera.right-camera.left,dy=camera.top-camera.bottom;
+    frame.set((centre.x-camera.left)/dx,(centre.y-camera.bottom)/dy,dx/(2*halfW),dy/(2*halfH));
+    renderer.setRenderTarget(atlas);renderer.clear(false,true,false);renderer.render(boy,close);
+  }
+  return {draw,prepare(renderer){renderer.compile(boy,close);}};
+}
+
 // Keep one native PCF map for surfaces, reflections and volumetrics. Between
 // landscape updates, put back the bare depths under the old silhouettes, save
 // the depths at their new locations, then draw the moving casters. Save all
@@ -12,10 +32,8 @@ const passLayer=5;
 export function movingShadows(scene,{key,torch},boy,hunter,rope){
   const shadow=key.shadow, camera=shadow.camera, beam=torch.shadow;
   const actors=new T.Scene(), pass=new T.OrthographicCamera();
-  // The head is a sun silhouette, not a solid between the boy's eyes
-  // and his own light when he draws it close to a wall or a stalk.
-  boy.layers.set(sunLayer);
-  actors.add(boy,hunter,rope);scene.add(actors);
+  const detail=portrait(scene,camera,boy);
+  actors.add(hunter,rope);scene.add(actors);
   // Identity parent: the main scene traversal already updates both rigs.
   actors.matrixAutoUpdate=actors.matrixWorldAutoUpdate=false;
   const casters=[];
@@ -48,7 +66,7 @@ export function movingShadows(scene,{key,torch},boy,hunter,rope){
   }
   const hunterTile=tile(hunter,hunter.children.find(m=>m.castShadow).boundingSphere);
   const ropeTile=tile(rope,new T.Box3().setFromObject(rope).getBoundingSphere(new T.Sphere()));
-  const tiles=[tile(boy,boy.boundingSphere),hunterTile,ropeTile];
+  const tiles=[hunterTile,ropeTile];
   const saved=tile=>tile.saved;
   function stamp(renderer,rebuilt){
     const {width,height,depthTexture}=shadow.map;
@@ -85,19 +103,43 @@ export function movingShadows(scene,{key,torch},boy,hunter,rope){
       }
     }
   }
-  let pending=false;
+  // Scene compilation only sees the surface materials. Link the shadow-only
+  // rig in its unlit pass, and cutouts with the main light count but no fog,
+  // just like Three's depth pass. Neither needs to be in view on the dock.
+  function prepare(renderer){
+    const target=renderer.getRenderTarget(),fog=scene.fog;
+    detail.prepare(renderer);
+    renderer.setRenderTarget(tiles[0].target);
+    try{
+      for(const {mesh,depth,surface} of casters)if(depth){
+        mesh.material=depth;
+        try{renderer.compile(mesh,camera,actors);}finally{mesh.material=surface;}
+      }
+      scene.fog=null;
+      const screens=new Set();
+      scene.traverse(mesh=>{
+        const m=mesh.material;
+        if(!mesh.castShadow||mesh.isInstancedMesh||!m?.alphaTest||!m.map||screens.has(m))return;
+        screens.add(m);
+        const depth=mesh.customDepthMaterial??=new T.MeshDepthMaterial({map:m.map,alphaTest:m.alphaTest,
+          side:m.side===T.DoubleSide?T.DoubleSide:T.BackSide});
+        mesh.material=depth;
+        try{renderer.compile(mesh,pass,scene);}finally{mesh.material=m;}
+      });
+    }finally{
+      scene.fog=fog;renderer.setRenderTarget(target);
+    }
+  }
+  let pending=false,poseDirty=true;
   scene.onBeforeRender=(renderer,world,eye,target)=>{
     if(!pending)return;
     pending=false; // Not again in the water reflection or the landscape pass.
-    if(!boy.visible&&!hunter.visible&&(shadow.needsUpdate||!tiles.some(saved))){
-      for(const tile of tiles)tile.saved=false;
-      return;
-    }
+    const stamping=hunter.visible||rope.visible;
     const xr=renderer.xr.enabled,clear=renderer.autoClear,rebuilt=shadow.needsUpdate;
     const worldUpdate=scene.matrixWorldAutoUpdate,beamUpdate=beam.needsUpdate;
     renderer.xr.enabled=false;renderer.autoClear=false;
     try{
-      if(rebuilt){
+      if(rebuilt&&stamping){
         // World transforms are already current here. Let Three render the
         // actual shadow casters (alpha cutouts, deforming grass, doors, etc.).
         scene.matrixWorldAutoUpdate=false;actors.visible=false;
@@ -105,16 +147,21 @@ export function movingShadows(scene,{key,torch},boy,hunter,rope){
         beam.needsUpdate=false;
         renderer.render(scene,pass);
         actors.visible=true;
-      }else{
+      }else if(!rebuilt){
         for(const {saved,target,source,origin} of tiles)if(saved){
           renderer.copyTextureToTexture(target.depthTexture,shadow.map.depthTexture,source,origin);
         }
       }
-      stamp(renderer,rebuilt);
+      if(poseDirty){detail.draw(renderer);poseDirty=false;}
+      if(stamping)stamp(renderer,rebuilt);
+      else for(const tile of tiles)tile.saved=false;
     }finally{
       scene.matrixWorldAutoUpdate=worldUpdate;actors.visible=true;beam.needsUpdate=beamUpdate;
       renderer.setRenderTarget(target);renderer.xr.enabled=xr;renderer.autoClear=clear;
     }
   };
-  return changed=>{pending=shadow.needsUpdate||hunter.visible||hunterTile.saved||ropeTile.saved||changed;};
+  return {prepare,refresh(changed){
+    poseDirty||=shadow.needsUpdate||changed;
+    pending=poseDirty||hunter.visible||rope.visible||hunterTile.saved||ropeTile.saved;
+  }};
 }

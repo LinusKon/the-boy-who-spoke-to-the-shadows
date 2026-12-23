@@ -1,30 +1,51 @@
+import {ShaderMaterial} from 'three';
 import {light} from './family.js';
 
-const brass=0xc19654, tin=0x544531, wood=0x916845;
+const tin=0x544531, wood=0x916845;
+
+// The scan's chimney is as opaque as the frame. This skin lies on it, under
+// the guard wires, and finds the flame in the axis of the glass from any side.
+const chimney=[[.0235,.0635],[.0362,.0765],[.0435,.089],[.0498,.101],[.0526,.113],[.0532,.125],[.0527,.137],[.0501,.149],[.0468,.161],[.0422,.173],[.0328,.185]];
+const lit=wick=>new ShaderMaterial({uniforms:{wick:{value:wick.color}},
+  vertexShader:`
+    varying vec3 vOut,vEye;varying float vRise;
+    void main(){
+      vRise=uv.y/.135;vOut=normalize(mat3(modelMatrix)*normal);
+      vec4 p=modelMatrix*vec4(position,1.);
+      vEye=cameraPosition-p.xyz;gl_Position=projectionMatrix*viewMatrix*p;
+    }`,
+  fragmentShader:`
+    uniform vec3 wick;varying vec3 vOut,vEye;varying float vRise;
+    void main(){
+      vec3 eye=normalize(vEye),out_=normalize(vOut);
+      vec2 across=normalize(vec2(eye.z,-eye.x)+1e-5);
+      float side=dot(out_.xz,across),face=max(0.,dot(out_,eye));
+      // Height at which this ray crosses the axis, in units of the glass.
+      float rise=vRise-.3*face*eye.y;
+      float body=smoothstep(.13,.27,rise)*(1.-smoothstep(.45,.83,rise));
+      float flame=body*exp(-pow(side/(.1+.13*body),2.));
+      float soot=smoothstep(1.03,.52,vRise)*smoothstep(-.06,.13,vRise);
+      vec3 glass=vec3(.055,.0165,.0032)*(.34+.9*face*face)*soot;
+      gl_FragColor=vec4(wick*(glass+flame*vec3(.94,.55,.2)),1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`});
+
+const tins=[0xc9b79e,0xb8a58f,0xd6c8b4];
+export function burning(k,x,y,z,turn,size,tone) {
+  k.mats.chimney??=lit(k.mats.wick);
+  k.at(x,y,z,turn,()=>{
+    k.scan('lantern',0,0,0,0,{scale:size,tint:tins[tone%3]});
+    // It sits three millimetres out of true.
+    k.turned('chimney',0xffffff,.001*size,0,.0034*size,chimney,size,size,28);
+  });
+}
 
 // The same hurricane lamp is used at the gate, in the bedrooms and on the gallery.
-// The wick and point source share a position inside the wire cage; the chimney is glass.
+// The flame and the point source share the axis of the chimney.
 export function hurricane(k,x,y,z,power,range,always=false) {
   k.at(x,y,z,always?Math.PI/2:0,()=>{
-    k.cyl('iron',tin,0,.034,0,.129,.056,.9,20);
-    k.cyl('iron',brass,0,.087,0,.119,.058,.691,20);
-    k.cyl('iron',tin,0,.116,0,.089,.033,1.03,18);
-    k.cyl('iron',brass,0,.149,0,.043,.045,.63);
-    k.cyl('iron',tin,0,.155,.068,.018,.054);
-    k.ball('iron',brass,0,.181,.073,.046,.019,.037);
-    k.ball('glass',0xffcb78,0,.226,0,.19,.21,.19);
-    k.cyl('glass',0xffd9a9,0,.303,0,.085,.157,.691,16,true);
-    k.ball('wick',0xffb14e,0,.224,0,.084,.107,.076);
-    k.cyl('wick',0xffc36b,0,.276,0,.029,.086,.06,11);
-    for(const s of [-1,1]) k.ball('wick',0xfffee9,0,.223,.028*s,.037,.079,.029);
-    k.cyl('iron',tin,0,.383,0,.108,.068,.539,20);
-    k.cyl('iron',brass,0,.424,0,.067,.03,1.1,18);
-    k.cyl('iron',tin,0,.459,0,.089,.057,.343,18);
-    for(const s of [-1,1]) {
-      k.line('iron',tin,[[s*.087,.087,0],[s*.136,.138,0],[s*.129,.355,0],[s*.108,.391,0],[s*.052,.418,0]],.017);
-      k.line('iron',brass,[[s*.123,.351,0],[s*.149,.486,0],[s*.106,.594,0],[0,.659,0]],.006);
-      for(const a of [-1,1]) k.line('iron',tin,[[s*.062,.129,0],[0,.241,.098*a],[-s*.081,.368,0]],.004);
-    }
+    burning(k,0,0,0,2.4*Math.round(3*x+5*z+7*power),1.36,Math.round(4*power));
     light(k,0,.239,0,power,range,always);
     k.space.lights.at(-1).oil=true;
   });
@@ -32,8 +53,7 @@ export function hurricane(k,x,y,z,power,range,always=false) {
 
 export function porchLamps(k) {
   for(const z of [6.908,8.711]) {
-    k.beam('iron',tin,-1.237,2.838,z,-1.237,2.238,z,.011);
-    k.cyl('iron',brass,-1.237,2.277,z,.041,.072);
+    k.beam('iron',tin,-1.237,2.838,z,-1.237,2.115,z,.007);
     hurricane(k,-1.237,1.633,z,13.7,6.37,true);
   }
 }
@@ -50,7 +70,7 @@ export function refugeLamps(k,id) {
       k.box('oak',wood,0,y-.023,.221,.393,.046,.357);
       k.beam('iron',tin,0,y-.26,.118,0,y-.046,.371,.022,true);
       k.beam('iron',tin,0,y+.716,.091,0,y+.716,.337,.017);
-      k.beam('iron',tin,0,y+.716,.255,0,y+.63,.255,.011);
+      k.beam('iron',tin,0,y+.716,.255,0,y+.458,.255,.007);
       hurricane(k,0,y,.255,4.7,5.55);
     });
   }

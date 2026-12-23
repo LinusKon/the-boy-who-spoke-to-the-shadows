@@ -1,6 +1,9 @@
 import * as T from 'three';
 import {Batch,point,random,tau} from './mesh.js';
 import {Timber} from './carpentry.js';
+import {crumple,drift} from '../interior/form.js';
+import {hemp} from '../interior/sweep.js';
+import {smooth} from '../rules.js';
 
 const {sin,cos,abs}=Math;
 const up=point(0,1,0);
@@ -8,10 +11,28 @@ const up=point(0,1,0);
 function cord(batch,path,r,tint,sides=5) {
   batch.twig(path,path.map(()=>r),sides,tint,0,.46);
 }
-function loop(batch,x,y,z,w,d,r,tint) {
+// Real rope: the lay is measured in circumferences, whatever the thickness.
+function laid(batch,path,r,tint,sides=6) {
+  batch.twig(path,path.map(()=>r),sides,tint,0,tau*r);
+}
+function loop(batch,x,y,z,w,d,r,tint,draw=cord) {
   const path=[];
   for(let i=0;i<=36;i++)path.push(point(x+w*cos(i*tau/36),y,z+d*sin(i*tau/36)));
-  cord(batch,path,r,tint);
+  draw(batch,path,r,tint);
+}
+// Split oak, flat side out. Its two edges stay visible from inside a trap.
+function lath(batch,a,b,out,w,t,tint,shade=1) {
+  const along=point().subVectors(b,a).normalize(),side=point().crossVectors(out,along).normalize(),p=point(),n=point();
+  const len=a.distanceTo(b),shift=(a.x*3.1+a.y*7.7+a.z*1.3)%1;
+  for(const [u,v,U,V,light] of [[-1,1,1,1,1],[1,1,1,-1,.7],[1,-1,-1,-1,.55],[-1,-1,-1,1,.7]]) {
+    n.set(0,0,0).addScaledVector(out,u===-U?v:0).addScaledVector(side,u===U?u:0);
+    const k=batch.pos.length/3;
+    for(const e of [a,b])for(const [q,r] of [[u,v],[U,V]]) {
+      p.copy(e).addScaledVector(side,q*w*.5).addScaledVector(out,r*t*.5);
+      batch.vertex(p,n,shift+(q*w+r*t)*.7,e===a?shift:shift+len/.93,tint,light*shade);
+    }
+    batch.quad(k,k+1,k+3,k+2);
+  }
 }
 
 // A willow hamper: staves, alternately over/under weavers, a bound rim and two handles.
@@ -31,26 +52,26 @@ function hamper(batch,linen,x,y,z,color) {
     for(let i=0;i<=10;i++)handle.push(point(x+.342*sign,y+.4+sin(i*Math.PI/10)*.154,z+.108*cos(i*Math.PI/10)));
     cord(batch,handle,.019,0xf4d19e);
   }
-  // Clean pillow cases bunched in the hamper; the top one trails over the near rim.
-  for(let i=0;i<=24;i++)for(let j=0;j<=24;j++){
-    const u=i/24,v=j/24,a=Math.PI*(u-.5);
-    const phase=z*5,crease=.018*sin(33*u-7*v+phase)+.025*cos(13*v+19*u)+.013*sin(32*v+14*u);
-    const lip=Math.max(0,(v-.65)/.35),t=lip*lip;
-    const px=x+(.307-.117*t)*sin(a)+.042*t*sin(phase);
-    const pz=z+(-.203+.781*v-.189*t)*(.21+.79*cos(a))+.023*t*sin(23*u+phase);
-    const py=y+.417+(.121+.035*sin(6*u+phase))*sin(v*3.17)*cos(a)+crease-.211*t;
+  // Two armfuls straight off the line, pushed down with both hands. The upper
+  // one has slipped over the near rim and hangs by its own weight.
+  bundle(linen,x-.05,y+.4,z-.07,color===0xddd5bf?0x9fb0ae:0xe3d5b8,z*3+1,0);
+  bundle(linen,x+.035,y+.425,z+.045,color,z*5,1);
+}
+function bundle(linen,x,y,z,color,seed,spill) {
+  const n=46,heap=.115+.03*spill;
+  for(let i=0;i<=n;i++)for(let j=0;j<=n;j++){
+    const u=i/n,v=j/n,a=2*u-1,b=2*v-1;
+    // The square of cloth gathers towards the middle; its edges fold under.
+    const edge=Math.max(abs(a),abs(b)),round=Math.hypot(a,b)||1,pull=edge/round;
+    const rim=smooth(.7,1,edge),q=smooth(-.55,.75,a)*smooth(.1,.95,b)*spill;
+    const px=a*pull*.292+.03*drift(b*2.1,seed),pz=b*pull*.213+.028*drift(a*2.3,seed+4);
+    const ridge=crumple(a*3.1+seed,b*2.9,seed%17),fine=crumple(a*7.3,b*6.7+seed,seed%11+3);
+    const rise=heap*(1-edge**2.6)+.074*ridge*(1-.6*rim)+.021*fine+.028*drift(a*1.8,b*1.9+seed);
+    const over=q*rim+.35*q*smooth(.45,.8,edge),fall=over*over*.235;
     const k=linen.pos.length/3;
-    linen.vertex(point(px,py,pz),up,u,v,color,.78+.17*cos(a));
-    if(i&&j)linen.quad(k-26,k-25,k,k-1);
-  }
-  // A rolled towel tucked against the far handle; the spiral is visible
-  // on the ends of the roll, not painted onto the top sheet.
-  for(let i=0;i<=10;i++)for(let j=0;j<=24;j++){
-    const u=i/10,v=j/24,r=.023+.061*v+.009*cos(u*9+z),a=v*tau*1.8;
-    const p=point(x+(.424+.028*sin(a))*(u-.5),y+.537+sin(a)*r+.032*cos(4*u+z),z-.098+cos(a)*r);
-    const k=linen.pos.length/3;
-    linen.vertex(p,up,u,v,color===0xddd5bf?0xaab3a5:0xe6d6b9,.51+.49*v);
-    if(i&&j)linen.quad(k-26,k-25,k,k-1);
+    linen.vertex(point(x+px*(1+.2*over)+.02*over*sin(9*a+seed),y+rise*(1-.75*over)-.075*rim*(1-q)-fall,
+      z+pz*(1+.62*over)+.016*over*sin(13*a-seed)),up,u,v,color,(.58+.42*smooth(.0,.16,rise+.1*over))*(.8+.2*Math.min(1,2.2*ridge+.5+over)));
+    if(i&&j)linen.quad(k-n-2,k-n-1,k,k-1);
   }
 }
 
@@ -101,8 +122,8 @@ function cotton() {
   return material;
 }
 
-function laundry(group,space,field,mat) {
-  const r=random(73124),timber=new Batch(),cloth=new Batch(),pieces=[];
+function laundry(group,space,field,mat,manila) {
+  const r=random(73124),timber=new Batch(),lines=new Batch(),cloth=new Batch(),pieces=[];
   const tint=[0xf9f5e8,0xc3c4b0,0xede6ce,0xfffbf1,0xfbf0db,0xe7dcc2,0xb9c6c8,0xece4cb];
   for(const [x,z0,span,drop] of [[159.45,49.84,8.8,.225],[162.19,50.76,8.92,.294]]) {
     const z1=z0+span,y0=field.height(x,z0)+2.43,y1=field.height(x,z1)+2.38;
@@ -112,20 +133,20 @@ function laundry(group,space,field,mat) {
       const z=z0+span*j/44;
       rope.push(point(x,line(z),z));
     }
-    cord(timber,rope,.012,0xe1bc84,6);
+    laid(lines,rope,.0065,0xd9c49a,5);
     for(const z of [z0,z1]) {
       const y=field.surface(x,z),top=line(z);
       timber.beam(point(x,y-.15,z),point(x,top+.132,z),.109,.136,0xd6bd9c,1,.007);
       timber.beam(point(x-.33,top-.09,z),point(x+.33,top-.09,z),.102,.105,0xc9ae91);
-      for(let i=-2;i<=2;i++)loop(timber,x,top+.019*i,z,.096,.087,.012,0xffcd95);
+      for(let i=-2;i<=2;i++)loop(lines,x,top+.0135*i,z,.079,.086,.0065,0xd9c49a,laid);
       for(const side of [-1,1]){
         timber.beam(point(x,top-.422,z),point(x+side*.275,top-.127,z),.042,.049,0xb4986c,1,.004);
         const stud=point(x+side*.131,top-.088,z-.065);
         cord(timber,[stud,point(stud.x,stud.y,z+.066)],.013,0x836752,6);
       }
       const end=z===z0?1:-1;
-      cord(timber,[point(x+.097,top,z),point(x+.116,top-.092,z+.092*end),point(x+.077,top-.156,z+.098*end),
-        point(x+.049,top-.243,z+.127*end),point(x+.1,top-.326,z+.137*end)],.012,0xebbd8c);
+      laid(lines,[point(x+.083,top,z),point(x+.116,top-.092,z+.092*end),point(x+.077,top-.156,z+.098*end),
+        point(x+.049,top-.243,z+.127*end),point(x+.1,top-.326,z+.137*end)],.0065,0xd9c49a);
       space.block(x-.06,y-.1,z-.072,x+.06,top+.132,z+.072);
       field.shade(x,z,.65,.83);
     }
@@ -182,7 +203,7 @@ function laundry(group,space,field,mat) {
     space.block(x-.33,y,z-.24,x+.33,y+.46,z+.24);
     field.shade(x,z,.96,.93);
   }
-  timber.add(group,mat.wood);
+  timber.add(group,mat.wood);lines.add(group,manila,false);
   load.add(group,fabric).geometry.computeVertexNormals();
   const mesh=cloth.add(group,fabric),geom=mesh.geometry;
   const pos=geom.attributes.position,uv=geom.attributes.uv;
@@ -241,7 +262,7 @@ function oar(wood,rig,p,q,turn) {
 }
 // The strakes follow one loft from the fine bow to a squared transom. Hull, knees,
 // seats, net supports and collision all use the same section profile.
-function boat(group,space,field,mat) {
+function boat(group,space,field,mat,manila) {
   const r=random(43606),wood=new Timber(),rig=new Batch(),skins=new Batch(),net=new Batch();
   const x0=202.28,z0=55.52,len=5.61,base=field.surface(205,55.52)+.85;
   const breadth=u=>.055+.92*(1-(1-u)**3.61)*(1-.41*u**3);
@@ -344,15 +365,15 @@ function boat(group,space,field,mat) {
   for(const s of [-1,1])rig.beam(tie(s*.053,0,s*.029),tie(s*.068,.113,s*.04),.039,.039,0x726048);
   rig.twig([tie(-.164,.12,-.087),tie(-.075,.104,-.04),tie(.075,.104,.04),tie(.164,.12,.087)],
     [.009,.028,.028,.009],8,0xb99571);
-  cord(net,[ring[8],point(x0-.116,eye.y-.039,eye.z+.114),sect(.037,.719,1,.072),sect(.085,.825,1,.079),
-    tie(-.124,-.005,.009),tie(-.081,.079,-.027),tie(.086,.074,.018),tie(.066,.063,.067)],.016,0xf6c88a,6);
+  laid(net,[ring[8],point(x0-.116,eye.y-.039,eye.z+.114),sect(.037,.719,1,.072),sect(.085,.825,1,.079),
+    tie(-.124,-.005,.009),tie(-.081,.079,-.027),tie(.086,.074,.018),tie(.066,.063,.067)],.0105,0xd4bb8c);
   const coils=[];
   for(let i=0;i<=60;i++) {
     const a=tau*i/20,v=(1-cos(a))*.5;
     coils.push(tie(.061+.152*sin(a)+.036*v,.078-v*(.603+.0017*i),.069+.058*sin(a)+.011*cos(2*a)+.0016*i));
   }
   coils.push(tie(.122,-.094,.18),tie(.185,-.292,.198),tie(.168,-.512,.19),tie(.22,-.778,.206));
-  cord(net,coils,.013,0xd8ab75,5);
+  laid(net,coils,.0105,0xd4bb8c);
   for(const u of [.23,.51,.81])wood.beam(sect(u,.72,-1,-.012),sect(u,.72,1,-.012),.32,.054,0xe0c199,1,.008);
   for(const u of [.24,.77]) {
     const x=x0+len*u,z=center(u),y=field.surface(x,z),top=base+curve(u)-.04;
@@ -388,11 +409,11 @@ function boat(group,space,field,mat) {
       const i=seed+j*sign;
       if(i>=0&&i<=24)strand.push(meshPoint(i,j));
     }
-    if(strand.length>1)cord(net,strand,.0071,0xf0d8b1,4);
+    if(strand.length>1)laid(net,strand,.0038,0xb09c7c,4);
   }
   for(let j=1;j<20;j++)for(let i=j%2;i<25;i+=2) {
     const a=meshPoint(i,j);
-    net.twig([point(a.x,a.y-.016,a.z),a,point(a.x,a.y+.016,a.z)],[.006,.015,.006],4,0xf8d29f);
+    net.twig([point(a.x,a.y-.016,a.z),a,point(a.x,a.y+.016,a.z)],[.004,.0095,.004],4,0xbba684);
   }
   for(const j of [0,20]) {
     const border=[];
@@ -404,13 +425,13 @@ function boat(group,space,field,mat) {
           [.012,.046,.054,.054,.043,.012],9,i%2?0xfbc475:0xbd5638);
         const u=.258+.476*(i/24)+.028*sin(i*.22);
         const rail=sect(u,1,1);
-        cord(net,[a,point(rail.x,rail.y+.076,rail.z),sect(u,.94,1,-.069),sect(u,.84,1,-.121)],.009,0xddb97b);
+        laid(net,[a,point(rail.x,rail.y+.076,rail.z),sect(u,.94,1,-.069),sect(u,.84,1,-.121)],.0055,0xb5a07b,4);
       }else if(j===20&&i%2===0&&i<24){
         const b=meshPoint(i+.57,j);
         rig.twig([a,a.clone().lerp(b,.14),a.clone().lerp(b,.86),b],[.012,.024,.024,.012],6,0x888780);
       }
     }
-    cord(net,border,.015,0xc0996a);
+    laid(net,border,.0085,0xc3ab80);
   }
   // Split-cane funnel traps with a narrow inward throat.
   for(const [x,z,a,lift] of [[209.88,54.99,.37,.32],[210.74,55.48,-.22,.32],[210.17,55.18,.14,.88]]) {
@@ -418,18 +439,19 @@ function boat(group,space,field,mat) {
     const trap=(u,v,w)=>point(x+sin(a)*u+cos(a)*v,y+w,z+cos(a)*u-sin(a)*v);
     for(let i=0;i<25;i++) {
       const t=i*tau/25,c=cos(t),s=sin(t);
-      wood.beam(trap(-.56,c*.31,s*.31),trap(.56,c*.31,s*.31),.042,.032,0xdeae78,r(.7,1.2));
-      cord(net,[trap(.56,c*.31,s*.31),trap(.22,c*.08,s*.08)],.008,0xae9a76,4);
+      const grey=r(.7,1.2);
+      lath(wood,trap(-.56,c*.306,s*.306),trap(.56,c*.306+r(-.006,.006),s*.306),point(cos(a)*c,s,-sin(a)*c),.036,.011,i%4===1?0xd9c8ab:i%4?0xf0d2a4:0xc7b08c,grey);
+      laid(net,[trap(.56,c*.31,s*.31),trap(.22,c*.08,s*.08)],.0042,0xa8987a,4);
     }
     // Cane hoops brace the funnel and close the blind end of the trap.
     for(const t of [0,.35,.72]){
       const band=[],rad=.08+.23*t;
       for(let i=0;i<=20;i++)band.push(trap(.22+.34*t,rad*cos(i*tau/20),rad*sin(i*tau/20)));
-      cord(net,band,t?.008:.014,0xc89b65,4);
+      laid(net,band,t?.0045:.0085,0xb39d77,4);
     }
     for(let i=-4;i<=4;i++){
       const dx=i*.061,h=Math.sqrt(.31**2-dx**2);
-      wood.beam(trap(-.541,dx,-h),trap(-.541,dx,h),.031,.021,0xc79861);
+      lath(wood,trap(-.541,dx,-h),trap(-.541,dx,h),point(-sin(a),0,-cos(a)),.032,.01,0xd8bd92);
     }
     if(lift>.5){
       const lead=[];
@@ -439,7 +461,7 @@ function boat(group,space,field,mat) {
         lead.push(trap(.159*cos(t),v,Math.sqrt(.338**2-v*v)+.001*i));
       }
       lead.push(trap(.3,-.11,.337),trap(.45,-.236,.262),trap(.476,-.339,.075),trap(.481,-.349,-.112));
-      cord(net,lead,.012,0xe3bb7e,5);
+      laid(net,lead,.0085,0xcdb486,5);
       rig.twig([trap(.483,-.348,-.092),trap(.483,-.346,-.14),trap(.482,-.344,-.221),trap(.482,-.344,-.263)],
         [.012,.046,.046,.009],8,0xcc6238);
     }
@@ -452,11 +474,12 @@ function boat(group,space,field,mat) {
   }
   space.block(209.46,base-.92,54.38,211.16,base+.32,56.06);
   wood.add(group,mat.sawn);
-  net.add(group,new T.MeshLambertMaterial({vertexColors:true,map:mat.bark.map,color:new T.Color(3,3,3)}),false);
+  net.add(group,manila,false);
   rig.add(group,new T.MeshStandardMaterial({map:mat.wood.map,color:new T.Color(3.4,3.4,3.4),roughness:.57,vertexColors:true}));
 }
 
 export function yards(group,space,field,mat) {
-  boat(group,space,field,mat);
-  return laundry(group,space,field,mat);
+  const manila=hemp(1);
+  boat(group,space,field,mat,manila);
+  return laundry(group,space,field,mat,manila);
 }

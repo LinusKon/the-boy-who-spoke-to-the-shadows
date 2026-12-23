@@ -26,8 +26,8 @@ function clearance(space){
   };
 }
 
-export function makeGun(scene,space,mats){
-  const single=heirloom(mats),double=heirloom(mats,fisher),grip=hands(mats);
+export function makeGun(scene,space,mats,scans){
+  const single=heirloom(mats,scans),double=heirloom(mats,scans,fisher),grip=hands(mats);
   const {light,lens,shells,hulls}=fieldKit(mats);
   const barrelTip=new T.Vector3(),forward=new T.Vector3(0,0,-1),flashTip=new T.Vector3();
   const pose=new T.Vector3(),probe=new T.Vector3();
@@ -47,7 +47,7 @@ export function makeGun(scene,space,mats){
   gun.body.visible=false;
   function update(g,view,headQuaternion,xr){
     const s=g.gun,time=g.time,dt=Math.max(0,Math.min(.11,time-last));last=time;
-    const visible=s.out&&!g.hidden&&!g.travel&&!g.building&&!g.reading&&g.phase!=='caught'&&g.phase!=='lost';
+    const visible=s.out&&!s.busy()&&g.phase!=='caught'&&g.phase!=='lost';
     const twin=s.kind==='fisher',next=twin?double:single;
     if(visible){
       if(gun!==next||!gun.body.visible){
@@ -58,7 +58,7 @@ export function makeGun(scene,space,mats){
       const t=s.loading?time-s.reloadAt:-1,age=time-s.fireAt;
       const draw=age>=0&&age<.54||s.loading?0:smooth(.32,0,time-drawAt);
       const closing=s.loadCount===2?t-.97:t;
-      const kick=age>=0&&age<.54?smooth(0,.051,age)*smooth(.34,.051,age)-.105*smooth(.14,.3,age)*smooth(.54,.3,age):0;
+      const kick=s.recoil;
       const side=twin?(s.rightShot?1:-1):1;
       const inspect=smooth(.01,.57,t)*smooth(2.7,2.15,closing),ads=tracked?0:s.ads*(1-inspect);
       let base=tracked?xr.hand:headQuaternion;
@@ -89,15 +89,15 @@ export function makeGun(scene,space,mats){
       const reach=tracked?.52:1;
       if(!tracked)pose.x=mix(pose.x,.153,tucked);
       pose.y-=(.136*tucked+.009*weight+.006*press+.16*draw)*reach;
-      pose.z+=(.263*tucked-.008*press+.066*draw)*reach+kick*(twin?.055:.042);
+      pose.z+=(.263*tucked-.008*press+.066*draw)*reach+kick*(tracked?.054:twin?.088:.079)*(1-tucked);
       body.position.copy(pose).applyQuaternion(base).add(eye);
       if(tracked)body.position.add(xr.handOffset);
-      const lift=(tracked?0:pitch)+(twin?.219:.174)*kick+.14*inspect-.28*sprint-.044*weight+.062*snap-.42*draw*reach;
-      const turn=(tracked?0:yaw)+side*.026*kick+(.75*inspect+.035*press)*reach+.4*sprint;
-      const cant=(tracked?0:(-.12+.025*stride)*(1-ads))-.36*inspect+side*.038*kick-.31*sprint+.048*weight-.034*press-.26*draw*reach;
+      const lift=(tracked?0:pitch)+(twin?.371:.326)*kick+.14*inspect-.28*sprint-.044*weight+.062*snap-.42*draw*reach;
+      const turn=(tracked?0:yaw)+side*.034*kick+(.75*inspect+.035*press)*reach+.4*sprint;
+      const cant=(tracked?0:(-.12+.025*stride)*(1-ads))-.36*inspect+side*.072*kick-.31*sprint+.048*weight-.034*press-.26*draw*reach;
       angles.set(mix(lift,-1.32,tucked),turn,cant-.28*tucked);
       body.quaternion.setFromEuler(angles).premultiply(base);
-      lens.material.emissiveIntensity=g.lamp?4:0;
+      lens.material.emissiveIntensity=4*g.beam;
       animate(gun,grip,shells,s,t,closing,kick);
       forward.set(0,0,-1).applyQuaternion(barrel.quaternion).applyQuaternion(body.quaternion);
       barrelTip.set(0,0,gun.muzzle).add(gun.tube.position).applyQuaternion(barrel.quaternion)

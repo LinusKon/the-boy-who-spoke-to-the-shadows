@@ -6,7 +6,10 @@ import {build} from 'vite';
 const target = 'assets/local/spiel/Backwater.html';
 const {output} = await build({
   mode: 'portable', envDir: false,
-  build: {write: false, copyPublicDir: false, modulePreload: false}
+  // KTX2Loader resolves the decoder next to Three. Keep both URLs inside
+  // the module on file://; the web build emits the same pair as hashed assets.
+  build: {write: false, copyPublicDir: false, modulePreload: false,
+    assetsInlineLimit: path => /\/basis_transcoder\.(?:js|wasm)$/.test(path) ? true : undefined}
 });
 const entry = output.find(file => file.fileName === 'index.html');
 const style = output.find(file => file.fileName.endsWith('.css'));

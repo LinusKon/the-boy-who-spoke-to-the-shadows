@@ -4,19 +4,43 @@ import {clues} from './heron.js';
 // position. The subtitle points follow a single, uninterrupted recording.
 const letter=[
   [0,'Oh shit.'],
-  [1.77,'Set your traps before dark.'],
-  [3.88,'Find a place to hide.'],
-  [5.56,'The boy speaks to the shadows.'],
-  [7.8,'Last night one answered… in my voice.'],
-  [11.12,'That’s strange. That’s my handwriting.']
+  [1.8,'“I taught my shadow how to speak.'],
+  [4.7,'Now I must hide, and it must seek.'],
+  [8.25,'Set traps. Stay still. Keep out of sight.'],
+  [12.1,'It wears my voice till morning light.'],
+  [15.05,'And if you hear me at the door…'],
+  [17.15,'it isn’t me.'],
+  [18.45,'Not anymore.”'],
+  [20.8,'That’s… that’s my handwriting.']
 ];
+// The last couplet is still wet. It comes up under his eyes as he gets there.
+export const lastLines=[15.5,3.4];
 const lines={
-  letter:[14.1],
-  cord:[3.65,'Twine… I could string it across a door.'],
-  can:[3.24,'Hang these on a wire. I’d hear it coming.'],
-  wedge:[2.62,'These might hold a door shut.'],
-  flour:[3.37,'Flour. I could see its tracks.'],
-  flash:[4.05,'One of Dad’s flash cubes. Bright enough to blind it.'],
+  letter:[23.45],
+  shoes:[4.1,'Those are my shoes. Why are my shoes out here?'],
+  paper:[4.95,'“Boy missing a third night.” But… I’m right here.'],
+  mirror:[2.2,'Why can’t I see myself?'],
+  scared:[3.25,'Oh God! Oh God!'],
+  weak:[3,'No, no, not out here. Stay on.'],
+  cell:[3.63,'Still sealed. Might fit my flashlight.'],
+  deadwire:[2.2,'Someone cut the wire.'],
+  answer:[4.13,'Hello? Hello? Is anybody there?'],
+  lineverse:[6.03,clues.line],
+  gone:[1.75,'It was right behind me.'],
+  lookback:[2.3,'Don’t look back. Don’t look back!'],
+  coming:[1.55,'It’s still coming!'],
+
+  thatwas:[2.1,'That was my voice.'],
+  dawn:[3.95,'The sun’s up. Where’s my shadow?'],
+  watched:[3.5,'I keep feeling like… something’s watching me.'],
+  quiet:[1.97,'I think it’s gone.'],
+  cord:[4.95,'Mom’s clothesline. One knot at each end… ankle high.'],
+  can:[3.16,'Hear that? I could hang these on a string.'],
+  wedge:[4.51,'Grandpa used these to keep the doors open. I need them shut.'],
+  flour:[5.43,'Look at that. A handprint in the flour. Too long to be mine.'],
+  flash:[5.9,'Dad saved these for birthdays. One flash… right in its eyes.'],
+  bell:[3.08,'There. I’ll hear every step now.'],
+  mouse:[3,'Run that way, little guy. I’ll go this way.'],
   drop:[3.52,'One step… and all that comes down.'],
   wire:[2.33,'Remember where you put that.'],
   knocker:[2.86,'Let it hear that instead of me.'],
@@ -24,15 +48,15 @@ const lines={
   closet:[3.67,'See that crack? I could watch it from inside.'],
   under:[3.05,'I could fit under there. Just.'],
   hay:[2.65,'I could bury myself in that.'],
-  water:[4.4,'One hollow reed. I could stay under for hours.'],
+  water:[4.28,'One end just above the water. Keep dead still.'],
   perch:[2.88,'From up here, I’d see it coming.'],
-  shells:[3.87,'Four left. Why are there so many empties?'],
+  shells:[4.52,'All those empty shells. What was Dad shooting at?'],
   lock:[3.84,'Shit. Padlock. What does that say?'],
-  riddle:[7.02,clues.cabinet],
+  riddle:[6.53,clues.cabinet],
   rush:[3.27,'Shit. Where’s the gun? Think!'],
   key:[2.21,'That’s the same bird.'],
   keyHome:[2.62,'Got it. Back to the washhouse. Hurry.'],
-  case:[5.48,'Another lock. '+clues.case],
+  case:[7.81,'Another lock. '+clues.case],
   copper:[3.42,'A brass fish. Like the one on that case.'],
   double:[3.37,'Two barrels. One for each eye.'],
   trip:[2.88,'It fell! Bought me a few seconds.'],
@@ -55,14 +79,14 @@ export class Thoughts {
   said=new Set();
   constructor(game){this.g=game;}
   reset(){
-    this.said.clear();this.line=this.next=this.spot=null;this.at=this.until=this.check=0;
+    this.said.clear();this.line=this.next=this.spot=this.sight=this.porch=null;this.at=this.until=this.check=0;
   }
   interrupt(){
     if(this.line){
       if(this.line==='letter'&&!this.g.recognized)this.said.delete('letter');
       this.g.emit('quiet');
     }
-    this.line=this.next=null;this.until=0;
+    this.line=this.porch=this.next=null;this.until=0;
   }
   get caption(){
     if(this.line==='letter'){
@@ -89,6 +113,27 @@ export class Thoughts {
     const g=this.g;
     return g.time<this.until||g.replyAt>=0||g.time<g.replyUntil||g.playingUntil>g.time&&!g.recorder;
   }
+  // Looks round and there is nothing there. Or there is a hand on a corner.
+  haunted(h,t){
+    const g=this.g;
+    if(!h.ambush||g.hidden)return;
+    if(h.ambush.amount>.53&&!this.said.has('scared')&&h.ambush.seen>.06){
+      g.flinch=t;this.once('scared',true);return;
+    }
+    if(!this.said.has('gone')&&t-h.vanishedAt>.7&&t-h.vanishedAt<8&&!this.busy&&
+      g.scratch.subVectors(h.vanished,g.eye).normalize().dot(g.look)>.86&&g.space.ray(g.eye,h.muzzle)<.98)this.once('gone');
+  }
+  // A handful of things in the world mean something to him. He has to face
+  // them, close by, with nothing in between, for as long as it takes to see.
+  look(t){
+    const g=this.g;let found=null;
+    for(const s of g.space.sights){
+      if(this.said.has(s.id)||g.eye.distanceToSquared(s)>s.reach**2||s.front&&g.eye.z<s.z+s.front)continue;
+      if(g.scratch.subVectors(s,g.eye).normalize().dot(g.look)>.9&&g.space.ray(g.eye,s)>.9){found=s;break;}
+    }
+    if(found!==this.sight){this.sight=found;this.seen=t;}
+    if(found&&t-this.seen>.45&&!this.busy)this.once(found.id);
+  }
   discover(place){
     const g=this.g;
     if(g.shelters.has(place))return;
@@ -100,7 +145,27 @@ export class Thoughts {
   }
   tick(){
     const g=this.g,h=g.hunter,t=g.time;
-    if(this.line==='letter'&&t-this.at>=letter.at(-1)[0])g.recognized=true;
+    if(this.line==='letter'&&!g.recognized&&t-this.at>=letter.at(-1)[0]){
+      g.recognized=true;
+      // A reply on the porch, not a forced camera turn or a spawn. Never
+      // swing the door on a reader who has moved away or into the doorway.
+      const door=g.space.doors.find(d=>d.id==='farm.kitchen.@Veranda');
+      if(door&&!door.broken&&g.reading&&g.phase==='sunset'&&g.player.distanceToSquared(door)<13){
+        g.setDoor(door,false,false);
+        if(!door.open){this.porch=door;this.knock=t+2.73;this.answer=this.knock+1.08;}
+      }
+    }
+    const d=this.porch;
+    if(d){
+      if(d.open||d.broken||g.phase!=='sunset'||g.player.distanceToSquared(d)>20)this.porch=null;
+      else if(t>=this.answer){
+        g.emit('mimic',{x:d.x-.21,y:d.y+1.42,z:d.z},{line:'inside'});
+        g.note('“Let me in. It’s only me.”',3);g.replyUntil=g.messageUntil;
+        this.porch=null;
+      }else if(t>=this.knock){
+        g.emit('knuckle',{x:d.x,y:d.y+1.1,z:d.z});this.knock=Infinity;g.replyUntil=this.answer;
+      }
+    }
     if(t>=this.until){
       const leftOnLock=this.line==='lock'&&!g.gun.key;
       this.line=null;
@@ -109,25 +174,41 @@ export class Thoughts {
     if(t<this.check)return;
     this.check=t+.12;
     const danger=g.phase==='night'&&(h.visible||g.tension>.48);
+    this.haunted(h,t);
     if(this.next&&(t>=this.expires||danger))this.next=null;
     if(this.next&&!this.busy)this.once(this.next);
     if(!this.busy&&!this.said.has('scratched')&&g.atMarks)this.once('scratched');
     if(g.phase==='night'){
       const gap=g.player.distanceToSquared(h.feet);
       if(g.hidden&&!h.proof&&g.holding&&gap<63&&!this.said.has('still'))this.once('still',true);
-      if(danger&&g.run&&g.speed>4&&h.mode==='hunt'&&gap<28**2&&!this.said.has('run'))this.once('run',true);
+      if(danger&&g.run&&g.speed>4&&h.mode==='hunt'&&gap<28**2){
+        if(!this.said.has('run')){this.once('run',true);this.fled=t;}
+        else if(!this.busy&&t-this.fled>14&&gap<11**2)this.once('lookback');
+      }
       if(!this.busy){
         const a=g.gun;
-        if(g.hidden&&g.hidden===h.blind&&h.sniff>1.3&&h.sniff<3.4)this.once('noticed');
+        if(g.hidden&&g.hidden===h.blind&&h.sniff>1.3&&h.sniff<3.4){
+          // This time the whisper comes *through* the door. The hunter
+          // knows the boy's words, not his location: do not call hear().
+          if(!this.said.has('mimic')){
+            this.said.add('mimic');
+            g.emit('mimic',h.muzzle,{line:'out'});g.note('“It’s gone. You can come out now.”',2.6);
+            g.replyUntil=g.messageUntil;this.once('thatwas');
+          }else this.once('noticed');
+        }
         else if((h.trap==='can'||h.trap==='drop')&&t-h.trapAt<4.4&&h.stun>0&&h.stun<1.1&&gap<21**2&&
           g.scratch.subVectors(h.muzzle,g.eye).normalize().dot(g.look)>.74&&h.clearLine(g.eye,h.muzzle,1))this.once('gave');
+        else if(a.hits===1&&h.stun<=0&&t-a.hitAt<12&&t-a.hitAt>2.2&&!this.said.has('coming'))this.once('coming');
         else if(!a.taken&&(a.box||a.read||a.caseRead)&&this.said.has('run')&&g.survived>24&&h.stun<.1&&
           !g.hidden&&g.exertion>.61&&g.run&&danger&&gap<30**2)this.once('rush');
       }
     }
-    if(g.run||g.hidden||g.reading||g.travel||g.building||danger||g.time<5||!g.recognized&&g.phase!=='night'){
-      this.spot=null;return;
+    if(g.run||g.hidden||g.reading||g.travel||g.building||danger||g.time<5){
+      this.spot=this.sight=null;return;
     }
+    this.look(t);
+    if(!this.busy&&g.phase==='sunset'&&g.trace[0].count>0&&t-g.trace[0].at>2&&g.readAt<0)this.once('watched');
+    if(!g.recognized&&g.phase!=='night'){this.spot=null;return;}
     const target=g.interaction();
     const spot=target?.type==='hide'?target.v:null;
     if(spot!==this.spot){this.spot=spot;this.since=t;}

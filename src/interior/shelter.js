@@ -1,10 +1,14 @@
 import {folded,rag} from './belongings.js';
+import {burrow} from './burrow.js';
 import {stack} from './haystack.js';
 import {barnDetails} from './stable.js';
-import {slidingDoors} from './shutters.js';
-import {hem,slot,stop} from './cover.js';
+import {clothes,shelves} from './closet.js';
+import {doors} from './shutters.js';
+import {underbed} from './underbed.js';
+import {slot,stop} from './cover.js';
 import {creases,crumple,drift,gather} from './form.js';
 import {smooth} from '../rules.js';
+import {settled} from './sweep.js';
 
 const pi=Math.PI, brass=0xbd9054, walnut=0x764929, honey=0xb68653;
 
@@ -68,16 +72,16 @@ export function wardrobe(k,id,south,china=false) {
         }
       }
     } else {
-      k.beam('iron',brass,.12,1.888,.31,w-.12,1.888,.31,.024);
-      for(let i=0;i<6;i++) {
-        const a=i<3?.184+i*.143:w-.184-(i-3)*.143;
-        k.line('iron',brass,[[a,1.88,.31],[a,1.76,.31],[a,1.62,.126],[a,1.62,.556],[a,1.76,.31]],.009);
-        k.drape([0x394345,0x826b4a,0xc1a586][i%3],12,9,(u,v)=>[a+.036*Math.sin(u*18+v),1.702-v*(1.266-i%3*.087)-.205*Math.abs(u-.5),.113+u*.448]);
-      }
       // Look past the jamb towards the bedroom threshold, not into the facing wall.
       const look=k.house==='mill'?-.405:south?-.259:id==='linen.cupboard1'?-.18:0;
-      const hide=refuge(k,id,'Wardrobe','closet',x,1.337,d-.177,d+.59,-.177*Math.tan(look),look);
-      k.detail(()=>slidingDoors(k,hide,x,d));
+      // Sit back from the boards; the line of sight still passes through the
+      // same seam, with room to lean to either side of it with both eyes.
+      const depth=.255,seam=x-.002;
+      const hide=refuge(k,id,'Wardrobe','closet',x,1.337,d-depth,d+.59,seam-x-depth*Math.tan(look),look);
+      k.detail(()=>{
+        const louvred=id.startsWith('linen');
+        (louvred?shelves:clothes)(k,hide,w,d,h);doors(k,hide,seam,d,louvred);
+      });
     }
   });
 }
@@ -302,27 +306,10 @@ export function bed(k,id,single) {
       },'linen',.15,.55);
       k.panel('print',0xf8e8c4,1.246,top(1.246,1.193)[1]+.011,1.193,.21,.284,-.389,-pi/2,6);
     }
-    k.soft('linen',0x492f21,.343,.072,1.38,.111,.136,.294,0,-.29);
     const turn=k.house==='farm'?.572:.834;
     const hide=refuge(k,id,'Under the bed','bed',x,.176,1.814,2.676,0,turn);
-    // An inner dust ruffle hangs below the quilt. A tugged-up section reveals
-    // the threshold at an angle. The curled rug edge closes the gap below.
-    const z=2.123,peek=x+(z-1.814)*Math.tan(turn);
-    for(const s of [-1,1]) {
-      k.drape(0x87765f,49,5,(u,v)=>[x+s*(x-.024+.016*Math.sin(u*79+v)),.434-v*.421,.043+2.108*u],'linen',2.108,.42);
-      stop(k,x+s*(x-.024),.2,1.08,.026,.4,2.08);
-    }
-    k.drape(0x998266,36,5,(u,v)=>[w*u,.42-v*.409,.082+.022*Math.cos(u*46+v)],'linen',w,.42);
-    stop(k,x,.2,.082,w,.4,.023);
-    hem(k,quilt,w,.377,(u,v)=>{
-      const a=u*w, pinch=1/(1+((a-peek)/.169)**8);
-      return [a,.404-v*(.385-.229*pinch+.008*Math.sin(28*a)),z+.017*Math.sin(a*45+1.24*v)-.011*v*pinch];
-    });
-    k.drape(0x846450,42,9,(u,v)=>{
-      const a=v*pi;
-      return [w*u,.014+.105*Math.sin(a)+.008*Math.sin(26*u),2.126-.089*Math.cos(a)];
-    },'ticking',w,.291);
-    slot(k,hide,peek,.176,z,.29,.102,0,w,0,.39);
+    // The rooms after this one keep the lots they were planned with.
+    settled(k,15,()=>underbed(k,hide,w,turn));
   }
 }
 
@@ -339,6 +326,7 @@ export function hay(k,id,hide) {
   k.block(x,1.239,.525,1.55,.465,1.05);
   const spot=refuge(k,id,'Haystack','hay',x,.851,.812,1.64);
   slot(k,spot,x,.851,1.044,.148,.084,0,1.55,.698,1.01,.034);
+  k.detail(()=>burrow(k,spot,room));
   stop(k,x,.851,.369,1.55,.314,.099);
   for(const s of [-1,1])stop(k,x+s*.534,.851,.713,.48,.314,.641);
 }

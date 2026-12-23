@@ -1,14 +1,14 @@
 import { places } from './atlas.js';
 import { fetchAsset } from './assets.js';
-import { makeScore } from './score.js';
-import { rimStrike, strikes } from './tins.js';
-import { impact, prepareImpacts } from './impacts.js';
+import { makeScore, pressure } from './score.js';
+import { strikes } from './tins.js';
+import { impact } from './impacts.js';
 import { PREP, smooth } from './rules.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const shores = [places.jetty, places.water, places.reed];
-const beds = ['day', 'night', 'abend', 'lauschen'];
+const beds = ['day', 'night', 'morning'];
 const target = (param, value, time, glide = .065) => param.setTargetAtTime(value, time, glide);
 
 function position(node, p) {
@@ -25,20 +25,20 @@ async function file(name) {
 
 // Very short, asymmetric wood-wall returns. Keep the direct signal intact for localization.
 function reflections(ctx) {
-  const ir = ctx.createBuffer(2, Math.ceil(.68 * ctx.sampleRate), ctx.sampleRate);
+  const ir = ctx.createBuffer(2, Math.ceil(.16 * ctx.sampleRate), ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const data = ir.getChannelData(ch);
-    let last = 0;
-    for (let i = Math.round(.021 * ctx.sampleRate); i < data.length; i++) {
-      last = .6 * last + rand(-1, 1);
-      data[i] = last * .017 * Math.exp(-9.6 * i / ctx.sampleRate);
-    }
+
     for (const ms of [9, 17, 26, 39, 53, 82, 108, 147]) {
       data[Math.round((ms + rand(0, 3)) * ctx.sampleRate / 1000)] += .32 * Math.exp(-ms / 74);
     }
   }
   return ir;
 }
+
+// The same thoughts are gasped on the run, said aloud, or barely breathed.
+const shouted=new Set(['run','second','rush','trip','lookback','coming','gone','scared']);
+const whispered=new Set(['still','noticed','scratched','deadwire','weak','thatwas']);
 
 export async function makeSound(space) {
   const cuts = await (await file('cuts.json')).json();
@@ -52,7 +52,7 @@ export async function makeSound(space) {
   let ctx, master, limiter, ir, world, air, outdoor, reflection, roomSend, score, cues, music = 1;
   let loops = [], ear = null, paused = true, volume = 1, revision = 0, reel = null;
   let speechUntil = 0, tapeId = 0, innerId = 0, nextBreath, nextThroat, nextWind, nextBank, nextBird, held, foot, nextFlex, mixTick;
-  let huntedUntil, nextPass, lastRange, lastMix, hush, wasUnder;
+  let huntedUntil, nextPass, lastRange, lastMix, hush, wasUnder, nextPulse, lastLook, lastShock, nextWail;
 
   // Only opening cues compete with graphics at startup. Decode at the first
   // gesture, then fetch night & dawn; leave cassette audio until first play.
@@ -115,7 +115,8 @@ export async function makeSound(space) {
       src.buffer = buffer;
       const bus = gain(0, i < 2 ? outdoor : score);
       src.connect(bus);
-      src.start();
+      if(i===2){src.loopStart=1;src.loopEnd=19;}
+      src.start(0,i===2?1:0);
       loops[i] = {src, level: bus.gain};
       mixTick = 0;
     });
@@ -142,7 +143,7 @@ export async function makeSound(space) {
       limiter.connect(gain(.8, ceiling));
       ceiling.connect(master);
       ir = reflections(ctx);
-      prepareImpacts(ctx, buffers, cuts);
+
       rasp = Float32Array.from({length:513}, (_, i) => Math.tanh(2.55*(i/256-1))*.81);
       mouth = ctx.createAnalyser();
       mouth.fftSize = waveform.length;
@@ -151,7 +152,7 @@ export async function makeSound(space) {
       decode('contact');
       decode('detail');
       decode('sundown');
-      decode('dry-rot');
+      for(const name of ['lintel','wire','nails'])decode(name);
       startBeds();
     }
     paused = false;
@@ -173,13 +174,15 @@ export async function makeSound(space) {
     tapeId++;
     ear = reel = null;
     speechUntil = 0;
-    held = nextFlex = nextPass = huntedUntil = 0;
+    held = nextFlex = nextPass = nextWail = huntedUntil = 0;
+    lastLook = lastShock = -Infinity;
     lastRange = lastMix = 0;
     hush = wasUnder = false;
     foot = 1;
     mixTick = 0;
     nextBreath = .5;
     nextThroat = .1;
+    nextPulse=0;
     nextWind = 2;
     nextBird = .6;
     nextBank = .2;
@@ -275,7 +278,7 @@ export async function makeSound(space) {
       return;
     }
     const bus = gain(level);
-    const voice = {bus, level, sources: [], follow: opts.follow, answer: opts.answer, breath: opts.breath, carry: opts.carry};
+    const voice = {bus, level, sources: [], follow: opts.follow, answer: opts.answer, breath: opts.breath, carry: opts.carry, hand:opts.hand};
     let travel = 0, output = opts.breath || opts.dry ? limiter : world;
     if (point) {
       voice.point = {x: point.x, y: point.y + (opts.ground ? .09 : 0), z: point.z};
@@ -314,7 +317,7 @@ export async function makeSound(space) {
     let input = bus;
     if (opts.duration) {
       input = gain(1, bus);
-      input.gain.setValueAtTime(1, start + opts.duration - .075);
+      input.gain.setValueAtTime(1, start + opts.duration - (opts.release ?? .075));
       input.gain.linearRampToValueAtTime(0, start + opts.duration);
     }
     let remaining = layers.length;
@@ -363,7 +366,7 @@ export async function makeSound(space) {
         // leaves time to hear the heel before the board answers under it.
         const roll = running ? rand(.014, .032) : rand(.048, .084);
         if (!crouch) layers.push([running ? 'runner' : 'heel', .85, rate]);
-        layers.push(['wood', 1, rate, crouch ? 0 : roll]);
+        layers.push([crouch?'tip':'wood', 1, rate, crouch ? 0 : roll]);
         if (ctx.currentTime >= nextFlex) {
           layers.push(['flex', rand(.28, .53), rand(.81, 1.12), roll + rand(.03, .102)]);
           nextFlex = ctx.currentTime + rand(.72, 1.56);
@@ -371,7 +374,7 @@ export async function makeSound(space) {
       } else {
         // Tile takes already contain both strikes. Soft earth and gravel need
         // the dull compression of a sole underneath the surface recording.
-        layers.push([surface === 'corn' ? 'grass' : surface, 1, rate]);
+        layers.push([surface==='corn'||surface==='grass' ? crouch?'leaf':'grass' : surface, 1, rate]);
         if (surface === 'corn') {
           play(null, weight * .54, [['corn', 1, rand(.84, 1.18)]], {side:-foot * rand(.43, .78)});
         }
@@ -387,10 +390,11 @@ export async function makeSound(space) {
     const hard = surface === 'wood' || surface === 'tile';
     const pace = Math.min(1, speed / 5.7);
     const rear = limb.startsWith('H');
+    const catchWeight = limb==='VR'?.58+.49*smooth(4,7,speed):.58;
     // The foreclaws meet the ground before the palm. The trailing pads carry
     // the load, scraping backwards at lift. One panner per animated paw.
     const layers = [[surface, hard ? .53 : .74, rand(.72, .91)],
-      ['pad', rear ? 1 : .58, rand(.78, 1.04), rear ? .003 : .022]];
+      ['pad', rear ? 1 : catchWeight, rand(.78, 1.04), rear ? .003 : .022]];
     if (hard || surface === 'gravel') {
       layers.push(['talon', rear ? .38 : .67, rand(.8, 1.12)],
         [hard?'skitter':'talon', hard?.54+.22*pace:rear?.29:.51, rand(.8, 1.02), rand(.014, .028)]);
@@ -402,10 +406,10 @@ export async function makeSound(space) {
   }
 
   function tins(kind, point, rate) {
-    if (!buffers.has('rim')) {
-      const rim = rimStrike(ctx);
-      buffers.set('rim', rim);
-      cuts.rim = ['rim', [[0, rim.duration * 1000]]];
+    if(kind==='bell'||kind==='mouse'){
+      const layers=kind==='bell'?[['rim',.81,1.57],['rim',.42,1.64,.048],['rim',.34,1.57,.097]]:
+        [['torch',.9,1.34],['rim',.62,.92,.024],['deck',.6,1.28,.21],['torch',.88,1.42,.34],['rim',.39,1.14,.46]];
+      play(point,kind==='mouse'?.92:1,layers,{spatial:true,ground:kind!=='bell'});return;
     }
     if (kind === 'lure') {
       // A spring-driven wooden hammer, not the little bright loose rims
@@ -445,6 +449,14 @@ export async function makeSound(space) {
     if (!ctx || paused || kind === 'stopTape' || kind === 'quiet') return;
     const rate = rand(.92, 1.07);
     switch (kind) {
+      case 'wader':
+        play(point,.58,[['water',.59,1.13,.45],['cloth',.87,.65,.53],
+          ['cloth',.61,.71,1.13],['cloth',.32,.66,1.74]],{spatial:true,nature:true});
+        break;
+      case 'unseen':
+        play(point,.64,[['wood',.57,rate*.93],['knock',.35,.76],['pad',.61,rate,.04],
+          ['drop',.24,.85,.21],['lips',.16,.78,.327]],{spatial:true,ground:true});
+        break;
       case 'step': case 'claw':
         feet(point, options, kind === 'claw');
         break;
@@ -454,6 +466,12 @@ export async function makeSound(space) {
       case 'door':
         play(point, .77, [[options.open ? 'open' : 'close', 1, rate]], {spatial:true});
         break;
+      case 'change':
+        play(null,.65,[['change']],{dry:true,hand:true,side:-.12});break;
+      case 'telephone':
+        play(point,.61,[['telephone']],{spatial:true});break;
+      case 'deadLine':
+        play(point,.96,[['deadLine']],{carry:true,spatial:true});break;
       case 'torch':
         play(null, .31, [['torch', 1, rate]], {dry:true});
         break;
@@ -501,7 +519,7 @@ export async function makeSound(space) {
           : [['water', .78, 1.18], ['drop', .52, rate, .14], ['drop', .33, 1.43, .37]]);
         break;
       case 'paper':
-        play(null,.44,[['cloth',.86,1.38],['corn',.34,1.31,.17]],{dry:true});
+        play(null,.43,[['paper',1,rate]],{dry:true});
         break;
       case 'snare':
         play(point,.98,[['cloth',.82,rate],['branch',.63,.86,.11],['drag',.55,1.07,.16],
@@ -516,7 +534,23 @@ export async function makeSound(space) {
       case 'latch': case 'click': case 'fire': case 'pellets':
         impact(kind, point, options, rate, play);
         break;
-      case 'brush': case 'can': case 'lure':
+      case 'looseStone': case 'looseBoard': case 'looseGlass': case 'looseChain': {
+        const steps = kind==='looseStone' ? [['stone',1,rate],['stone',.5,1.22*rate,.151],['gravel',.36,.99,.31]] :
+          kind==='looseBoard' ? [['board',1,rate],['flex',.58,.79,.168]] :
+          kind==='looseGlass' ? [['shard',1,rate],['shard',.41,1.07,.164]] :
+          [['chain',1,rate],['chain',.32,1.38,.37]];
+        play(point,.91*options.weight,steps,{spatial:true,ground:true});
+        break;
+      }
+      case 'twig':
+        play(point,.84*options.weight,[['branch',1,rate],['knock',.29,1.75,.04]],{spatial:true,ground:true});
+        break;
+      case 'looseTin':
+        play(point,.84*options.weight,
+          [['rim',.92,.87],['can',.31,rate],['rim',.52,.84,.173],['rim',.33,.86,.342]],
+          {spatial:true,ground:true});
+        break;
+      case 'brush': case 'can': case 'lure': case 'bell': case 'mouse':
         tins(kind, point, rate);
         break;
       case 'flash':
@@ -578,9 +612,10 @@ export async function makeSound(space) {
           break;
         }
         if (kind === 'wound') {
-          nextThroat = 2.42;
-          play(point, .85, [['cry', 1, 1.17*rate, .094], ['chatter', .49, .84, .35]],
-            {follow:true, spatial:true, carry:true, rasp:true});
+          nextThroat=4.41;
+          nextWail=ctx.currentTime+14;
+          play(point,1.26,[['chatter',.42,.83,.259],['wail',1,.97,.634]],
+            {spatial:true,carry:true,rasp:true});
           break;
         }
         if (kind === 'sniff') {
@@ -592,8 +627,29 @@ export async function makeSound(space) {
           play(point,.89,layers,{follow:true,spatial:true,rasp:true,duration:options.second?1.94:1.26});
           break;
         }
-        const attack = kind === 'attack';
-        const range = !attack && ear ? distance(ear.eye, point) : 0;
+        if(kind==='attack'){
+          // A caught player's ears are already inside the strike. Never let
+          // panner flight time, occlusion or the chase score blunt the cut.
+          for(const v of active)if(v.breath||v.hand)silence(v);
+          target(score.gain,0,ctx.currentTime,.006);
+          target(world.gain,.07,ctx.currentTime,.012);
+          play(null,1.04,[['grab'],['sink',1,1,.405]],{dry:true});
+          if(music)play(null,1.32*music,[['highBow'],['lowBow',1.08,1,.405]],{dry:true});
+          play(null,1.12,[['lunge',.87,1.16],['lips',.48,.71],['cry',.49,.87,.32],['chatter',.34,.72,.05]],
+            {dry:true,side:.16,rasp:true,duration:1.47});
+          break;
+        }
+        const range = ear ? distance(ear.eye, point) : 0;
+        // A fresh sighting out in the open. Carry the same torn vowel as
+        // a wound, but not its long falling tail. Keep the slit quiet.
+        if (range >= 13 && ctx.currentTime >= nextWail) {
+          const duration = range > 23 ? 2.74 : 1.78;
+          nextThroat = duration + .17;
+          nextWail = ctx.currentTime+14;
+          play(point, .89, [['wail',1,rate*(range>23?.87:1.09)]],
+            {follow:true, spatial:true, carry:true, rasp:true, duration, release:.54});
+          break;
+        }
         if (range > 23) {
           // Breaking its stare across a field carries further than breathing
           // over a hiding place. Keep travel time, obstruction and head motion.
@@ -602,33 +658,41 @@ export async function makeSound(space) {
           break;
         }
         nextThroat = 2;
-        const throat = attack
-          ? [['lunge',.83,.975], ['lips', .62, .65], ['pad', .81, .54, .075], ['chatter', .33, .72, .12]]
-          : [['chatter', .88, rate], ['drag', .48, .72], ['snarl', .85, rate, .095]];
-        play(point, attack ? 1.21 : .84, throat, {follow:true, spatial:true, carry:true, rasp:true});
+        play(point,.84,[['chatter',.88,rate],['drag',.48,.72],['snarl',.85,rate,.095]],
+          {follow:true,spatial:true,carry:true,rasp:true});
         break;
       }
       case 'dawn':
         play(null, .53, [['gust', .58, .9], ['chirp', .78, 1.02, .24], ['chirp', .55, .96, 3.86]]);
-        play(null, .85, [['morning', 1, 1, .85]], {dry:true, speech:true});
         break;
       case 'thought':{
         const id=options.id;
-        const urgent=id==='run'||id==='second'||id==='rush'||id==='trip';
-        const whisper=id==='still'||id==='noticed'||id==='scratched';
+        const urgent=shouted.has(id),whisper=whispered.has(id);
         play(null,whisper?.63:urgent?.98:.87,[['mind.'+id]],
           {inner:innerId,dry:true,speech:true,double:id==='letter'?.155:urgent?.21:.062});
         break;
       }
-      case 'warning': case 'call':
-        play(null, .85, [[kind==='call'&&options.urgent?'panic':kind]],
-          {inner:innerId,dry:true, speech:true, double:kind==='call'?.24:.14});
+      case 'warning':
+        play(null, .85, [['warning']], {inner:innerId,dry:true, speech:true, double:.14});
+        break;
+      case 'call':
+        play(null, .95, [[options.line]], {inner:innerId,dry:true, speech:true, double:.24});
+        break;
+      // His own voice, from the other side of a door.
+      case 'mimic':
+        play(point,1.12,[[options.line],[options.line,.3,.84,.046]],
+          {follow:options.line==='out',spatial:true,answer:true,speech:true,double:.43});
         break;
       case 'answer': {
         const near=ear&&distance(ear.eye,point)<9.5;
-        play(point, near?.79:1.3, [[near?'near':'answer']], {follow:options.follow !== false, spatial:true, answer:true, speech:true, double:.33});
+        play(point, near?.86:1.35, [[options.line||(near?'near':'answer')]], {follow:options.follow !== false, spatial:true, answer:true, speech:true, double:.33});
         break;
       }
+      // Four nails find an edge, one after another, and settle on it.
+      case 'nails':
+        play(point,.62,[['talon',.8,.86],['talon',.64,.95,.104],['talon',.7,.82,.217],['talon',.5,1.03,.291],
+          ['drag',.3,.62,.42],['lips',.2,.66,.71]],{spatial:true});
+        break;
       case 'tape':
         play(options.handheld ? null : point, .74, [[options.id]], {tape:tapeId, spatial:true, double:.26});
         mixTick = 0;
@@ -677,6 +741,24 @@ export async function makeSound(space) {
     const quiet = night && !!s.hide;
     const ending = g.phase === 'caught' || g.phase === 'slain';
     const drop = quiet && (now < huntedUntil || s.holding);
+    // Auditory exclusion at the end of a chase. It is never a proximity
+    // warning for an unseen stalker behind a wall. Claws remain positioned;
+    // dry pulse, breath and both strikes bypass the narrowing world mix.
+    const clear=night&&s.monster&&lastRange<42&&space.ray(s.eye,s.monster)>.992;
+    const near=pressure(g.hunter,lastRange,clear);
+    const close=hunt&&!quiet&&clear?smooth(5.4,2.18,lastRange):0;
+    // A bow speaks on a sudden visual encounter, never on a hidden approach.
+    // An uninterrupted chase or wiggling a door cannot retrigger the sting.
+    if(clear&&near&&!quiet&&
+      (s.monster.x-s.eye.x)*s.forward.x+(s.monster.z-s.eye.z)*s.forward.z+
+      (s.monster.y-s.eye.y)*s.forward.y>.87*lastRange){
+      if(music&&hunt&&lastRange>=2.8&&lastRange<8.2&&now-lastLook>2.5&&now-lastShock>15){
+        lastShock=now;
+        play(null,.69*music,[['highBow',1,.964]],{dry:true,duration:.81});
+      }
+      lastLook=now;
+    }
+    target(world.gain,g.phase==='caught'?.07:1-.88*close,now,close?.046:.153);
     if ((quiet && !hush) || ending) {
       for (const v of active) if (v.breath) silence(v);
       nextBreath = 1.86;
@@ -685,16 +767,16 @@ export async function makeSound(space) {
     target(air.frequency, water ? 780-1200*g.dip : hidden ? 3270 : 19000, now, water?.026:.062);
     target(outdoor.frequency, s.room ? 1360 : 17400, now, .23);
     target(roomSend.gain, s.room ? .62 : .063, now, .14);
-    // Only take away the beds and the child's own breath. At the bottom of
+    // In cover, take away only the beds and the child’s breath. At the bottom
     // the dip a claw or a sniff on the other side of the door is still real.
-    target(ambience.gain, ending ? .03 : drop ? .043 : quiet ? .21 : 1-still, now, quiet||ending?.045:.21);
-    const bed = ending ? 0 : drop ? .014 : quiet ? .093 : water ? .33 : hidden ? .68 : 1;
+    target(ambience.gain, ending ? .03 : drop ? .043 : quiet ? .21 : (1-still)*(1-.82*close), now, quiet||ending?.045:.21);
+    const bed = ending ? 0 : drop ? .014 : quiet ? .093 : water ? .33 : hidden ? .68 : 1-.985*close;
     target(score.gain, music*duck*bed, now, quiet||ending?.029:talking||hunt?.048:.23);
-    cues.update(s, danger, hunt);
+    cues.update(s,near,hunt);
     if (loops[0]) target(loops[0].level, (1-s.night)*.44*duck*insulate, now, .72);
     if (loops[1]) target(loops[1].level, s.night*.22*duck*insulate, now, .72);
     if (loops[2]) target(loops[2].level, returning ? .116*(1-s.night) : 0, now, .88);
-    if (loops[3]) target(loops[3].level, hunt ? 0 : .14*danger, now, .37);
+
     for (const v of active) if (v.pan) acoustics(v, false);
   }
 
@@ -730,6 +812,17 @@ export async function makeSound(space) {
     const g = s.game;
     if (g.phase !== 'sunset' && g.phase !== 'night') return;
     const tube = g.under && g.tube;
+    // Holding his breath silences the lungs, not the pulse in his ears.
+    // It follows effort, never a hidden hunter's coordinates.
+    nextPulse-=dt;
+    if(g.night>.78&&nextPulse<=0){
+      const effort=Math.max(smooth(.42,.94,s.exertion),.61*smooth(.63,1,s.tension));
+      if(effort>.018){
+        const rate=.96+.176*effort;
+        play(null,.56*effort,[['pulse',1,rate]],{dry:true});
+        nextPulse=.75-.322*effort;
+      }
+    }
     if (s.holding || g.under && !tube) {
       if (!held) for (const voice of active) if (voice.breath) silence(voice);
       held += dt;
@@ -781,14 +874,20 @@ export async function makeSound(space) {
   function update(dt, s) {
     if (!ctx || paused) return;
     ear = s;
-    const listener = ctx.listener;
-    position(listener, s.eye);
-    listener.forwardX.value = s.forward.x;
-    listener.forwardY.value = s.forward.y;
-    listener.forwardZ.value = s.forward.z;
-    listener.upX.value = s.up.x;
-    listener.upY.value = s.up.y;
-    listener.upZ.value = s.up.z;
+    const listener = ctx.listener, { eye, forward, up } = s;
+    if (listener.positionX) {
+      position(listener, eye);
+      listener.forwardX.value = forward.x;
+      listener.forwardY.value = forward.y;
+      listener.forwardZ.value = forward.z;
+      listener.upX.value = up.x;
+      listener.upY.value = up.y;
+      listener.upZ.value = up.z;
+    } else {
+      // Firefox exposes AudioParams on panners, but methods on the listener.
+      listener.setPosition(eye.x, eye.y, eye.z);
+      listener.setOrientation(forward.x, forward.y, forward.z, up.x, up.y, up.z);
+    }
     mixTick -= dt;
     if (mixTick <= 0 || wasUnder !== s.game.under || hush !== (s.game.phase === 'night' && !!s.hide)) {
       mix(s);

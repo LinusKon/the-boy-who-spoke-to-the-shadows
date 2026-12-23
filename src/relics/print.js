@@ -1,11 +1,13 @@
 import * as T from 'three';
 import {heron} from '../armory/heron.js';
 import {fish} from '../armory/fish.js';
+import {verse} from '../workbench.js';
 
 // A short, impatient hand, drawn the same way on every platform. Coordinates
 // are pen widths; the x-height is ten, with six above and below the line.
 const hand={
-  E:[10,'M10 -5L1 -5L1 10L10 9M1 2L8 2'],L:[10,'M1 -6L1 10L10 9'],
+  D:[11,'M1 -6L2 10M-1 -5C13 -9 14 10 0 10'],E:[10,'M10 -5L1 -5L1 10L10 9M1 2L8 2'],
+  H:[11,'M1 -6L1 10M10 -7L9 10M0 3L11 1'],L:[10,'M1 -6L1 10L10 9'],'’':[2,'M2 -7L0 -3'],
   O:[12,'M7 -6C-1 -6 -3 10 5 10C13 10 14 -6 7 -6'],W:[17,'M0 -5L4 10L9 -4L12 10L17 -5'],
   ',':[4,'M2 9Q2 12 -1 14'],
   I:[8,'M0 -5L7 -6M4 -5L3 10M0 10L7 10'],T:[11,'M-1 -5Q6 -6 12 -5M6 -5L5 10'],
@@ -58,7 +60,7 @@ function ink(c,rand,text,limit=244){
 // A rough plan seen from the water: slats in perspective, posts, a lamp,
 // the steps, and a second pass in pencil under the end board.
 function sketch(c,rand){
-  c.save();c.translate(0,306);
+  c.save();c.translate(84,411);c.scale(.81,.64);
   c.strokeStyle='#352722eb';c.lineWidth=3;
   c.stroke(new Path2D(`M50 124 Q210 75 464 118 T914 115
     M395 23L149 209L147 233L794 248L798 215L589 24Z
@@ -134,7 +136,7 @@ export function finishes(mats,clues){
   const note=(text,h,limit,illustrate)=>print(960,h,c=>{
     paper(c,rand,text,h,limit);
     illustrate?.(c,rand);
-  },{side:T.DoubleSide});
+  },{name:'weaponClue',side:T.DoubleSide});
   const die=draw=>print(256,256,c=>{
     c.fillStyle='#fff1bd';draw(c,128,128,244);
   },{alphaTest:.39,roughness:.33,metalness:.39});
@@ -156,7 +158,7 @@ export function finishes(mats,clues){
   const address=print(312,104,c=>{
     c.fillStyle='#f5dca5';c.fillRect(0,0,312,104);
     c.translate(-18,-44);ink(c,rand,'Stables');
-  });
+  },{name:'weaponClue'});
   const glass=mats.glass.clone();glass.opacity=.32;glass.metalness=.27;
   // A wiped centre with haze at the glazing bars, faint scratches and a
   // couple of broad glints across the pane. Preserve the enamel relief.
@@ -179,9 +181,16 @@ export function finishes(mats,clues){
   }
   glass.map=new T.CanvasTexture(wipe);
   glass.emissive.set(0x566266);
-  return {...mats,metal,emblem:die(heron),fish:die(fish),carton,address,glass,
+  const benchNote=print(960,366,c=>{
+    paper(c,rand,'',366);
+    c.translate(36,4);c.scale(.55,.72);
+    for(const line of verse){ink(c,rand,line.replace('…',','),510);c.translate(0,104);}
+  },{name:'workbenchNote',side:T.DoubleSide});
+  const lineNote=note(clues.line,530);
+  lineNote.color.setHex(0xbda78f); // Left in the rain; hold the ink under a close beam.
+  return {...mats,metal,emblem:die(heron),fish:die(fish),carton,address,glass,benchNote,lineNote,
     barnNote:note(clues.shells,504),washNote:note(clues.cabinet,459,219),
-    caseNote:note(clues.case,644,199,sketch)};
+    caseNote:note(clues.case,644,241,sketch)};
 }
 
 export function pinned(k,mat,w,h){

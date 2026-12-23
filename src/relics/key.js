@@ -1,24 +1,13 @@
 import * as T from 'three';
 
-const gold=0xf2bd62,patina=0x8f5728,edge=0xffe399;
+
 const ring=new T.TorusGeometry(.034,.0045,7,28),flat=new T.Quaternion();
 
-// Reuse the same bow, medallion and worn bit when the key is in the escutcheon.
+// Align the shafts and bits, not the bounds of the dangling ribbon or string.
+// The hanging key and the key in the cylinder share the same insertion axis.
 export function key(k,mark='emblem'){
-  k.stamp(ring,'metal',gold,0,0,0,1,1,1,flat);
-  for(const s of [-1,1]){
-    k.line('metal',patina,[[0,-.035,0],[s*.024,-.036,0],[s*.035,-.021,0],[s*.034,0,0]],.003);
-    k.ball('metal',edge,s*.034,0,0,.011);
-    k.panel(mark,0xffdf8e,0,-.006,s*.005,.048,.048,s<0?Math.PI:0);
-  }
-  k.at(0,-.006,0,0,()=>{
-    k.cyl('metal',gold,0,0,0,.027,.008,1,26);
-    k.cyl('metal',0x533421,0,0,0,.024,.009,1,26);
-  },Math.PI/2);
-  k.cyl('metal',gold,0,-.088,0,.006,.105,1,12);
-  for(const y of [-.036,-.041,-.052,-.105,-.11,-.139]) k.cyl('metal',y===-.041?patina:edge,0,y,0,.009,.004);
-  k.box('metal',gold,.009,-.125,0,.011,.022,.008);
-  for(const y of [-.118,-.133])k.box('metal',gold,.019,y,0,.012,.008,.008);
+  if(mark==='fish')k.scan('fisher-key',-.02655,.0297,.0207,3.1373,{rx:-.2606,rz:-3.1249,scale:.995});
+  else k.scan('brass-key',-.01896,-.077,-.035,1.0095,{rx:.9611,rz:.3029,scale:.873});
 }
 
 function tie(k){

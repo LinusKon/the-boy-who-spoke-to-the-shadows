@@ -1,5 +1,7 @@
 import {DoubleSide, Euler, MeshStandardMaterial, PlaneGeometry, Quaternion} from 'three';
 import {random} from '../land/mesh.js';
+import {drift} from './form.js';
+import {rope,settled} from './sweep.js';
 
 const pi=Math.PI, spin=new Quaternion(), axes=new Euler();
 const cutouts=[];
@@ -20,126 +22,209 @@ export function chaff(k,tile,c,x,y,z,w,h,yaw=0,tilt=0,turn=0) {
 export function litter(k,x,z,r,n) {
   for(let i=0;i<n;i++) {
     const a=k.rand()*pi*2, d=Math.sqrt(k.rand())*r, w=.21+.55*k.rand();
-    chaff(k,2+i%4,i%3?0xf9dfbd:0xb9a176,x+d*Math.cos(a),.011+.009*k.rand(),z+d*Math.sin(a),w,w*.49,k.rand()*pi,-pi/2);
+    chaff(k,i%5===4?4+i%2:2+i%2,[0xe9dab2,0xb7a578,0xcdbd90][i%3],x+d*Math.cos(a),.011+.009*k.rand(),z+d*Math.sin(a),w,w*(i%5===4?.36:.42),k.rand()*pi,-pi/2);
   }
 }
 
-// Six patches share one deformation field; the cord follows the same surface.
-// Geometry is scratch space only. Workshop copies it into the level's PBR batch.
-const faces=[new PlaneGeometry(1,1,12,5),new PlaneGeometry(1,1,12,6),new PlaneGeometry(1,1,6,5)];
-const tones=[0xffefd9,0xddcea9,0xf8e7b9,0xbcad8d,0xe4d7b7];
+// Atlas of assets/interior/bale.py: 1.35 m along the bale, then it repeats.
+// Rows are the knife-cut side, the flat of a flake, and the folded tops.
+const span=1.35, seams=[0,.087,.197,.307,.416,.524,.608,.693,.786,.873,.953,1.048,1.157,1.263];
+const strips={cut:[.7275,.9965],end:[.4517,.7207],fold:[.0034,.4448]};
+const tones=[0xfff8ea,0xece0c8,0xf7f0d6,0xd8cfb6,0xe9e2c4,0xdccbab];
+const across=[-1,-.84,-.5,0,.5,.84,1], upright=[-1,-.76,.12,.8,1];
 
-// Baler teeth shear the ends in uneven flakes. Each handful has a dark
-// compressed root, several split stems and a torn tuft at the shoulder.
-// Keep this independent of the room's bale-count / hide placement stream.
-function brokenEnds(k,surface,rand) {
-  for(const side of [-1,1]) {
-    for(let i=0;i<5;i++) {
-      const y=-1.83+i*.89+rand(-.16,.16),z=rand(-2,2),fall=rand(-.43,.43);
-      const cut=rand(.043,.097);
-      k.drape(i%2?0xd3b487:0xf4d995,4,1,(u,v)=>{
-        const t=side*(u-.5);
-        const [x,h,d]=surface(side*6,y+fall*t+.59*(v-.5),z*.39+3.99*t);
-        return [x+side*(cut*v*(.59+.31*Math.sin(u*19+z))-.024),
-          h+.024*Math.sin(u*13+i)*v,d];
-      },'straw',.736,.145);
-      const [x,h,d]=surface(side*6,y,z);
-      chaff(k,2+i%4,0xf2d6a8,x+side*.029,h,d,.42,.194,side*(pi*.5+rand(-.23,.23)),rand(-.28,.36),fall);
-      for(let j=0;j<2;j++) {
-        const dy=rand(-.086,.079),dz=rand(-.225,.225),tip=rand(.046,.093);
-        k.drape(j?0xa27a42:0xf2cf87,1,2,(u,v)=>[
-          x+side*(v*tip-.015),h+dy*v+.009*(u-.5)*(1-.8*v)+.022*Math.sin(v*pi),d+v*dz+.007*u
-        ],'linen',.008,.19);
-      }
-    }
-    for(let j=0;j<5;j++) {
-      const x=rand(-5.1,5.1),y=rand(-1.8,1.79);
-      const [a,b,c]=surface(x,y,side*3);
-      // A few creased lengths caught under the twine break the smooth
-      // silhouette without filling the air with crossing alpha cards.
-      const dx=rand(.111,.242)*Math.sign(x),dy=rand(-.061,.086);
-      k.drape(j%2?0xc28b4a:0xeecd85,1,2,(u,v)=>[
-        a+dx*v,b+dy*v+.007*u*side*Math.sign(x)*(1-v*.83),c+side*(.049*Math.sin(pi*v)+.038*v-.021+.005*u)
-      ],'linen',.008,.22);
-    }
+const patches=new Map();
+function patch(nx,ny) {
+  const key=nx*64+ny;
+  if(!patches.has(key)) {
+    const g=new PlaneGeometry(1,1,nx,ny);
+    g.userData.tone=new Float32Array((nx+1)*(ny+1));
+    patches.set(key,g);
   }
+  return patches.get(key);
+}
+// Loose hay drawn over a form. Same strips, laid anywhere along them.
+export function thatch(k,color,nx,ny,point,strip,width,height,start=0) {
+  const g=patch(nx,ny),{position,uv}=g.attributes,[lo,hi]=strips[strip],rise=Math.min(1,height/(span*(hi-lo)));
+  for(let j=0,i=0;j<=ny;j++) for(let l=0;l<=nx;l++,i++) {
+    const [x,y,z,light=1]=point(l/nx,j/ny);
+    position.setXYZ(i,x,y,z);g.userData.tone[i]=light;
+    uv.setXY(i,start+l/nx*width/span,hi-(hi-lo)*rise*j/ny);
+  }
+  g.computeVertexNormals();
+  k.stamp(g,'bale',color,0,0,0,1,1,1,spin.identity());
 }
 
-function bale(k,w,h,d,tied) {
-  const seed=k.rand()*49, tint=tones[Math.floor(k.rand()*tones.length)];
-  function surface(x,y,z) {
-    const u=x/6,v=y/2.5,t=z/3;
-    const end=u**8, top=v**8, front=t**8;
-    const dent=tied?.039*Math.max(0,1-Math.abs(Math.abs(x)-3)):0;
-    const fold=.019*Math.sin(x*2.13+v+t+seed)+.014*Math.sin(y*3.1-z*4.7+x+seed);
-    const split=.025*Math.sin(y*3.16+z*.76+seed)*end;
-    return [u*(w*.5-.04*(top+front)+fold*.75+split)+.017*v*Math.sin(seed),
-      v*(h*.5-.039*(end+front)-dent+fold)+.017*Math.sin(seed+u*3)*t,
-      t*(d*.5-.043*(end+top)-dent+fold)+.025*v*Math.cos(seed*4)];
+// A real three-wire bale: about 1.06 x .52 x .36 m, some ninety pounds. The
+// plunger leaves a dozen flakes; each stands a little proud of its seam, and
+// the twine has cut into the two ends. `show` names the faces that can be seen.
+function bale(k,rand,l,w,h,show,{tied=true,color=tones[Math.floor(rand(0,tones.length))]}={}) {
+  const start=rand(0,span),marks=[0];
+  for(let turn=0;turn*span<l+span;turn++) for(const s of seams) {
+    const x=s+turn*span-start;
+    if(x>.034&&x<l-.034) marks.push(x);
   }
-  for(let face=0;face<3;face++) for(const sign of [-1,1]) {
-    const g=faces[face],{position,uv}=g.attributes;
-    const nx=face===2?6:12, ny=face===1?6:5;
-    const du=k.rand(),dv=k.rand();
-    for(let j=0,i=0;j<=ny;j++) for(let l=0;l<=nx;l++,i++) {
-      const a=l-nx/2,b=ny/2-j;
-      const p=face===0?surface(a*sign,b,sign*3):face===1?surface(a,sign*2.5,-b*sign):surface(sign*6,b,-a*sign);
-      position.setXYZ(i,...p);
-      uv.setXY(i,du+(face===2?-p[2]:p[0])*.96+.021*Math.sin(seed+b*1.48),
-        dv+(face===1?-p[2]:p[1])*1.53+.043*Math.sin(a*1.4+seed+b*.31));
+  marks.push(l);
+  const cols=[];
+  for(let i=0;i<marks.length;i++) {
+    if(i) {
+      const wide=marks[i]-marks[i-1];
+      cols.push({x:(marks[i]+marks[i-1])/2,seam:0,out:rand(-.007,.009)*Math.min(1,wide*11),up:rand(-.006,.008),light:rand(.9,1.08)});
+    }
+    const edge=i===0||i===marks.length-1;
+    cols.push({x:marks[i],seam:edge?0:1,edge,out:rand(-.003,.003),up:0,light:edge?.95:.62});
+  }
+  const last=cols.length-1,phase=rand(0,40),bow=rand(-.013,.013),lean=rand(-.012,.012);
+  // Columns run along the bale; b goes across it and c upwards, both -1 to 1.
+  const form=(i,b,c)=>{
+    const {x,seam,out,up,edge}=cols[i],u=2*x/l-1;
+    const side=b*b*b*b*b*b,lid=c*c*c*c*c*c,corner=side*lid;
+    const cord=tied?Math.exp(-(((Math.abs(b)-.5)*w/.047)**2)):0;
+    const swell=edge?.021*(1-b*b)*(1-c*c)-.013*cord*(1-lid)-.012*(side+lid)-.01*corner:0;
+    return [x-l/2+Math.sign(u)*swell+lean*c+.006*drift(b*2.1+phase,c*1.7),
+      c*(h/2+(up-.011*seam)*lid-.012*corner-(edge?.011*lid:0)-(.012+(edge?.012:0))*cord*lid)+.006*drift(x*4+phase,b*1.8),
+      b*(w/2+(out-.012*seam)*side-.012*corner-(edge?.012*side:0))+bow*(1-u*u)+.007*drift(x*3.1,phase+c)];
+  };
+  const face=(nx,ny,at,tex,light,normal)=>{
+    const g=patch(nx,ny),{position,uv,normal:nor}=g.attributes;
+    for(let j=0,i=0;j<=ny;j++) for(let m=0;m<=nx;m++,i++) {
+      position.setXYZ(i,...at(m,j));uv.setXY(i,...tex(m,j));g.userData.tone[i]=light(m,j);
     }
     g.computeVertexNormals();
-    // Duplicate edge vertices keep independent UVs on the sheared end grain,
-    // but share their shoulder normal to avoid a hard crease at every seam.
-    for(let j=0,i=0;j<=ny;j++) for(let l=0;l<=nx;l++,i++) {
-      if(l&&j&&l<nx&&j<ny) continue;
-      const a=l===0?-1:l===nx?1:0, b=j===0?1:j===ny?-1:0;
-      const normal=g.attributes.normal;
-      if(face===0) normal.setXYZ(i,a*sign,b,sign);
-      else if(face===1) normal.setXYZ(i,a,sign,-b*sign);
-      else normal.setXYZ(i,sign,b,-a*sign);
+    // Neighbouring faces keep their own strip of the atlas but share the
+    // roundness of the shoulder between them.
+    for(let j=0,i=0;j<=ny;j++) for(let m=0;m<=nx;m++,i++) {
+      if(m&&j&&m<nx&&j<ny) continue;
+      const [x,y,z]=normal(m===0?-1:m===nx?1:0,j===0?1:j===ny?-1:0);
+      nor.setXYZ(i,nor.getX(i)+x,nor.getY(i)+y,nor.getZ(i)+z);
     }
-    k.stamp(g,'straw',face===1&&sign<0?0x85755f:tint,0,0,0,1,1,1,spin.identity());
+    k.stamp(g,'bale',color,0,0,0,1,1,1,spin.identity());
+  };
+  const along=x=>(start+x)/span;
+  const wide=across.length-1,tall=upright.length-1;
+  for(const s of [-1,1]) if(show.includes(s>0?'front':'back')) {
+    const [lo,hi]=strips[s>0?'cut':'fold'],reach=s>0?hi-lo:h/span,from=lo+rand(0,hi-lo-reach),flip=rand()<.5;
+    face(last,tall,(m,j)=>form(s>0?m:last-m,s,-upright[j]),
+      (m,j)=>[along(cols[s>0?m:last-m].x),from+reach*(flip?.5+upright[j]/2:.5-upright[j]/2)],
+      (m,j)=>cols[s>0?m:last-m].light*(j===tall?.74:j===0?1.04:1),(e,t)=>[e*s*.9,t*.9,0]);
   }
-  if(tied) brokenEnds(k,surface,random(k.seed));
-  for(const side of [-1,1]) {
-    const n=tied?7:3;
-    for(let i=0;i<n;i++) {
-      const x=(i+k.rand())/n-.5, y=i%2?-.5:.5;
-      // Tangles grow out from the turned shoulders, not a fringe of vertical spikes.
-      const length=.3+.29*k.rand(), c=i%2?0xe0c89d:0xf7deba;
-      const p=surface(x*10,y*5,side*3);
-      chaff(k,2+i%4,c,...p,length,.156,.16*k.rand(),-side*y*1.47,.35*k.rand()-.16);
-      chaff(k,2+i%2,c,...surface(x*11,(k.rand()-.5)*4,side*3),.44,.148,.39*k.rand()-.19,.12,.49*k.rand()-.18);
-      chaff(k,2+i%2,c,...surface(side*6,(k.rand()-.5)*4,x*5),.37,.161,side*pi*.5,.15*k.rand(),k.rand()*.6-.27);
-      if(tied) chaff(k,2+i%4,c,...surface(x*10,2.5,side*(.29+1.82*k.rand())),.485,.239,k.rand()*pi,-1.14-.31*k.rand());
+  if(show.includes('top')) {
+    const [lo,hi]=strips.fold,reach=Math.min(hi-lo,w/span),from=lo+rand(0,hi-lo-reach),flip=rand()<.5;
+    face(last,wide,(m,j)=>form(m,across[j],1),(m,j)=>[along(cols[m].x),from+reach*(flip?.5+across[j]/2:.5-across[j]/2)],
+      (m,j)=>cols[m].light*(j===2||j===4?.84:1.03),(e,t)=>[e*.9,0,-t*.9]);
+  }
+  for(const s of [-1,1]) if(show.includes(s>0?'right':'left')) {
+    const [lo,hi]=strips.end,off=rand(0,1),flip=rand()<.5;
+    face(wide,tall,(m,j)=>form(s>0?last:0,-s*across[m],-upright[j]),
+      (m,j)=>[off+across[m]*w/2/span,lo+(hi-lo)*(flip?.5+upright[j]/2:.5-upright[j]/2)],
+      (m,j)=>(j===tall?.72:1)*(m===2||m===4?.83:1),(e,t)=>[0,t*.9,-s*e*.9]);
+  }
+  if(tied) for(const b of [-.5,.5]) {
+    const path=[];
+    if(show.includes('left')) path.push(form(0,b,-.94),form(0,b,0),form(0,b,.8));
+    if(show.includes('top')) for(let i=0;i<last;i+=i?4:1) path.push(form(i,b,1));
+    if(show.includes('top')) path.push(form(last,b,1));
+    if(show.includes('right')) {
+      if(!show.includes('top')) path.push(form(last,b,.98));
+      path.push(form(last,b,.8),form(last,b,0),form(last,b,-.94));
     }
-    if(!tied) continue;
-    for(let j=0;j<3;j++) {
-      const [x,y,z]=surface((j-1)*3.7,2.5,side*2.7);
-      chaff(k,j%2,0xddbc8e,x,y-.029,z,.63,.133,.063*k.rand(),side*(.35+k.rand()*.55),.11*k.rand()-.05);
-    }
-    const cord=[];
-    for(let j=0;j<=5;j++) cord.push(surface(side*3,j-2.5,3));
-    for(let j=1;j<=6;j++) cord.push(surface(side*3,2.5,3-j));
-    for(let j=1;j<=5;j++) cord.push(surface(side*3,2.5-j,-3));
-    for(let j=1;j<=6;j++) cord.push(surface(side*3,-2.5,j-3));
-    for(const p of cord) {p[1]*=1.018;p[2]*=1.016;}
-    const twine=side<0?0x806344:0xa98654;
-    k.line('linen',twine,cord,.0075);
-    const [x,y,z]=cord[4];
-    k.ball('linen',0xa07d4a,x,y,z+.006,.027,.041,.026);
-    k.line('linen',0xd4a36c,[[x-.016,y+.007,z+.002],[x+.004,y-.003,z+.024],[x+.014,y-.005,z+.003]],.005);
-    for(let j=0;j<2;j++) {
-      const dx=.035*(j?1:-1);
-      k.line('linen',twine,[[x,y,z+.007],[x+dx*.6,y-.019,z+.037],[x+dx,y-.065,z+.045],[x+dx*1.32,y-.092-k.rand()*.039,z+.052]],.0035);
-    }
+    if(path.length<3) continue;
+    const orange=color===tones[1];
+    // Bridges the hollows between flakes; only the shoulders press into it.
+    rope(k,orange?0xc98a55:0xd9bc86,path.map(([x,y,z])=>[x+(Math.abs(x)>l*.47?Math.sign(x)*.0035:0),y+.0025,z]),.0027,{smooth:false,sides:3});
+    if(show.includes('top')&&rand()<.7) knot(k,rand,form(3+2*Math.floor(rand(0,(last-6)/2)),b,1),orange?0xc98a55:0xd9bc86);
+  }
+  return {form,last};
+}
+// Left by the knotter: a tight bill and two ends cut at different lengths.
+function knot(k,rand,[x,y,z],color) {
+  k.ball('linen',color,x,y+.006,z,.017,.012,.011);
+  for(const s of [-1,1]) {
+    const reach=rand(.028,.066),turn=rand(-.8,.8);
+    rope(k,color,[[x+s*.004,y+.007,z],[x+s*reach*.5,y+.015,z+turn*reach*.5],[x+s*reach,y+.004,z+turn*reach]],.0023,{sides:4,step:.02});
   }
 }
 
-// Split dry stalks transmit some lantern light. Broad ribs run lengthwise;
-// The collar and shaded root stay registered to a stem as either eye moves.
-function husk() {
+// Stems that work loose at the shoulders. They are drawn one by one, but only
+// for the few bales within reach of an outstretched arm.
+function strays(k,rand,parts) {
+  k.mats.husk??=husk();
+  for(const {frame,form,last,show} of parts) k.at(...frame,()=>{
+    const tuft=(i,b,c,out,count)=>{
+      const [x,y,z]=form(i,b,c);
+      for(let j=0;j<count;j++) {
+        const reach=rand(.022,.092),swing=rand(-1.5,1.5),lift=rand(-.35,.9);
+        const [u,v,w]=out,side=Math.abs(u)>.5?[0,0,1]:[1,0,0];
+        const d=[u+side[0]*swing,v+lift*(1-Math.abs(v)*.7),w+side[2]*swing],n=reach/Math.hypot(...d);
+        const X=x+rand(-.045,.045)*side[0],Z=z+rand(-.045,.045)*side[2],Y=y+rand(-.02,.012);
+        stalk(k,rand,X-d[0]*n*.4,Y-d[1]*n*.4,Z-d[2]*n*.4,X+d[0]*n,Y+d[1]*n-reach*.12,Z+d[2]*n,
+          rand(.0007,.0021),ochres[Math.floor(rand()*ochres.length)],rand(-.012,.012),rand(.05,.7));
+      }
+    };
+    const some=()=>Math.floor(rand(0,last+1));
+    if(show.includes('top')) {
+      for(let j=0;j<13;j++) tuft(some(),rand(-.93,.93),1,[0,1,0],2);
+      for(const s of [-1,1]) if(show.includes(s>0?'front':'back')) for(let j=0;j<11;j++) tuft(some(),s,1,[0,.45,s],3);
+      for(const s of [-1,1]) if(show.includes(s>0?'right':'left')) for(let j=0;j<7;j++) tuft(s>0?last:0,rand(-1,1),1,[s,.45,0],3);
+    }
+    for(const s of [-1,1]) {
+      if(show.includes(s>0?'front':'back')) for(let j=0;j<9;j++) tuft(some(),s,rand(-.95,.85),[0,0,s],2);
+      if(show.includes(s>0?'right':'left')) for(let j=0;j<7;j++) tuft(s>0?last:0,rand(-.95,.95),rand(-.95,.9),[s,0,0],2);
+    }
+  });
+}
+
+// Bricklayer's courses. Three lie into the pile, the next two bridge them with
+// a third across their ends. Only outward faces are built.
+function course(k,rand,parts,y,h,cross,top,side,skip=-1) {
+  const l=1.066,w=.528,z=.531;
+  const lay=(index,x,z,yaw,show)=>{
+    if(index===skip) return;
+    const loose=top?1:.45,frame=[x+rand(-.012,.012)*loose,y+rand(-.004,.004),z+rand(-.018,.022)*loose,yaw+rand(-.026,.026)*loose];
+    if(top) show=[...show,'top'];
+    k.at(...frame,()=>{
+      const b=bale(k,rand,l,w,h,show);
+      parts.push({frame,show,...b});
+      // A few whole locks at the long shoulders carry the outline further off.
+      for(const s of [-1,1]) if(show.includes(s>0?'front':'back')) for(let j=0;j<(top?3:1);j++) {
+        const [X,Y,Z]=b.form(Math.floor(rand(1,b.last)),s,top?.97:rand(-.9,.4));
+        chaff(k,2+j%2,j%2?0xd5c49c:0xf0e2bd,X,Y,Z+s*.004,rand(.2,.36),rand(.07,.12),s>0?0:pi,top?-.72+rand(-.3,.3):rand(-.2,.2),rand(-.24,.24));
+      }
+      if(top) for(let j=0;j<2;j++) {
+        const [X,Y,Z]=b.form(Math.floor(rand(2,b.last-1)),rand(-.7,.7),1);
+        chaff(k,2+j,0xead9b0,X,Y+.012,Z,rand(.24,.42),rand(.1,.17),rand(-pi,pi),-1.42);
+      }
+    });
+  };
+  if(!cross) for(let i=0;i<3;i++) {
+    const show=['left','right'];
+    if(i===0||i-1===skip) show.push('back');
+    if(i===2||i+1===skip) show.push('front');
+    lay(i,(i-1)*.52,z,pi/2,show);
+  } else {
+    const inner=side>0?'right':'left',outer=side>0?'left':'right';
+    for(const s of [0,1]) lay(s,-side*.247,.267+s*.531,0,[outer,s?'front':'back',...(skip===2?[inner]:[]),...(skip===1-s?[s?'back':'front']:[])]);
+    lay(2,side*.523,z,pi/2,['left','right',side>0?'front':'back',...(skip>=0?[side>0?'back':'front']:[])]);
+  }
+}
+
+// Twine cut, a few flakes still lean together and the rest have slid.
+function broken(k,rand,x,y,z,yaw) {
+  k.at(x,y,z,yaw,()=>{
+    let lean=0,at=-.27;
+    for(let i=0;i<4;i++) {
+      const thick=rand(.075,.115),h=rand(.29,.35);lean+=rand(.13,.34);
+      k.at(at,h*.5*Math.cos(lean)+thick*.5*Math.sin(lean),rand(-.03,.03),rand(-.12,.12),()=>
+        bale(k,rand,thick,rand(.44,.5),h,['front','back','left','right','top'],{tied:false}),0,-lean);
+      at+=thick*1.08+.055*lean;
+    }
+    for(let i=0;i<5;i++) chaff(k,2+i%4,0xeadbb4,rand(-.42,.42),.018+.01*i,rand(-.2,.2),rand(.3,.52),rand(.16,.25),rand(-pi,pi),-pi/2+rand(-.14,.14));
+  });
+}
+
+// Broad ribs run lengthwise along a split dry stalk. The collar and the shaded
+// root stay registered to it as either eye moves.
+export function husk() {
   const m=new MeshStandardMaterial({side:DoubleSide,vertexColors:true,roughness:.62});
   m.defines.USE_UV='';
   m.onBeforeCompile=shader=>{
@@ -149,10 +234,6 @@ function husk() {
       float node=1.-smoothstep(.008,.025,abs(vUv.y-.62));
       float fibre=.36+.61*rib+.32*node+.38*vUv.x;
       diffuseColor.rgb*=fibre*(.25+.75*smoothstep(.04,.72,vUv.y));
-    `).replace('#include <lights_fragment_end>',`
-      #include <lights_fragment_end>
-      float rim=smoothstep(.68,1.,vUv.x);
-      totalEmissiveRadiance+=diffuseColor.rgb*vec3(.153,.106,.056)*lanternPower*(.73+rib+rim);
     `);
   };
   return m;
@@ -162,168 +243,68 @@ function husk() {
 // is scratch space: all stalks in reach of one hide cost one indexed draw.
 const blade=new PlaneGeometry(1,1,2,4), joints=[0,.32,.62,.79,1];
 const ochres=[0xc88039,0xf4c26e,0x996238,0xd5a451,0x845537,0xefd99f,0x926528];
-function sheaves(k,room) {
-  const rand=random(k.seed);
-  function stem(x,y,z,X,Y,Z,r,c,bend=rand(-.017,.017),tip=rand(.03,.65)) {
-    const dx=X-x,dy=Y-y,len=Math.hypot(dx,dy),u=-dy/len,v=dx/len;
-    const {position,uv}=blade.attributes;
-    const roll=rand(-.8,.8), twist=rand(-1.4,1.4);
-    for(let j=0,i=0;j<5;j++) {
-      const t=joints[j], bow=bend*4*t*(1-t), angle=roll+t*twist;
-      const width=r*(j===4?tip:j===2?1.18:1-.23*t);
-      for(let s=-1;s<=1;s++,i++) {
-        const d=bow+s*width*Math.cos(angle);
-        const fray=j===4?s*width*1.78:0;
-        position.setXYZ(i,x+dx*t+u*d+v*fray,y+dy*t+v*d-u*fray,z+(Z-z)*t+width*(s?s*Math.sin(angle):-.52));
-        uv.setXY(i,.5+s*.5,t);
-      }
-    }
-    blade.computeVertexNormals();
-    k.stamp(blade,'husk',c,0,0,0,1,1,1,spin.identity());
-  }
-  // Half-threshed heads: overlapping husks, each with its own fine awn.
-  function ear(x,y,z,X,Y,Z) {
-    const dx=X-x,dy=Y-y,l=Math.hypot(dx,dy),u=dx/l,v=dy/l;
-    stem(x,y,z,X,Y,Z,.0018,0xdcb566,0);
-    for(let i=0;i<10;i++) {
-      const side=i%2?1:-1,t=1-(10-i)*.0046/l;
-      const a=x+dx*t,b=y+dy*t,h=z+(Z-z)*t;
-      const m=rand(.003,.005)*side,n=rand(.009,.015);
-      const ax=a+u*n-v*m,ay=b+v*n+u*m;
-      stem(a,b,h,ax,ay,h-.002,.0031,i%3?0xffde8d:0xe4b454,side*.001,.04);
-      stem(ax,ay,h-.002,ax+u*.019-v*m,ay+v*.019+u*m,h-.004,.00062,0xffdc84,0,.1);
+function stalk(k,rand,x,y,z,X,Y,Z,r,c,bend,tip) {
+  // Bow in the plane of the page where there is one; a stem that points at the
+  // viewer borrows the vertical instead.
+  const dx=X-x,dy=Y-y,dz=Z-z,flat=Math.hypot(dx,dy),steep=flat<.35*Math.abs(dz);
+  const len=steep?Math.hypot(dx,dz):flat,e=steep?dx/len:-dy/len,f=steep?0:dx/len,g=steep?-dz/len:0;
+  const {position,uv}=blade.attributes;
+  const roll=rand(-.8,.8), twist=rand(-1.4,1.4);
+  for(let j=0,i=0;j<5;j++) {
+    const t=joints[j], bow=bend*4*t*(1-t), angle=roll+t*twist;
+    const width=r*(j===4?tip:j===2?1.18:1-.23*t);
+    for(let s=-1;s<=1;s++,i++) {
+      // Across the blade, then out of its plane; the frayed end runs on.
+      const d=bow+s*width*Math.cos(angle),out=width*(s?s*Math.sin(angle):-.52);
+      const fray=j===4?s*width*1.78:0;
+      if(steep) position.setXYZ(i,x+dx*t+g*d+dx/len*fray,y+dy*t+out,z+dz*t+e*d+dz/len*fray);
+      else position.setXYZ(i,x+dx*t+e*d+f*fray,y+dy*t+f*d-e*fray,z+dz*t+out);
+      uv.setXY(i,.5+s*.5,t);
     }
   }
-  // In eye-relative metres, positive X is screen left. Keep a binocular
-  // sightline to the muzzle; break the outer gaps with crossing handfuls.
-  const denseSide=room==='loft'||room==='hay'?1:-1;
-  for(const side of [-1,1]) {
-    for(let j=0;j<9;j++) {
-      const x=rand(-.209,.209),y=side*rand(.154,.184);
-      const z=rand(.14,.201),run=rand(.065,.183)*(x<0?1:-1);
-      const X=x+run,Y=side*(side<0?rand(.035,.091):rand(.085,.128));
-      for(let n=0;n<4;n++) {
-        stem(x+rand(-.025,.025),y,z+rand(-.02,.02),
-          X+rand(-.049,.049),Y+rand(-.017,.017),rand(.193,.294),
-          rand(.0009,.0031),ochres[Math.floor(rand()*ochres.length)]);
-      }
-    }
-    for(let j=0;j<8;j++) {
-      const y=rand(-.117,.117),Y=y+rand(.04,.132)*Math.sign(-y);
-      const reach=side===denseSide?rand(.076,.137):rand(.114,.196);
-      for(let n=0;n<4;n++) {
-        stem(side*.313,y+rand(-.027,.027),rand(.118,.19),
-          side*(reach+rand(-.026,.038)),Y+rand(-.033,.033),rand(.175,.302),
-          rand(.001,.0034),ochres[Math.floor(rand()*ochres.length)]);
-      }
-    }
-  }
-  if(room==='loft') {
-    ear(.166,-.167,.157,.071,.024,.193);
-    stem(-.215,-.171,.19,.041,-.058,.255,.0036,0xe9be68);
-    stem(.315,.007,.154,.063,.118,.261,.0028,0xe9cf90);
-    stem(-.193,-.163,.164,-.085,.077,.214,.0039,0xe4ba62,.011,.09);
-    stem(-.193,.164,.148,-.112,-.034,.211,.0022,0xb4793b,-.021,.26);
-  } else if(room==='gallery') {
-    ear(-.229,.17,.15,-.063,-.021,.206);
-    stem(.231,-.166,.183,.077,.11,.239,.0027,0xe5bf6b);
-    stem(-.211,-.167,.182,-.011,-.037,.273,.0036,0xba8b49);
-    stem(.064,.172,.176,.101,-.16,.213,.0033,0xc49958,-.009,.51);
-    stem(.098,.164,.192,.064,-.108,.268,.0017,0xf2c06c,.015,.08);
-  } else if(room==='hay') {
-    ear(-.199,-.171,.177,-.061,-.013,.208);
-    stem(.202,.17,.182,.082,-.162,.19,.0031,0xd69442);
-    stem(.231,-.168,.183,.069,.042,.241,.0021,0xf5d189);
-    stem(-.134,.16,.154,-.091,-.107,.24,.004,0xe4b068,.029,.13);
-    stem(-.316,-.1,.127,-.073,.096,.262,.0023,0xf9e2a3,.01,.28);
-  } else {
-    ear(.211,.171,.16,.072,.014,.223);
-    stem(.211,-.173,.177,-.049,-.042,.215,.0024,0xf1da92);
-    stem(-.252,-.171,.155,-.055,.095,.261,.0039,0xdca64c);
-    stem(-.079,.161,.152,-.104,-.12,.232,.003,0xe7b266,.015,.22);
-    stem(.054,-.163,.192,.094,.041,.283,.0037,0xe9ce88,-.024,.1);
-  }
+  blade.computeVertexNormals();
+  k.stamp(blade,'husk',c,0,0,0,1,1,1,spin.identity());
 }
-
-// Compressed flakes wedge into the opening from both sides. Keep the broken
-// cross-sections behind the loose stalks; at eye distance their straw and
-// the strands on the lip move against each other as the listener leans.
-function flakes(k) {
-  for(const s of [-1,1]) {
-    const tint=s<0?0xb69a70:0xa2875f;
-    k.drape(tint,21,6,(u,v)=>{
-      const x=.86*(u-.5),fall=.042+.008*Math.sin(34*u)+.006*Math.sin(77*u);
-      return [x,.851+s*(fall+v*.15),1.045+.021*Math.sin(25*u+2*v)+.018*v];
-    },'straw',.86,.24);
-    k.drape(0x9d8159,8,13,(u,v)=>[
-      s*(.076+.31*u+.012*Math.sin(v*16+4*u)),.68+.34*v,
-      1.027+.03*Math.cos(23*v+u)+.014*u
-    ],'straw',.42,.51);
-    // Stagger the broken front edge of each flake. The lowest point
-    // of these outer lips is still beyond the clear 84 mm slot.
-    for(let j=0;j<7;j++) {
-      const a=(j-3)*.114;
-      k.drape(j%3?0xe4c599:0xb89066,5,2,(u,v)=>{
-        const x=a-s*.185*(u-.5)+s*.031*v;
-        const tear=.073+.012*Math.cos(j*13+u*17)+.015*Math.sin(j*7+u*4);
-        return [x,.851+s*(tear+.122*v),1.046+.041*Math.sin(v*3.43)+.022*Math.cos(x*36+v*2)+.006*j];
-      },'straw',.261,.17);
-    }
-    for(let j=0;j<5;j++) {
-      const y=.851+s*(.104+.004*j),x=.123*(j-2);
-      chaff(k,j%2,j%2?0xa38c66:0xffd597,x,y,1.03+.014*j,.286,.11,.14*s,.17,s>0?pi:0);
-    }
-  }
-}
-
-// The cavity is 57 cm wide. The outer sheaves stay visible from the aisle;
-// the individual stems resolve only within a few steps of this bale.
-function blind(k) {
-  for(const side of [-1,1]) {
-    k.at(side*.538,.855,.722,side*.052,()=>bale(k,.526,.42,.637,false));
-    k.drape(0xd6af72,5,7,(u,v)=>{
-      if(side>0) u=1-u;
-      const rag=.021*Math.sin(17*v+3*u)+.023*Math.sin(32*v+7*u);
-      return [side*(.13+.295*u+rag),.675+.367*v,
-        1.036+.044*Math.sin(u*3.08)+.025*Math.cos(v*14+u*6)];
-    },'straw',.48,.47);
-    for(let j=0;j<5;j++) {
-      const z=.932+j*.036, x=side*(.254+.044*k.rand());
-      chaff(k,4+j%2,j%2?0x7f6648:0xc1a67a,x,.84+.11*(k.rand()-.5),z,.39,.197,side*.54,.26*k.rand(),side*(1.29+.51*k.rand()));
-    }
-    for(let j=0;j<4;j++) {
-      const z=.979+.037*j, turn=side<0?0:pi;
-      const x=(k.rand()-.5)*.22, y=.851+side*(.123+k.rand()*.025);
-      const c=[0x695338,0x907759,0xbfa27f,0xe2c29a][j];
-      chaff(k,j%2,c,x,y,z,.698,.137,.16*k.rand()-.08,side*(.52*k.rand()-.26),turn+.17*k.rand()-.085);
-      const end=j%2?1:-1;
-      chaff(k,2+(j+1)%4,c,end*(.188+k.rand()*.06),y-side*.022,z+.007,.317,.147,.145*end,.14,-side*end*(.16+k.rand()*.46));
-    }
-  }
-}
-
+// Draws the old single-block piles made. Later rooms are laid out after them.
+const planned={one:290,two:512,refuge:822};
 export function stack(k,count,room) {
-  k.at(.775,0,0,0,()=>{
+  const from=k.seed;
+  settled(k,room?planned.refuge:count>1?planned.two:planned.one,()=>k.at(.775,0,0,0,()=>{
+    const rand=random(from),parts=[],turn=rand()<.5?1:0,side=rand()<.5?-1:1;
+    // Whatever shows between two bales is more hay, not the room behind.
+    const core=(y,h)=>k.box('bale',0x8f8260,0,y,.531,1.46,h,.985);
     if(room) {
-      k.at(0,.355,.521,.016,()=>bale(k,1.572,.735,1.096,true));
-      k.at(0,1.261,.532,-.019,()=>bale(k,1.57,.58,1.09,true),-.018,.015);
-      k.at(0,.863,.207,0,()=>bale(k,1.534,.416,.441,false));
-      blind(k);
-      flakes(k);
-      k.mats.husk??=husk();
-      k.at(0,.851,.812,0,()=>k.cluster(`barn.${room}.stems`,3.6,()=>sheaves(k,room)));
+      core(.33,.66);core(1.176,.327);
+      course(k,rand,parts,.176,.352,0,false,side);
+      course(k,rand,parts,.528,.352,1,true,side);
+      k.at(0,.853,.198,0,()=>bale(k,rand,1.53,.4,.303,['left','right','back','front']));
+      for(const side of [-1,1]) k.at(side*.531,.853,.716,pi/2+side*.03,()=>bale(k,rand,.64,.497,.303,['left','front','back']));
+      // The long front bale carries the course over the opening.
+      course(k,rand,parts,1.19,.364,1,true,-side);
+      broken(k,rand,side*.34,1.366,.46,rand(-.5,.5));
     } else {
-      for(let i=0;i<count;i++) k.at((k.rand()-.5)*.077,.36+i*.688,.524,.12*k.rand()-.06,()=>bale(k,1.568,.746,1.089,true),.027*k.rand()-.014,.038*k.rand()-.019);
+      const rows=count*2,h=count>1?.356:.366,skip=count>1&&rand()<.42?[2,0][Math.floor(rand()*2)]:-1;
+      core((rows-(skip<0?0:1))*h/2-.015,(rows-(skip<0?0:1))*h-.03);
+      for(let i=0;i<rows;i++) {
+        const last=i===rows-1;
+        course(k,rand,parts,(i+.5)*h,h,(i+turn)%2,last||skip>=0&&i===rows-2,i%4<2?side:-side,last?skip:-1);
+        if(!last||skip<0) continue;
+        const cross=(i+turn)%2,s=i%4<2?side:-side;
+        if(cross) broken(k,rand,skip===2?s*.5:-s*.24,i*h,skip===2?.5:.27,skip===2?pi/2:rand(-.2,.2));
+        else broken(k,rand,(skip-1)*.5,i*h,.52,pi/2+rand(-.2,.2));
+      }
     }
-    for(const side of [-1,1]) {
-      litter(k,side*.59,1.07,.376,6);
-      for(let i=0;i<4;i++) chaff(k,4+i%2,i%2?0xc5a36e:0xfad8a7,side*.746,.061,.126+i*.275,.582,.248,side*pi/2,-1.181,.34*k.rand());
+    const p=k.point(0,0,0);
+    k.cluster(`barn.hay.${p.x.toFixed(1)}.${p.z.toFixed(1)}`,3.1,()=>strays(k,rand,parts));
+    // Trodden skirt: long locks against the lowest course, broken bits further out.
+    for(const s of [-1,1]) {
+      for(let i=0;i<4;i++) chaff(k,4+i%2,i%2?0xb9a77a:0xe6d5a7,s*.752,.052,.13+i*.265,.5,.2,s*pi/2,-1.2,rand(0,.34));
+      for(let i=0;i<5;i++) chaff(k,2+i%2,i%2?0xcfc09a:0xa89464,s*rand(.35,.86),.012+.004*i,1.07+rand(-.05,.36),rand(.25,.5),rand(.12,.21),rand(-pi,pi),-pi/2);
     }
-    const rand=random(k.seed);
     for(let j=0;j<5;j++) {
       const x=(j-2)*.312+rand(-.07,.07),reach=rand(.092,.243);
-      chaff(k,j%2,0xd3be97,x,.033,1.082,.465,reach,.017,rand(-1.26,-.93),rand(-.13,.13));
-      chaff(k,2+j%4,j%2?0xc1a673:0xfedca6,x,.015,1.065+reach*.6,.57,.251,rand(-1,1),-pi/2);
+      chaff(k,j%2,0xcfc097,x,.03,1.072,.465,reach*.8,.017,rand(-1.3,-1),rand(-.13,.13));
+      chaff(k,2+j%2,j%2?0xb5a478:0xe9dab0,x,.014,1.065+reach*.6,.5,.2,rand(-1,1),-pi/2);
     }
-  });
+  }));
 }
