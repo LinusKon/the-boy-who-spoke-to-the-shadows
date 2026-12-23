@@ -139,14 +139,6 @@ export function makeXR(app,renderer,scene,rig){
     changed,hand,handOffset,head,eye,reader,
     get hasHand(){return hasHand},
     reset(){rebase=true;},
-    async check(){
-      let supported=false;
-      try{supported=await navigator.xr.isSessionSupported('immersive-vr');}
-      catch(error){console.warn('Headset detection unavailable:',error.name);}
-      if(supported===app.immersive)return;
-      app.immersive=supported;
-      if(!xr.isPresenting&&(app.page==='title'||app.page==='pause'))app.show(app.page);
-    },
     async enter(){
       const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
       panel??=makePanel(scene);

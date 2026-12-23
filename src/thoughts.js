@@ -1,4 +1,5 @@
 import {clues} from './heron.js';
+import {start} from './rules.js';
 
 // These are thoughts, not sounds in the world: they never mark the boy's
 // position. The subtitle points follow a single, uninterrupted recording.
@@ -17,6 +18,9 @@ const letter=[
 export const lastLines=[15.5,3.4];
 const lines={
   letter:[23.45],
+  flee:[4.29,'Shit. What was that? I need to get out. Now!'],
+  solve:[3.24,'It’s a riddle. That’s where he hid the key.'],
+  knife:[3.01,'I can cut that twine. Make a snare.'],
   shoes:[4.1,'Those are my shoes. Why are my shoes out here?'],
   paper:[4.95,'“Boy missing a third night.” But… I’m right here.'],
   mirror:[2.2,'Why can’t I see myself?'],
@@ -79,14 +83,14 @@ export class Thoughts {
   said=new Set();
   constructor(game){this.g=game;}
   reset(){
-    this.said.clear();this.line=this.next=this.spot=this.sight=this.porch=null;this.at=this.until=this.check=0;
+    this.said.clear();this.line=this.next=this.spot=this.sight=this.porch=this.after=null;this.at=this.until=this.check=0;
   }
   interrupt(){
     if(this.line){
       if(this.line==='letter'&&!this.g.recognized)this.said.delete('letter');
       this.g.emit('quiet');
     }
-    this.line=this.porch=this.next=null;this.until=0;
+    this.line=this.porch=this.next=this.after=null;this.until=0;
   }
   get caption(){
     if(this.line==='letter'){
@@ -99,6 +103,9 @@ export class Thoughts {
   once(id,urgent=false){
     if(this.said.has(id))return;
     const g=this.g;
+    // The first thing he notices on the pier is his shoes, not a
+    // crafting tutorial. With a knife the idea occurs at the bench.
+    if(id==='cord'&&(g.bag.knife||g.phase==='sunset'&&g.player.distanceToSquared(start)<15**2))return;
     if(!urgent&&this.busy){
       // A short delay for two items on one table; never replay a backlog
       // of observations about another room in the middle of a chase.
@@ -161,15 +168,21 @@ export class Thoughts {
       else if(t>=this.answer){
         g.emit('mimic',{x:d.x-.21,y:d.y+1.42,z:d.z},{line:'inside'});
         g.note('“Let me in. It’s only me.”',3);g.replyUntil=g.messageUntil;
-        this.porch=null;
+        this.after='flee';this.until=g.replyUntil+.13;this.porch=null;
       }else if(t>=this.knock){
         g.emit('knuckle',{x:d.x,y:d.y+1.1,z:d.z});this.knock=Infinity;g.replyUntil=this.answer;
       }
     }
     if(t>=this.until){
-      const leftOnLock=this.line==='lock'&&!g.gun.key;
-      this.line=null;
-      if(leftOnLock)this.once('riddle',true);
+      const ended=this.line,answer=this.after;
+      this.line=this.after=null;
+      if(ended==='lock'&&!g.gun.key)this.once('riddle',true);
+      else if((ended==='riddle'||ended==='case')&&!this.said.has('solve')){
+        // Let the last word settle. Picking up the key or being caught
+        // while he reads cancels this thought. No stale hint later.
+        this.after=ended;this.until=t+.59;
+      }else if(answer==='flee')this.once('flee',true);
+      else if(answer==='riddle'&&!g.gun.key||answer==='case'&&!g.gun.copper)this.once('solve',true);
     }
     if(t<this.check)return;
     this.check=t+.12;
@@ -183,7 +196,7 @@ export class Thoughts {
       if(g.hidden&&!h.proof&&g.holding&&gap<63&&!this.said.has('still'))this.once('still',true);
       if(danger&&g.run&&g.speed>4&&h.mode==='hunt'&&gap<28**2){
         if(!this.said.has('run')){this.once('run',true);this.fled=t;}
-        else if(!this.busy&&t-this.fled>14&&gap<11**2)this.once('lookback');
+        else if(!this.busy&&g.glance>.9&&t-this.fled>14)this.once('lookback');
       }
       if(!this.busy){
         const a=g.gun;
@@ -203,11 +216,17 @@ export class Thoughts {
           !g.hidden&&g.exertion>.61&&g.run&&danger&&gap<30**2)this.once('rush');
       }
     }
+    if(g.phase==='sunset'&&!this.busy&&!g.hidden&&!g.reading&&!g.travel){
+      // On the bank, once the footsteps on the dock are out of earshot.
+      if(!this.said.has('watched')&&g.trace[0].count&&g.readAt<0&&g.player.x>start.x+14&&g.player.x<77&&
+        g.player.distanceToSquared(start)<34**2)this.once('watched');
+      else if(!this.said.has('knife')&&g.bag.knife&&g.bag.cord&&!g.kits.snare&&g.space.bench&&
+        g.player.distanceToSquared(g.space.bench)<2.48**2)this.once('knife');
+    }
     if(g.run||g.hidden||g.reading||g.travel||g.building||danger||g.time<5){
       this.spot=this.sight=null;return;
     }
     this.look(t);
-    if(!this.busy&&g.phase==='sunset'&&g.trace[0].count>0&&t-g.trace[0].at>2&&g.readAt<0)this.once('watched');
     if(!g.recognized&&g.phase!=='night'){this.spot=null;return;}
     const target=g.interaction();
     const spot=target?.type==='hide'?target.v:null;

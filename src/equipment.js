@@ -223,7 +223,7 @@ function glintMap(){
 }
 
 // The catchlight belongs on something: a tin rim, the cube, the lid of a case.
-const glint={flashlight:[0,.058,-.151],cell:[0,.065,0],tape:[.052,.022,-.055],cord:[.05,.135,.05],can:[.051,.144,.07],flash:[-.011,.116,.013],flour:[0,.24,0],wedge:[0,.105,0]};
+const glint={flashlight:[0,.058,-.151],cell:[0,.065,0],tape:[.052,.022,-.055],cord:[.05,.135,.05],can:[.051,.144,.07],flash:[-.011,.116,.013],flour:[0,.24,0],wedge:[0,.105,0],knife:[0,.022,0]};
 export function makeEquipment(scene,space,finishes,mats,creature){
   const art=prints(),finish=matter(art.map),build=toolbox(finishes,finish.micro),tune=makeWireless(scene,finish,art);
   const gear=fieldcraft(build,sheet,mats),drag=snag(scene,space,build);
@@ -235,7 +235,7 @@ export function makeEquipment(scene,space,finishes,mats,creature){
   const can=mats.scans.object('tin',mats);can.scale.setScalar(1.2);
   const cell=mats.scans.object('cell',mats),dims=mats.scans.box('cell');
   cell.scale.set(.034/dims[0],.0615/dims[1],.034/dims[2]);
-  const prop={cord,can,cell,flash:boxCamera(build,mats),flour:gear.flour,wedge:gear.wedge};
+  const prop={cord,can,cell,flash:boxCamera(build,mats),flour:gear.flour,wedge:gear.wedge,knife:mats.scans.object('knife',mats)};
   const spikeMesh=build(spike),tiedWire=build(({put})=>put(new T.TubeGeometry(new T.LineCurve3(new T.Vector3(-.5,.201,0),new T.Vector3(.5,.201,0)),1,.0032,6),0,0,0,0xe8d9b4,3));
   const tying=settingTins(finishes,build),debris=underfoot(scene,space,build,pair.loose);
   const bell=mats.scans.object('bell',mats),mouse=mats.scans.object('mouse',mats);
@@ -259,6 +259,7 @@ export function makeEquipment(scene,space,finishes,mats,creature){
       const part=(kind==='can'?pair.loose:prop[kind]).clone();slots[i]=part;part.name=kind;
       part.position.set(i%2?.142:-.142,0,i>=2?.142:-.142);
       if(kind==='flour')part.scale.setScalar(.59);
+      if(kind==='knife'){part.rotation.y=HALF;part.scale.setScalar(.78);}
       board.add(part);
     }
   }

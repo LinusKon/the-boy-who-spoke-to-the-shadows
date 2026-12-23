@@ -21,11 +21,10 @@ try{
   await play.or(page.locator('#retry:not([hidden])')).first().waitFor();
   assert.deepEqual(errors,[]);
   assert.ok(await play.isVisible(),'The farm did not load');
-  const sound=page.locator('.enable-sound');
-  if(await sound.isVisible()){
-    await sound.click();
-    await sound.waitFor({state:'hidden'});
-  }
+  // The audio prompt can disappear between visibility and click as Chrome
+  // starts the context. Choosing a difficulty is a stable unlock gesture.
+  await page.getByRole('button',{name:'Normal',exact:true}).click();
+  await page.locator('.enable-sound').waitFor({state:'hidden'});
   await play.click();
   await page.locator('#hud').waitFor();
   await page.keyboard.down('w');

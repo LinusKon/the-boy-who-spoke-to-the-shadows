@@ -45,12 +45,13 @@ jobs:
           npm test
           npm run build
           cp node_modules/three/LICENSE dist/licenses/Three.txt
-      - name: Add the trailer in both aspect ratios
+      - name: Add the published trailer in both aspect ratios
         if: github.event_name == 'workflow_dispatch' && inputs.publish
         run: |
-          tag="v$(node -p 'require("./package.json").version')"
+          # The public cut has its own release and checksums, independent of the game.
+          film_tag=v0.7.1
           for name in Trailer.mp4 Trailer-X.mp4; do
-            curl --fail --location --silent --show-error "https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases/download/$tag/$name" -o "dist/$name"
+            curl --fail --location --silent --show-error "https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases/download/$film_tag/$name" -o "dist/$name"
           done
           (cd dist && sha256sum -c ../film.sha256)
           cp film.html dist/

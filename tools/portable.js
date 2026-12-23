@@ -9,6 +9,7 @@ const {output} = await build({
   // KTX2Loader resolves the decoder next to Three. Keep both URLs inside
   // the module on file://; the web build emits the same pair as hashed assets.
   build: {write: false, copyPublicDir: false, modulePreload: false,
+    rolldownOptions: {output: {codeSplitting: false}},
     assetsInlineLimit: path => /\/basis_transcoder\.(?:js|wasm)$/.test(path) ? true : undefined}
 });
 const entry = output.find(file => file.fileName === 'index.html');
@@ -23,7 +24,7 @@ const mime = {
   '.mp3': 'audio/mpeg', '.json': 'application/json', '.bin': 'application/octet-stream'
 };
 const files = (await readdir('public', {recursive: true, withFileTypes: true}))
-  .filter(file => file.isFile() && !file.name.startsWith('.') && file.name !== 'share.jpg' && file.name !== 'portrait.jpg')
+  .filter(file => file.isFile() && !file.name.startsWith('.') && file.name !== 'share.jpg' && file.name !== 'portrait.jpg' && file.name !== 'wide.jpg')
   .map(file => relative('public', join(file.parentPath, file.name)).split(sep).join('/')).sort();
 const inline = new Map();
 const media = [];

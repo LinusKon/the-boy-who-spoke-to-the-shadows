@@ -47,7 +47,7 @@ export async function makeSound(space) {
   const loading = new Map();
   const active = new Set();
   const last = new Map();
-  let mouth, rasp, ambience;
+  let mouth, rasp, ambience, lungs;
   const waveform = new Float32Array(1024);
   let ctx, master, limiter, ir, world, air, outdoor, reflection, roomSend, score, cues, music = 1;
   let loops = [], ear = null, paused = true, volume = 1, revision = 0, reel = null;
@@ -143,6 +143,7 @@ export async function makeSound(space) {
       limiter.connect(gain(.8, ceiling));
       ceiling.connect(master);
       ir = reflections(ctx);
+      lungs = gain(1, limiter);
 
       rasp = Float32Array.from({length:513}, (_, i) => Math.tanh(2.55*(i/256-1))*.81);
       mouth = ctx.createAnalyser();
@@ -279,7 +280,7 @@ export async function makeSound(space) {
     }
     const bus = gain(level);
     const voice = {bus, level, sources: [], follow: opts.follow, answer: opts.answer, breath: opts.breath, carry: opts.carry, hand:opts.hand};
-    let travel = 0, output = opts.breath || opts.dry ? limiter : world;
+    let travel = 0, output = opts.breath ? lungs : opts.dry ? limiter : world;
     if (point) {
       voice.point = {x: point.x, y: point.y + (opts.ground ? .09 : 0), z: point.z};
       const pan = voice.pan = ctx.createPanner();
@@ -322,7 +323,7 @@ export async function makeSound(space) {
     }
     let remaining = layers.length;
     for (const [key, strength = 1, rate = 1, delay = 0] of layers) {
-      const [offset, length] = vary(key);
+      const [offset, length] = opts.breath || vary(key);
       const src = ctx.createBufferSource();
       voice.sources.push(src);
       src.buffer = buffers.get(cuts[key][0]);
@@ -354,36 +355,26 @@ export async function makeSound(space) {
   function feet(point, {surface = 'grass', speed = 1, limb, crouch}, hunter) {
     const soft = surface === 'rug' || surface === 'hay';
     if (!hunter) {
-      const running = !crouch && speed > (surface === 'water' ? 2.4 : 3.4);
-      const pace = Math.min(1, speed / 7.24);
+      // The grass, mud and gravel takes already contain a weight-bearing
+      // impact. Never add tile or a second heel underneath those strikes.
+      const pace = Math.min(1,speed/8.02);
       foot *= -1;
-      const rate = rand(.94, 1.04) + foot*.021 + .068*pace;
-      const weight = (crouch ? .22 : .65 + .21*pace) * rand(.91, 1.06);
-      const side = foot * rand(.137, .24);
-      const layers = [];
-      if (surface === 'wood') {
-        // A quiet foot loads toe-first. A runner lands nearly flat; walking
-        // leaves time to hear the heel before the board answers under it.
-        const roll = running ? rand(.014, .032) : rand(.048, .084);
-        if (!crouch) layers.push([running ? 'runner' : 'heel', .85, rate]);
-        layers.push([crouch?'tip':'wood', 1, rate, crouch ? 0 : roll]);
-        if (ctx.currentTime >= nextFlex) {
-          layers.push(['flex', rand(.28, .53), rand(.81, 1.12), roll + rand(.03, .102)]);
-          nextFlex = ctx.currentTime + rand(.72, 1.56);
-        }
-      } else {
-        // Tile takes already contain both strikes. Soft earth and gravel need
-        // the dull compression of a sole underneath the surface recording.
-        layers.push([surface==='corn'||surface==='grass' ? crouch?'leaf':'grass' : surface, 1, rate]);
-        if (surface === 'corn') {
-          play(null, weight * .54, [['corn', 1, rand(.84, 1.18)]], {side:-foot * rand(.43, .78)});
-        }
-        if (running) layers.push(['runner', soft ? .3 : .53, rate]);
-        else if (surface === 'gravel' || surface === 'mud') layers.push(['rug', .54, rate]);
+      const side = foot*rand(.043,.109);
+      const weight = (crouch ? .141 : .325+.125*pace)*rand(.68,1.16);
+      const rate = rand(.92,1.06) + .045*pace;
+      let step = surface;
+      if (surface === 'grass' || surface === 'corn') step = crouch ? 'leaf' : 'grass';
+      if (surface === 'wood' && crouch) step = 'tip';
+      const layers = [[step,1,rate]];
+      if (surface === 'wood' && ctx.currentTime >= nextFlex) {
+        layers.push(['flex',rand(.168,.31),rand(.77,1.09),rand(.093,.26)]);
+        nextFlex = ctx.currentTime + rand(1.58,3.41);
       }
-      if (running) layers.push(['cloth', .21, rand(.94, 1.18), .024]);
-      const strength = surface === 'wood' ? 1.18 : surface === 'rug' ? .69 : surface === 'hay' ? .85 : 1;
-      play(null, weight * strength, layers, {side});
+      if (surface === 'corn' && Math.random() < .38+.24*pace) {
+        play(null, weight*.42, [['corn',1,rand(.81,1.18)]], {side:-foot*rand(.41,.72)});
+      }
+      const strength = surface === 'rug' ? .68 : soft ? .84 : surface === 'wood' ? 1.13 : 1;
+      play(null, weight*strength, layers, {side});
       return;
     }
     if (ear && distance(ear.eye, point) > 68) return;
@@ -466,6 +457,8 @@ export async function makeSound(space) {
       case 'door':
         play(point, .77, [[options.open ? 'open' : 'close', 1, rate]], {spatial:true});
         break;
+      case 'flicker': case 'burnout':
+        play(null,kind==='burnout'?.60:.48,[[kind,1,rate]],{dry:true,side:.18});break;
       case 'change':
         play(null,.65,[['change']],{dry:true,hand:true,side:-.12});break;
       case 'telephone':
@@ -730,6 +723,8 @@ export async function makeSound(space) {
     const hidden = s.hide === 'closet' || s.hide === 'hay' || s.hide === 'crawl';
     const talking = now < speechUntil;
     const duck = talking ? .29 : reel ? .38 : 1;
+    // A spoken line can begin halfway through an exhalation.
+    target(lungs.gain, duck, now, duck<1?.035:.31);
     const insulate = s.room ? .43 : 1;
     const returning = g.phase === 'morning' || g.phase === 'dawn' || g.frozen && g.time > PREP + 4;
     const sunset = g.phase === 'sunset' && !g.frozen;
@@ -812,15 +807,15 @@ export async function makeSound(space) {
     const g = s.game;
     if (g.phase !== 'sunset' && g.phase !== 'night') return;
     const tube = g.under && g.tube;
-    // Holding his breath silences the lungs, not the pulse in his ears.
-    // It follows effort, never a hidden hunter's coordinates.
-    nextPulse-=dt;
-    if(g.night>.78&&nextPulse<=0){
-      const effort=Math.max(smooth(.42,.94,s.exertion),.61*smooth(.63,1,s.tension));
-      if(effort>.018){
-        const rate=.96+.176*effort;
-        play(null,.56*effort,[['pulse',1,rate]],{dry:true});
-        nextPulse=.75-.322*effort;
+    // Not another set of footsteps. It comes through as he stops to
+    // listen and, unlike his lungs, he cannot hold it still.
+    nextPulse -= dt;
+    if (g.night > .78 && nextPulse <= 0) {
+      const effort = Math.max(smooth(.55,.94,s.exertion), .6*smooth(.69,1,s.tension));
+      if (effort > .03) {
+        play(null, (.32 - .284*smooth(1,6,g.speed))*effort,
+          [['pulse',1,.97+.13*effort]], {dry:true});
+        nextPulse = (.76-.35*effort)*rand(.96,1.04);
       }
     }
     if (s.holding || g.under && !tube) {
@@ -829,46 +824,32 @@ export async function makeSound(space) {
       return;
     }
     if (!buffers.has('voice')) return;
-    const night = g.phase === 'night';
-    const effort = Math.max(s.exertion, .8*s.tension);
-    const duck = ctx.currentTime < speechUntil ? .21 : reel ? .34 : 1;
-    if (held) {
-      const need = Math.min(1, held/8);
-      // No full-lung gasp from testing the key or ducking for an instant.
-      if (held > .52 && !tube) {
-        const gasp = need > .46;
-        const layers = [['relief', .79, rand(.92, 1.07), gasp ? .28 : 0]];
-        if (gasp) layers.push(['gasp', .83, rand(.98, 1.055)]);
-        play(null, (.08+.46*need)*duck, layers, {breath:true, side:rand(-.065, .065)});
-      }
-      nextBreath = 1.69;
-      held = 0;
-      return;
-    }
+    const need = tube ? 0 : Math.min(1,held/8);
+    if (held) { nextBreath = need > .12 ? 0 : .35; held = 0; }
     nextBreath -= dt;
     if (nextBreath > 0) return;
-    let key, intensity, rest;
-    if (tube || hush) {
-      key = 'sigh';
-      intensity = tube ? .083 : .048;
-      rest = rand(1.56, 2.94);
-    } else if (!night) {
-      // Footfalls and clothing carry even a full sprint before the letter.
-      // Late twilight admits the odd recovery breath, never the chase loop.
-      const dread = g.frozen ? 0 : smooth(46, 8, g.evening)*smooth(2, 6, g.evening);
-      if ((!g.recognized && !dread) || effort < .51 || !g.frozen && g.evening < 3 || duck < 1) return;
-      key = 'sigh';
-      intensity = (.049+.074*dread)*effort;
-      rest = rand(1.51, 3.26);
-    } else {
-      if (effort < .16) return;
-      key = effort > .66 && s.tension > .47 ? 'pant' : effort > .4 ? 'winded' : 'sigh';
-      intensity = .052 + .21*effort + .18*s.tension;
-      rest = key === 'pant' ? rand(.13, .41) : rand(.42, 1.16);
-    }
-    const rate = rand(.94, 1.045);
-    play(null, intensity*duck, [[key, 1, rate]], {breath:true, side:rand(-.067, .067)});
-    nextBreath = cuts[key][1][0][1]/(1000*rate) + rest;
+
+    const sprint = g.run && g.speed > 2.3;
+    const load = s.exertion, fear = s.tension;
+    let key, level, rest = 0;
+    if (need > .12) {
+      key = need > .46 ? 'inhale' : 'recover'; level = .08+.36*need;
+    } else if (hush || tube) {
+      key = 'settled'; level = tube ? .074 : .045+.048*load;
+      rest = rand(.4,1.36);
+    } else if (sprint && load > .36) {
+      key = load+.14*fear > .72 ? 'pant' : 'winded'; level = .031+.153*load+.119*fear;
+    } else if (!sprint && load > .27) {
+      key = 'recover'; level = .057+.184*load+.05*fear;
+    } else if (fear > .24 || load > .1 && !sprint) {
+      key = fear > .74 ? 'winded' : 'settled'; level = .036+.102*fear+.077*load;
+    } else return;
+
+    // The pause belongs to this performance, not the first take in the
+    // bank. Keep an intake and its release together, in the centre.
+    const span = vary(key), rate = rand(.981,1.019);
+    play(null, level, [[key,1,rate]], {breath:span});
+    nextBreath = span[1]/(1000*rate) + rest;
   }
 
   function update(dt, s) {
@@ -923,7 +904,7 @@ export async function makeSound(space) {
     return Math.min(1, Math.sqrt(energy / (waveform.length / 4)) * 8.5);
   }
 
-  return {resume, pause, reset, update, emit, jaw, music(value) {
+  return {resume, pause, reset, update, emit, jaw, get lungs(){return lungs;}, music(value) {
     music = value;
     mixTick = 0;
     if (ctx && paused) score.gain.setValueAtTime(value, ctx.currentTime);

@@ -38,7 +38,10 @@ function finish(colour,relief,grit){
       .replace('#include <roughnessmap_fragment>',`
         float roughnessFactor=clamp(scan.a+.16*dust.y+.13*fine.x,.16,1.);`)
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=vPage.y;')
-      .replace('#include <normal_fragment_maps>','normal=normalize(normalMatrix*turned);');
+      .replace('#include <normal_fragment_maps>',`
+        // Opposing scan normals can filter to exactly half grey. Keep the
+        // mesh normal there: normalizing zero sends NaNs into the bloom mips.
+        if(turned!=vec3(0.))normal=normalize(normalMatrix*turned);`);
   };
   m.distant=new T.MeshStandardMaterial({vertexColors:true,roughness:.78});
   return m;

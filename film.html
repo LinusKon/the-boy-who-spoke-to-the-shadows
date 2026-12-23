@@ -9,7 +9,10 @@
   <meta property="og:description" content="Sunset at Backwater Farm. Someone left you a warning in your own handwriting.">
   <meta property="og:type" content="video.other">
   <meta property="og:url" content="https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/film.html">
-  <meta property="og:image" content="https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/share.jpg?v=0.6.2">
+  <meta property="og:image" content="https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/share.jpg?v=0.7.1">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A pale face peers between the barn boards beside the title The Boy Who Spoke to the Shadows.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0d1010">
   <link rel="icon" href="reed.svg">
@@ -29,14 +32,14 @@
 <body>
   <main>
     <header><h1>The Boy Who Spoke to the Shadows</h1><div class="play"><a href="./">Play the game</a><span>Desktop or WebXR</span></div></header>
-    <video aria-label="Trailer" controls playsinline preload="none" poster="share.jpg?v=0.6.2" src="Trailer.mp4?v=0.6.2"></video>
+    <video aria-label="Trailer" controls playsinline preload="none" poster="wide.jpg?v=0.7.1" src="Trailer.mp4?v=0.7.1"></video>
     <p id="failed" role="alert" hidden>Playback failed. Download the MP4 to watch it on your device.</p>
-    <footer><span>Trailer · 2:03 · Sudden loud sounds and flashes</span>
+    <footer><span>Trailer · 1:42 · Sudden loud sounds and flashes</span>
       <select id="stream" aria-label="Aspect ratio" hidden>
         <option value="wide">Cinema · 21:9</option>
         <option value="feed">Portrait · 4:5</option>
       </select>
-      <a id="save" download href="Trailer.mp4?v=0.6.2">Download MP4</a>
+      <a id="save" download href="Trailer.mp4?v=0.7.1">Download MP4</a>
       <a href="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/issues/new">Give feedback</a>
     </footer>
   </main>
@@ -49,7 +52,7 @@
       error.hidden=true;
       const tall=stream.value==='feed';
       video.classList.toggle('portrait',tall);
-      video.poster=(tall?'portrait.jpg':'share.jpg')+version;
+      video.poster=(tall?'portrait.jpg':'wide.jpg')+version;
       save.href=video.src=tall?'Trailer-X.mp4'+version:wide;
       history.replaceState(null,'',tall?'?feed':'?wide');
       if(time){video.preload='metadata';video.currentTime=time;}

@@ -9,10 +9,10 @@
   <meta property="og:description" content="Set your traps before dark. Find a place to hide. Don't let it see you go in.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/">
-  <meta property="og:image" content="https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/share.jpg?v=0.6.2">
+  <meta property="og:image" content="https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/share.jpg?v=0.7.1">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A pale face peers around the corner of the farmhouse">
+  <meta property="og:image:alt" content="A pale face peers between the barn boards beside the title The Boy Who Spoke to the Shadows.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#10191b">
   <link rel="icon" href="./reed.svg">
@@ -20,10 +20,11 @@
   <link rel="preload" href="./type/eb-garamond-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./src/style.css">
 </head>
-<body data-page="loading">
+<body data-page="title">
 <canvas id="world" tabindex="-1" aria-label="Backwater Farm"></canvas>
 <div id="veil"></div>
-<main id="menu">
+<main id="menu"></main>
+<template id="loading-screen">
   <section class="boot">
     <div class="lantern" role="presentation"></div>
     <p class="verse"><span>I taught my shadow how to speak.</span><span>Now I must hide, and it must seek.</span><span>Set traps. Stay still. Keep out of sight.</span><span>It wears my voice till morning light.</span></p>
@@ -34,7 +35,7 @@
     </div>
     <button id="retry" hidden>Try again</button>
   </section>
-</main>
+</template>
 <section id="graphics" role="alert" hidden>
   <h2>Hold on.</h2>
   <p>Your browser lost its graphics connection. The game is paused while it reconnects.</p>
@@ -55,7 +56,14 @@
   <div id="signals"></div>
   <div id="taken" aria-live="polite"></div>
   <div class="center"><div id="reticle"></div><div id="action"></div></div>
-  <span id="battery"></span>
+  <nav id="shortcuts" aria-label="Game controls">
+    <button type="button" data-hud="map"><kbd>M</kbd> <span>Map &amp; </span>Inventory</button>
+    <button type="button" data-hud="help" aria-label="Explain the display"><kbd>?</kbd> Help</button>
+  </nav>
+  <aside id="lamp" hidden>
+    <button type="button" data-hud="light" id="switch"><kbd>F</kbd> <span id="switch-label"></span></button>
+    <span id="battery"></span>
+  </aside>
   <section class="thin-status"><div id="bars"></div><span id="map-key"></span></section>
   <div class="subtitle" id="caption" aria-live="polite"></div>
   <div id="kits"></div>

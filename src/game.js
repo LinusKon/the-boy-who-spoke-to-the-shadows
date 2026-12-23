@@ -8,7 +8,7 @@ import {mount,under} from './ambush.js';
 import {Heron} from './heron.js';
 import {Thoughts,lastLines} from './thoughts.js';
 import {tracks,witness} from './imprints.js';
-import {PREP, NIGHT, start, warning, levels, materials, recipes, trapKeys, recordings, questions, flat, clamp, smooth, mix, damp, facing, deltaYaw} from './rules.js';
+import {PREP, NIGHT, start, warning, levels, materials, recipes, trapKeys, preferredParts, recordings, questions, flat, clamp, smooth, mix, damp, facing, deltaYaw} from './rules.js';
 import {Workbench} from './workbench.js';
 import {voltage,tickLamp,replaceCell} from './cell.js';
 import {bite,strike} from './night.js';
@@ -87,7 +87,7 @@ export class Game {
     this.peek=0;this.tube=this.under=false;this.shoulder=this.glance=0;
     this.speed=0;this.run=false;this.tired=false;this.crouching=false;this.exertion=0;
     this.stamina=1;this.air=1;this.holding=false;this.gasp=false;this.bob=0;
-    this.lean=0;this.dip=0;this.stance=1.57;this.distance=0;
+    this.lean=0;this.dip=0;this.stance=1.57;this.distance=0;this.stepLength=.78;
     this.yaw=this.spawn.yaw; this.pitch=this.spawn.pitch;this.player.copy(this.spawn);
     this.hidden=null;this.travel=null;this.preview=null;this.building=null;
     this.reading=false;this.readAt=this.writeAt=-1;this.recognized=false;
@@ -106,8 +106,6 @@ export class Game {
   begin(mode,level){
     this.reset(mode,level);
     if(mode==='endless'){this.skipEvening();return;}
-    this.emit('warning');this.note(warning,5.3);
-    this.thoughts.until=4.85;
     if(this.frozen)this.evening=PREP;
   }
 
@@ -240,6 +238,7 @@ export class Game {
         alignment=Math.max(alignment,Math.cos(deltaYaw(this.yaw,facing(p,where)))*.76);
       }
       if((v.height&&type==='trap'||type==='key')&&alignment<.84)return;
+      if(v.kind==='knife'&&alignment<.98)return;
       if(type==='copper'?alignment<.89:alignment<.35&&d>.45)return;
       // Ease out the reach bias on a direct look at small props, so a
       // nearby item can't eclipse the one under the reticle.
@@ -252,7 +251,7 @@ export class Game {
       best={type,v};score=value;
     };
     for(const o of space.tapes)if(!this.found.has(o.id))offer('tape',o,o,.06,1.8,.28);
-    for(const o of space.loot)if(!this.taken.has(o))offer('material',o,o,.11,1.8,.27);
+    for(const o of space.loot)if(!this.taken.has(o))offer('material',o,o,o.kind==='knife'?.013:.11,1.8,.27);
     for(const o of space.cells)if(!this.taken.has(o))offer('cell',o,o,.036,1.76,.24);
     if(space.exchange)offer('line',space.exchange,space.exchange,0,1.48,.36);
     if(space.letter)offer('letter',space.letter,space.letter,.022,1.43,.24);
@@ -315,6 +314,10 @@ export class Game {
       case 'line':this.answerLine();break;
       case 'material':{
         this.taken.add(v);this.pickup(v.kind,++this.bag[v.kind]);
+        if(v.kind==='knife'){
+          this.remind('I can cut twine for a snare at the stable workbench.',3.2);
+          break;
+        }
         if(!this.gun.loading&&this.tension<.42)this.thoughts.once(v.kind);
         if(!this.readVerse&&trapKeys.some(k=>recipes[k].parts[v.kind]&&this.available(k)))
           this.remind('I can put these together at the workbench by the stable stairs.',3.2);
@@ -327,7 +330,6 @@ export class Game {
       case 'tape':
         this.found.add(v.id);this.tape=v.id;this.pickup('tape');
         if(this.found.size===6)this.note('All six tapes. I should call out again, down by the jetty.',5);
-        else this.note(recordings[v.id].text,7);
         break;
       case 'recorder':this.stopTape();this.recorder=null;this.emit('pickup');this.note('I’ve got the recorder back.',2);break;
     }
@@ -415,8 +417,7 @@ export class Game {
     this.playingUntil=this.time+seconds;this.lastPulse=this.time-2;
   }
 
-  available(kind){
-    const parts=recipes[kind].parts;
+  available(kind,parts=preferredParts(kind,this.bag)){
     for(const k in parts)if(this.bag[k]<parts[k])return false;
     return true;
   }
@@ -664,17 +665,21 @@ export class Game {
       if(u.physicalX||u.physicalZ)this.move(u.physicalX*dt,u.physicalZ*dt);
       const d=Math.hypot(p.x-x,p.z-z); this.speed=d/dt;
       if(d>0){
-        const stride=this.run?1.67:this.crouching?.54:.86;
-        this.bob+=Math.PI*d/stride;this.distance+=d/stride;
+        // Head, sole and hearing radius share one distance clock. A
+        // slight change in footing breaks up long, dead-straight runs.
+        const stride=this.run?2.22:this.crouching?.69:1.24;
+        const part=d/(stride*this.stepLength);
+        this.bob+=Math.PI*part;this.distance+=part;
         if(this.distance>=1){
           this.distance%=1;
+          this.stepLength=1+.052*Math.sin(p.x*1.81+p.z*1.49)+.034*Math.sin(this.bob*.59);
           const surface=this.space.surface(p.x,p.y,p.z);
           this.emit('step',p,{surface,speed:this.speed,crouch:this.crouching});
           const volume=surface==='corn'?.69:surface==='rug'?.48:surface==='water'?1.42:1;
           this.noise(p,(this.run?30:this.crouching?3.5:10)*volume,1,this.run,true);
         }
         this.rustle(p,true);this.crossLine(p);
-      }
+      }else this.stepLength=.78; // First push from a standstill is shorter.
     }else{
       this.speed=0;
       if(this.travel){
@@ -722,7 +727,11 @@ export class Game {
     if(this.time>=6&&this.time-dt<6&&this.evening>50&&!this.hasLamp){
       this.remind('My flashlight’s on the farmhouse kitchen table, beside the note.',5.4);
     }
-    if(prev>32&&this.evening<=32)this.remind('It’s almost dark.',3.5);
+    if(prev>32&&this.evening<=32){
+      if(!this.recognized&&!this.thoughts.busy){
+        this.emit('warning');this.note(warning,4.85);this.thoughts.until=this.time+4.85;
+      }else this.remind('It’s almost dark.',3.5);
+    }
     const target=.19*smooth(145,22,this.evening)+.81*smooth(26,0,this.evening);
     this.night=Math.min(target,this.night+.16*dt);
     if(!this.evening){

@@ -3,7 +3,7 @@ import {places} from './atlas.js';
 import {clock,NIGHT,PREP,levels,recordings,recipes,trapKeys,partsList,materials,flat,facing,deltaYaw} from './rules.js';
 import {senses,times,splitTime} from './night.js';
 import {signalHTML} from './signals.js';
-import {verse} from './workbench.js';
+import {verse,knifeTip} from './workbench.js';
 import {cellLabel,canChangeCell,chargePercent} from './cell.js';
 import {clues,lead} from './heron.js';
 
@@ -27,9 +27,9 @@ const line={
   back:'M4 4 20 20M4 20 20 4'
 };
 // One engraved sheet (assets/ui/prints.py), eight marks to a row.
-const sheet=['cord','cell','tape','shell','heron','fish','gun','torch','lantern','house','moon','book','dial','phones','door','watch',
+const sheet=['knife','cell','tape','shell','heron','fish','gun','torch','lantern','house','moon','book','dial','phones','door','watch',
   'can','flash','snare','flour','brace','drop','lure','claw','reel','tins','cube','sack','wedges','bell','mouse','reed'];
-export const goods={cord:'reel',can:'tins',flash:'cube',flour:'sack',wedge:'wedges'};
+export const goods={cord:'reel',can:'tins',flash:'cube',flour:'sack',wedge:'wedges',knife:'knife'};
 const trinkets={torch:'Old flashlight',cell:'D cell',shell:'Shells',heron:'Heron key',fish:'Fish key'};
 export function collected(g){
   const k=g.picked;
@@ -64,7 +64,7 @@ export const modes={
 };
 export const options=Object.entries(modes).map(([id,[title]])=>[id,title]);
 export const quickguide=[
-  ['W A S D','Walk'],['Mouse','Look around'],['Shift / C','Sprint forward / Crouch'],['Hold Z','Look back while running'],['E','Pick up, open, hide or climb'],['Shift + E','Use the other exit'],['Space','Hold breath in hiding'],['F','Flashlight / Dive or surface'],['B','Change battery'],['Hold left click / V','Focus the beam'],['1–9','Choose a packed trap'],['E / Right click','Set trap / Cancel'],['G / H','Draw or sling / Swap shotgun'],['Right / Left click','Aim / Fire'],['R','Reload or leave recorder'],['T / Q','Play a tape / Call out'],['M / Tab','Map, inventory & clues'],['Esc','Pause']
+  ['W A S D','Walk'],['Mouse','Look around'],['Shift / C','Sprint forward / Crouch'],['Hold Z','Look back while running'],['E','Pick up, open, hide or climb'],['Shift + E','Use the other exit'],['Space','Hold breath in hiding'],['F','Flashlight / Dive or surface'],['B','Change battery'],['Hold left click / V','Focus the beam'],['1–9','Choose a packed trap'],['E / Right click','Set trap / Cancel'],['G / H','Draw or sling / Swap shotgun'],['Right / Left click','Aim / Fire'],['R','Reload or leave recorder'],['T / Q','Play a tape / Call out'],['M / Tab','Map, inventory & clues'],['? / F1','Explain the display'],['Esc','Pause']
 ];
 export function vrguide(sticks){
   return [
@@ -84,8 +84,8 @@ export function vrguide(sticks){
   ];
 }
 const lessons=[
-  ['house','Before dark','You have two and a half minutes of light, then five minutes of night. Read the note on the farmhouse kitchen table. Take the flashlight and the spare D cell separately. In Endless night you already carry the light.'],
-  ['mouse','At the stable stairs','Make traps at the workbench. Set two parts side by side or one below the other. Pack them, then set them wherever they fit. You can take them back until they spring.'],
+  ['house','Before dark','You have two and a half minutes of light, then five minutes of night. Read the note on the farmhouse kitchen table. Take the flashlight, spare D cell and knife separately. In Endless night you already carry the light.'],
+  ['mouse','At the stable stairs',`Make traps at the workbench. Set two parts side by side or one below the other. ${knifeTip} Pack traps, then set them wherever they fit. You can take them back until they spring.`],
   ['door','Out of sight','Break its line of sight before you hide. Hold your breath when it sniffs. If it sees you go in, it remembers. When it pulls at the closet door, shove it back and run.'],
   ['waves','Underfoot','Ripples show how loud you are, not whether it heard you. Watch your step: loose stones, sticks, tins, glass, chains and split boards. Crouch or walk around them. If you stay in one place, your shadow will call out.'],
   ['eye','In its sight','A slit means you’re close to its view. An open eye means you’re exposed. Three lashes mean it knows. On Hard there’s no slit warning. Run out of sight, change course, then creep away.'],
@@ -161,7 +161,7 @@ export function prompt(g,xr,sticks=false){
 }
 
 export function batteryStatus(g){
-  return g.hasLamp&&!g.reading&&!g.hidden&&(g.lamp||!g.cell||g.cellTime>=0)?cellLabel(g):'';
+  return g.hasLamp&&!g.hidden?cellLabel(g):'';
 }
 
 export function guide(g,xr=false,sticks=false){
@@ -208,11 +208,11 @@ export function guide(g,xr=false,sticks=false){
     if(!g.cells&&(g.lamp||!g.cell))return g.space.cells.some(c=>!g.taken.has(c))?
       `${short}   ${xr?'Pause · ':''}Find a D cell on the map`:'No D cells left.';
   }
-  if(g.time<16)return `${short}   ${xr?'Pause · ':''}Map & inventory`;
+  if(xr&&g.time<16)return `${short}   Pause · Map & inventory`;
   if(g.time<21)return xr?`Left grip  Run   ·   ${sticks?'Right grip':'A'}  Take`:'Shift  Run   ·   E  Take';
   if(!g.hasLamp)return `${short}   ${xr?'Pause · ':''}Find the flashlight on the map`;
   if(g.phase==='night'&&g.survived<9&&g.cell)return xr?`${light}  Light   ·   Right trigger  Focus`:'F  Light   ·   Left click  Focus';
-  return `${short}   ${xr?'Pause · ':''}Map${g.frozen?' & nightfall':''}`;
+  return xr?`${short}   Pause · Map${g.frozen?' & nightfall':''}`:(g.frozen?'Esc   Let night fall':'');
 }
 export function placeName(g){
   const p=g.player,room=g.space.room(p.x,p.y,p.z);
@@ -342,18 +342,21 @@ function patterns(g,chosen,bench=false){
   }).join('')}</div>`;
 }
 function effect(g,k,bench=false){
-  if(!k)return `<section class="effect"><p>${g.bench.help}</p></section>`;
-  const v=recipes[k],need=partsList(k,g.bag),n=g.kits[k];
+  if(!k)return `<section class="effect">${mark(goods.knife)}<h3>${materials.knife}</h3><p>${knifeTip}</p>${g.bag.knife?'':'<span>On the farmhouse kitchen table.</span>'}</section>`;
+  const v=recipes[k],parts=bench?g.bench.layout.parts:v.parts,n=g.kits[k];
+  const need=bench&&partsList(parts,g.bag);
   const pack=bench&&!need,place=!bench&&n&&!g.hidden&&!g.travel&&g.cellTime<0;
   const state=bench?`Missing ${need.toLowerCase()}`:n?'Get out to set it.':'Make this at the stable workbench.';
   const action=pack?btn('work:pack','Make &amp; pack','menuButton active'):place?btn('make:'+k,`${kbd(trapKeys.indexOf(k)+1)} Set trap`,'menuButton active'):`<em>${state}</em>`;
-  const cost=v.down?partsList(k).replace(' + ',' above '):partsList(k);
+  let cost=partsList(parts);
+  if(v.down)cost=cost.replace(' + ',' above ');
+  if(v.cut&&!bench)cost+=` or ${partsList(v.cut)}`;
   return `<section class="effect"><h3>${v.name}</h3><span>${cost}</span><p>${v.hint}</p>${action}</section>`;
 }
 function journal(g,shelf){
   const {tab,pick}=shelf,chosen=pick||g.building||trapKeys.find(k=>g.kits[k])||'can';
   return `<nav class="tabs">${['Traps','Clues','Tapes'].map(name=>btn('tab:'+name,name,tab===name?'selected':'')).join('')}</nav>
-    ${tab==='Traps'?supplies(g)+patterns(g,chosen)+effect(g,chosen):tab==='Tapes'?tapes(g):mystery(g)}`;
+    ${tab==='Traps'?supplies(g)+`<p class="workHelp">${knifeTip}</p>`+patterns(g,chosen)+effect(g,chosen):tab==='Tapes'?tapes(g):mystery(g)}`;
 }
 function benchPage(g){
   const board=g.bench,kind=board.recipe;
@@ -403,11 +406,42 @@ function mystery(g){
 function panel(title,content,footer='',{n=1,classes=''}={}){
   return `<section class="popup ${classes}"><i class="moth a"></i><i class="moth b"></i><header><h2>${title}</h2><button data-do="back" aria-label="Close">${icon('back')}</button></header>${rule(n)}${content}<footer>${btn('back','Back','back')}${footer}</footer></section>`;
 }
+// Read only what the HUD tells the player; no hidden range or alert score.
+function legend(app){
+  const g=app.game,[name,time]=status(g),cue=app.save.cues?senses(g):0;
+  const level=['Quiet','Soft','Loud','Very loud'][cue&3];
+  const eye=['No warning','Near its view','Exposed','Spotted'][cue>>2];
+  const clock= g.phase==='morning'?'The night is over.':g.mode==='endless'?'Time survived. There is no dawn.':
+    g.frozen?'The clock waits. Press M, then choose Let night fall.':g.phase==='sunset'?'Preparation time left.':'Survive until the ring runs out.';
+  const actions=prompt(g,false).map(([key,text])=>(key?kbd(key)+' ':'')+text).join('<br>');
+  const tile=(glyph,title,text)=>`<article>${glyph}<div><h3>${title}</h3><p>${text}</p></div></article>`;
+  const numbers=[['Stamina',g.stamina],['Focus',g.boost],['Breath',g.air]];
+  const worn=numbers.filter(([,v])=>v<.996).map(([n,v])=>`${n} ${Math.round(v*100)}%`);
+  const packs=trapKeys.flatMap((kind,i)=>g.kits[kind]?[`${kbd(i+1)} ${recipes[kind].name} × ${g.kits[kind]}`]:[]);
+  const gun=g.gun.taken?`${g.gun.spec.name}: ${g.gun.loaded} loaded · ${g.gun.reserve} spare. G draws it. R reloads.`:'';
+  const lamp=g.hidden?.kind==='reed'?'F dives or surfaces here.':!g.hasLamp?'Look on the farmhouse kitchen table.':
+    `${cellLabel(g)}. ${g.hidden?'F gives a glimpse.':`F switches the light ${g.lamp?'off':'on'}.`} Off saves power. Focusing uses twice as much. B replaces the cell.`;
+  return panel('On screen',`<div class="readouts">
+    ${tile(mark(g.phase==='night'?'moon':'house'),`${name} ${time}`,clock)}
+    ${tile(mark('book'),'Map & inventory','M or Tab opens your map, supplies, clues and recordings. A find appears under the clock. The voice you hear is subtitled below.')}
+    ${tile(mark('cell'),'Flashlight',lamp)}
+    ${tile('<b class="centreMark">·</b>','Reach',actions||'Look at something nearby. The dot lights up if you can use it. E interacts.')}
+    ${tile(signalHTML((cue&3)||3),`Noise · ${app.save.cues?level:'Off'}`,'More ripples mean more noise, not that it heard you. Hold C and avoid loose objects.')}
+    ${tile(signalHTML((cue&12)||8),`Sight · ${app.save.cues?eye:'Off'}`,'Slit: near its view. Open eye: exposed. Lashes: spotted. On Hard there is no slit warning.')}
+    ${tile(mark('watch'),worn.join(' · ')||'Stamina, focus & breath','Bars appear as you use them. Ease off Shift, V or Space to recover.')}
+    ${tile(mark(gun?'shell':'can'),'Equipment', [...packs,gun,!g.gun.out&&g.tape&&!g.recorder?'R leaves the recorder as a decoy.':''].filter(Boolean).join('<br>')||'Your packed traps appear here with number keys. M shows the recipes.')}
+    </div>`,`${btn('guide','All controls','menuButton')}<span>Paused · Press ? again to return</span>`,{n:3,classes:'hud-guide'});
+}
+
 function screen(page,app,shelf){
   const g=app.game,top=app.save;
   switch(page){
+    case 'loading':return document.getElementById('loading-screen').innerHTML;
+    case 'help':return legend(app);
+    case 'vrReady':return panel('Ready for VR',`<p>Put on your headset, then enter VR to choose a night.</p>`,btn('enterVR','Enter VR','menuButton'));
     case 'title':return `<section class="hero">
-      <div class="cover"><h1><img class="roots" src="${app.prints.title.src}" alt="The Boy Who Spoke to the Shadows"><img class="eddies" alt="" src="${app.prints.water.src}"></h1>
+      <i class="title-scene" aria-hidden="true"></i>
+      <div class="cover"><h1><img class="roots" src="${app.prints.title.src}" alt="The Boy Who Spoke to the Shadows"></h1>
       ${select(options)}
       <p class="hint">${modes.story[1]}</p>
       <nav class="difficulty" aria-label="Difficulty">${Object.entries(levels).map(([key,v])=>`<button aria-pressed="${key===top.level}" data-do="level:${key}">${v.name}</button>`).join('')}</nav></div>
@@ -461,7 +495,7 @@ export function makeInterface(app){
   let highlighted=null;
   function hover(e){
     const pick=e.target.closest('button:enabled,a.feedback');
-    if(highlighted===pick||app.renderer.xr.isPresenting)return;
+    if(highlighted===pick||app.renderer?.xr.isPresenting)return;
     highlighted=pick;
     if(!pick)return;
     app.menuAudio.tick();
@@ -484,6 +518,11 @@ export function makeInterface(app){
       return;
     }
     app.command(cmd);
+  });
+  ui.hud.addEventListener('click',e=>{
+    const action=e.target.closest('[data-hud]')?.dataset.hud;
+    if(action==='light')app.act(action);
+    else if(action)app.command(action);
   });
   let dragged;
   ui.menu.addEventListener('dragstart',ev=>{
@@ -510,7 +549,7 @@ export function makeInterface(app){
       const play=page==='play',same=document.body.dataset.page===page;
       if(page==='title'){
         shelf.tab='Traps';shelf.pick=null;
-        if(same&&ui.menu.querySelector('.difficulty')){
+        if(same&&ui.menu.querySelector('.difficulty')&&!!ui.menu.querySelector('[data-do=enterVR]')===app.immersive){
           for(const el of ui.menu.querySelectorAll('.difficulty button'))el.setAttribute('aria-pressed',el.dataset.do===`level:${app.save.level}`);
           return;
         }
@@ -538,8 +577,10 @@ export function makeInterface(app){
       ui.hud.classList.toggle('silent',g.phase==='slain');
       const cue=app.save.cues?senses(g):0;
       if(cue!==prior.cue){ui.signals.innerHTML=signalHTML(cue);prior.cue=cue;}
-      const item=g.picked&&g.time-g.pickTime<2.35?g.picked:null;
-      changed('taken',item?`${mark(goods[item]||item)} <span>${collected(g)}</span>`:'',true);
+      const item=g.picked&&g.time-g.pickTime<(g.picked==='torch'||g.picked==='tape'?4.5:2.35)?g.picked:null;
+      const tip=item==='torch'?`<small>${kbd('F')} ${g.lamp?'Switch off to save power':'Switch on'}</small>`:
+        item==='tape'&&!g.recorder&&g.time>=g.playingUntil?`<small>${kbd('T')} Listen</small>`:'';
+      changed('taken',item?`${mark(goods[item]||item)} <span>${collected(g)}${tip}</span>`:'',true);
       const [title,time,f]=status(g);
       changed('clock-label',title);changed('clock',time);
       ui.ring.style.strokeDashoffset=String(1-f);
@@ -554,13 +595,20 @@ export function makeInterface(app){
       ui.caption.classList.toggle('its',!g.thoughts.line&&g.time<g.replyUntil);
       const labels=[['Stamina',g.stamina],['Focus',g.boost],['Breath',g.air]].filter(([,p])=>p<.996);
       const battery=batteryStatus(g);
+      if(prior.battery!==battery)ui.lamp.hidden=!battery;
+      if(battery){
+        const changing=g.cellTime>=0;
+        changed('switch-label',changing?'Wait':g.cell?(g.lamp?'Switch off':'Switch on'):g.cells?'Fit cell':'No power');
+        const disabled=changing||(!g.cell&&!g.cells);
+        if(ui.switch.disabled!==disabled)ui.switch.disabled=disabled;
+      }
       if(battery&&prior.battery!==battery){
         ui.battery.classList.toggle('low',g.cell>0&&g.cell<24&&g.cellTime<0);
         ui.battery.style.setProperty('--charge',`${g.cellTime<0?chargePercent(g):0}%`);
       }
       changed('battery',battery);
       changed('bars',labels.map(([tag,p])=>`<span>${tag}<b style="--v:${Math.round(p*100)}%"></b></span>`).join(''),true);
-      changed('map-key',!document.pointerLockElement&&g.time<6&&!g.thoughts.line?'Drag to look   ·   M  Map':guide(g));
+      changed('map-key',!document.pointerLockElement&&g.time<6&&!g.thoughts.line?'Click to look around':guide(g));
       let kits='';
       if(!g.hidden&&!g.travel&&!g.reading){
         trapKeys.forEach((k,i)=>{if(g.kits[k])kits+=`<span title="${recipes[k].name}">${mark(k)}${kbd(i+1)}</span>`;});
