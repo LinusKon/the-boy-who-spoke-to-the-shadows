@@ -50,11 +50,11 @@ void main() {
     vec2 low2=vec2(uv.x-.0365,1.-(.5-(.62*max(lat,0.)+.075)/PI)*2048./1088.);
     vec3 bank=max(vec3(.02),exp2(7.*(textureGrad(panorama,low2,du,dv*.62).rgb-.21176))-.45);
     float cover=smoothstep(.74,1.17,bank.r/bank.b);
-    skyN=vec3(.009,.018,.033)*(.45+.73*low)*(.63+.52*cover);
+    skyN=vec3(.005,.010,.021)*(.45+.73*low)*(.63+.52*cover);
     // The aureole lights the thin rims from behind; the thick hearts stay slate.
     float rim=cover*(1.-.72*cover);
-    skyN+=vec3(.127,.174,.214)*((.24+.5*cover)*exp(-6.2*sep)+(.3+2.6*rim)*exp(-15.*sep)+exp(-63.*sep)*2.1);
-    skyN+=vec3(.052,.068,.083)*rim*exp(-1.9*sep);
+    skyN+=vec3(.081,.111,.137)*((.24+.5*cover)*exp(-6.2*sep)+(.3+2.6*rim)*exp(-15.*sep)+exp(-63.*sep)*2.1);
+    skyN+=vec3(.032,.041,.051)*rim*exp(-1.9*sep);
     if(sep<.0104){
       // A degree-wide disc with its grey maria, veiled by passing cloud.
       vec3 mx=normalize(cross(vec3(0.,1.,0.),moon)),my=cross(moon,mx);
@@ -332,17 +332,22 @@ export async function makeSky(scene,space){
       }
       key.color.setHex(isMoon?0x8eb6e4:morning?0xffdbac:0xffc67d);
       if(!isMoon&&!morning)key.color.lerp(tint.setHex(0xff8452),smooth(.02,.38,night));
-      key.intensity=isMoon?.236*smooth(.56,.94,night):5.1*smooth(-.035,.14,alt);
-      sky.horizon.value.copy(fogColor.setHex(morning?0xe8c1ac:0xe3bd9b).lerp(tint.setHex(0xb99692),smooth(0,.36,night)).lerp(tint.setHex(0x101b29),dark));
+      // Take most of the light out of the open sky, not the diffuse fill:
+      // moonlit ground should go dark without losing trunks under the canopy.
+      key.intensity=isMoon?.102*smooth(.56,.94,night):5.1*smooth(-.035,.14,alt);
+      sky.horizon.value.copy(fogColor.setHex(morning?0xe8c1ac:0xe3bd9b).lerp(tint.setHex(0xb99692),smooth(0,.36,night)).lerp(tint.setHex(0x0b1320),dark));
       scene.fog.color.copy(fogColor);scene.fog.density=view.xr?mix(.0085,.011,night):mix(.0055,.008,night);
       hemi.color.setHex(0xdce5fd).lerp(tint.setHex(0x8daabb),dark);
       hemi.groundColor.setHex(0xb59474).lerp(tint.setHex(0x536574),dark);
-      hemi.intensity=mix(.43,.087,dark)+(scene.environment?0:mix(.72,.026,dark));
-      scene.environmentIntensity=mix(.43,.014,dark);
+      hemi.intensity=mix(.43,.071,dark)+(scene.environment?0:mix(.72,.021,dark));
+      scene.environmentIntensity=mix(.43,.011,dark);
       scene.environmentRotation.y=morning?Math.PI:0;
       const indoors=!!space.room(eye.x,eye.y,eye.z);
       const lowLight=indoors&&(g.hidden||!g.lamp)&&g.phase!=='caught';
-      exposure=damp(exposure,lowLight?mix(1.15,g.hidden?1.36:1.14,dark):1,lowLight?1.09:5.9,dt);
+      // Without the HDR pupil (also in XR), retain a fraction of its night
+      // adaptation outdoors. Otherwise unlit trunks merge into a black wall.
+      const openSky=!indoors&&(view.xr||!scene.userData.hdr)?1+.22*dark:1;
+      exposure=damp(exposure,lowLight?mix(1.15,g.hidden?1.36:1.14,dark):openSky,lowLight?1.09:5.9,dt);
       daylight(dt,view,g);
       focus=damp(focus,+g.focus,13,dt);
       const enabled=g.phase==='lost'||g.phase==='caught'?0:g.beam;

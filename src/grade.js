@@ -133,7 +133,7 @@ void main(){
   }
   float cosTheta=dot(sun,rd), g=.64;
   float phase=(1.-g*g)/pow(1.+g*g-2.*g*cosTheta,1.5);
-  vec3 sky=mix(vec3(.17,.20,.27),vec3(.021,.034,.054),dark);
+  vec3 sky=mix(vec3(.17,.20,.27),vec3(.013,.021,.034),dark);
   vec3 scatter=(1.-tr)*sky
     +sunlit*sunlight*light*(.115+.07*phase)
     +.29*(filamentLit.x*lanternPower*wick+filamentLit.y*mains*filament)
@@ -295,13 +295,13 @@ export function makeGrade(renderer,scene,camera,sky,field){
       clock=-Infinity;
     },
     async prepare(progress){
-      // Link the same variants as draw(), including the rig. The desktop
-      // warm-up below also draws to HDR; never draw into a live XR view.
+      // Match draw(): without HDR, tone mapping runs on the canvas itself.
+      const surface=hdr?target:null;
       progress?.(0);
-      if(hdr)renderer.setRenderTarget(target);
+      if(surface)renderer.setRenderTarget(surface);
       try{await renderer.compileAsync(scene,camera);}
       finally{renderer.setRenderTarget(null);}
-      if(hdr&&!renderer.xr.isPresenting)await warmSurfaces(renderer,scene,camera,target,progress,prepared);
+      if(!renderer.xr.isPresenting)await warmSurfaces(renderer,scene,camera,surface,progress,prepared);
       else progress?.(1);
       prepared=true;
     },

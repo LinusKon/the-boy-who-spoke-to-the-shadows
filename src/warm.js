@@ -1,4 +1,4 @@
-import {BufferAttribute,BufferGeometry,InstancedMesh,Mesh,Scene,SkinnedMesh,WebGLRenderTarget} from 'three';
+import {BufferAttribute,BufferGeometry,InstancedMesh,Mesh,Scene,SkinnedMesh,SRGBColorSpace,Vector4,WebGLRenderTarget} from 'three';
 
 function firstThree(a){
   return new BufferAttribute(a.array.subarray(0,3*a.itemSize),a.itemSize,a.normalized);
@@ -51,9 +51,14 @@ export async function warmSurfaces(renderer,scene,camera,target,progress,restori
   });
   const shadows=renderer.shadowMap,gl=renderer.getContext();
   const lights=stage.children.length;
-  // Reflections use the same HDR format but no multisampling.
-  const mirror=target.samples?new WebGLRenderTarget(1,1,{type:target.texture.type}):null;
+  // Reflections are single-sampled HDR, or sRGB8 when drawing directly
+  // to the canvas. In the latter case keep the warm-up beneath the loader.
+  const mirror=target?.samples===0?null:new WebGLRenderTarget(1,1,
+    target?{type:target.texture.type}:{colorSpace:SRGBColorSpace});
+  const scissor=target?null:renderer.getScissor(new Vector4());
+  const clipping=renderer.getScissorTest();
   try{
+    if(!target){renderer.setScissor(0,0,1,1);renderer.setScissorTest(true);}
     for(let i=0;i<samples.length;){
       if(gl.isContextLost())throw Error('Graphics interrupted during startup');
       stage.children.length=lights;
@@ -76,6 +81,7 @@ export async function warmSurfaces(renderer,scene,camera,target,progress,restori
       await new Promise(requestAnimationFrame);
     }
   }finally{
+    if(!target){renderer.setScissor(scissor);renderer.setScissorTest(clipping);}
     mirror?.dispose();
     for(const mesh of samples){
       mesh.geometry.dispose();

@@ -51,7 +51,7 @@ const aerial=`
     float extinction=(.0019+low*(.003+.013*bayou))*(1.+.63*lightDarkness);
     float g=.6;
     float phase=(1.-g*g)/pow(1.+g*g-2.*g*dot(dir,keyRay.xyz),1.5);
-    vec3 air=mix(vec3(.19,.2,.24),vec3(.012,.020,.029),lightDarkness);
+    vec3 air=mix(vec3(.19,.2,.24),vec3(.010,.017,.025),lightDarkness);
     air+=keyTint*keyRay.w*(.045+.056*phase);
     gl_FragColor.rgb=mix(air,gl_FragColor.rgb,exp(-min(62.,range)*extinction));
   }
