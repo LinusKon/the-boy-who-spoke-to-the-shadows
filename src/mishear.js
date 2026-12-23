@@ -50,7 +50,7 @@ export class Mishear {
       for(const sign of [side,-side]){
         const x=p.x-2.85*s+1.24*c*sign,z=p.z-2.85*c-1.24*s*sign;
         const y=space.ground(x,z);
-        if(!Number.isFinite(y)||!['corn','grass','mud'].includes(space.surface(x,y,z))||space.room(x,y,z))continue;
+        if(!Number.isFinite(y)||!['corn','grass','forest','mud'].includes(space.surface(x,y,z))||space.room(x,y,z))continue;
         if(space.obstacle(x,y,z,.36,3.5)||space.obstacle(p.x-2.9*s,y,p.z-2.9*c,.37,3.5))continue;
         this.point.set(x,y+.27,z);this.flight.set(-c*sign-.13*s,0,s*sign-.13*c).normalize();
         if(space.ray(g.eye,this.point)<1)continue;

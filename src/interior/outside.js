@@ -66,6 +66,8 @@ function veranda(k,w,depth,gaps,canopy=true) {
   const halfX=(Math.abs(axis[0])*w+Math.abs(axis[8])*depth)*.5;
   const halfZ=(Math.abs(axis[2])*w+Math.abs(axis[10])*depth)*.5;
   k.space.floor(deck.x-halfX,deck.z-halfZ,deck.x+halfX,deck.z+halfZ,k.base);
+  // Keep the planting bed off the full platform, even on unroofed stoops.
+  k.space.decks.push({x0:deck.x-halfX,z0:deck.z-halfZ,x1:deck.x+halfX,z1:deck.z+halfZ});
   k.box('deck',0xfff6e8,w/2,-.059,depth/2,w,.118,depth);
   const pitch=1.93/14;
   for(let row=pitch/2;row<depth;row+=pitch) {
@@ -164,7 +166,9 @@ function veranda(k,w,depth,gaps,canopy=true) {
       });
       k.block(side,.373,depth+.381,.117,.699,.118);
     }
-    k.space.floor(...stepBounds(k,x,depth+.183,b-a,.39),k.base*.44+.056);
+    const [x0,z0,x1,z1]=stepBounds(k,x,depth+.183,b-a,.39);
+    k.space.floor(x0,z0,x1,z1,k.base*.44+.056);
+    k.space.decks.push({x0,z0,x1,z1});
     for(const p of [a+.12,b-.12]) k.box('oak',beam,p,-.238,depth+.122,.109,.229,.448);
     const at=k.point(x,0,depth-.35);
     k.space.rattles.push({...at,kind:'board',radius:.6});

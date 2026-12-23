@@ -3,12 +3,18 @@ import { fetchAsset } from './assets.js';
 import { makeScore, pressure } from './score.js';
 import { strikes } from './tins.js';
 import { impact } from './impacts.js';
-import { PREP, smooth } from './rules.js';
+import { station, smooth } from './rules.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const shores = [places.jetty, places.water, places.reed];
 const beds = ['day', 'night', 'morning'];
+// The first contact is the moving cover, the second its loose edge settling.
+const cover = {
+  closet: ['board', 'steel'], bed: ['cloth', 'flex'], crawl: ['gravel', 'cloth'],
+  sheets: ['cloth', 'seam'], screen: ['flex', 'knock'], hay: ['hay', 'leaf'],
+  corn: ['corn', 'leaf'], reed: ['water', 'corn']
+};
 const target = (param, value, time, glide = .065) => param.setTargetAtTime(value, time, glide);
 
 function position(node, p) {
@@ -47,12 +53,12 @@ export async function makeSound(space) {
   const loading = new Map();
   const active = new Set();
   const last = new Map();
-  let mouth, rasp, ambience, lungs;
+  let mouth, rasp, ambience, lungs, shelter;
   const waveform = new Float32Array(1024);
   let ctx, master, limiter, ir, world, air, outdoor, reflection, roomSend, score, cues, music = 1;
   let loops = [], ear = null, paused = true, volume = 1, revision = 0, reel = null;
   let speechUntil = 0, tapeId = 0, innerId = 0, nextBreath, nextThroat, nextWind, nextBank, nextBird, held, foot, nextFlex, mixTick;
-  let huntedUntil, nextPass, lastRange, lastMix, hush, wasUnder, nextPulse, lastLook, lastShock, nextWail;
+  let huntedUntil, nextPass, lastRange, lastMix, hush, wasUnder, nextPulse, lastLook, lastShock, nextStalk;
 
   // Only opening cues compete with graphics at startup. Decode at the first
   // gesture, then fetch night & dawn; leave cassette audio until first play.
@@ -150,6 +156,7 @@ export async function makeSound(space) {
       mouth.fftSize = waveform.length;
       buses();
       decode('voice');
+      decode('memories');
       decode('contact');
       decode('detail');
       decode('sundown');
@@ -173,9 +180,9 @@ export async function makeSound(space) {
   function reset() {
     revision++;
     tapeId++;
-    ear = reel = null;
+    ear = reel = shelter = null;
     speechUntil = 0;
-    held = nextFlex = nextPass = nextWail = huntedUntil = 0;
+    held = nextFlex = nextPass = nextStalk = huntedUntil = 0;
     lastLook = lastShock = -Infinity;
     lastRange = lastMix = 0;
     hush = wasUnder = false;
@@ -214,8 +221,8 @@ export async function makeSound(space) {
   }
 
   function acoustics(v, initial) {
-    const p = v.follow && ear?.monster || v.point;
-    if (v.follow || initial) position(v.pan, p);
+    const p = (v.follow || v.brush) && ear?.monster || v.point;
+    if (v.follow || v.brush || initial) position(v.pan, p);
     if (!ear) return;
     const d = distance(ear.eye, p);
     const hit = d > .7 ? space.ray(ear.eye, p) : 1;
@@ -279,7 +286,7 @@ export async function makeSound(space) {
       return;
     }
     const bus = gain(level);
-    const voice = {bus, level, sources: [], follow: opts.follow, answer: opts.answer, breath: opts.breath, carry: opts.carry, hand:opts.hand};
+    const voice = {bus, level, sources: [], follow: opts.follow, brush: opts.brush, answer: opts.answer, breath: opts.breath, carry: opts.carry, hand:opts.hand};
     let travel = 0, output = opts.breath ? lungs : opts.dry ? limiter : world;
     if (point) {
       voice.point = {x: point.x, y: point.y + (opts.ground ? .09 : 0), z: point.z};
@@ -318,6 +325,10 @@ export async function makeSound(space) {
     let input = bus;
     if (opts.duration) {
       input = gain(1, bus);
+      if (opts.rise) {
+        input.gain.setValueAtTime(.13, start);
+        input.gain.linearRampToValueAtTime(1, start + opts.rise);
+      }
       input.gain.setValueAtTime(1, start + opts.duration - (opts.release ?? .075));
       input.gain.linearRampToValueAtTime(0, start + opts.duration);
     }
@@ -355,17 +366,18 @@ export async function makeSound(space) {
   function feet(point, {surface = 'grass', speed = 1, limb, crouch}, hunter) {
     const soft = surface === 'rug' || surface === 'hay';
     if (!hunter) {
-      // The grass, mud and gravel takes already contain a weight-bearing
-      // impact. Never add tile or a second heel underneath those strikes.
+      // No running loop: the game sends a contact only after actual travel.
+      // The sole has one attack. High leaf friction trails it as the foot rolls.
       const pace = Math.min(1,speed/8.02);
       foot *= -1;
-      const side = foot*rand(.043,.109);
-      const weight = (crouch ? .141 : .325+.125*pace)*rand(.68,1.16);
-      const rate = rand(.92,1.06) + .045*pace;
-      let step = surface;
-      if (surface === 'grass' || surface === 'corn') step = crouch ? 'leaf' : 'grass';
-      if (surface === 'wood' && crouch) step = 'tip';
+      const side = foot*rand(.06,.145);
+      const weight = (crouch ? .097+.048*pace : .17+.235*pace)*rand(.82,1.12);
+      const rate = rand(.88,1.025) + .075*pace;
+      const step = surface === 'corn' ? 'grass' : surface === 'wood' && crouch ? 'tip' : surface;
       const layers = [[step,1,rate]];
+      if (surface === 'forest') {
+        layers.push(['leaf', rand(.19,.47), rand(.73,1.05), rand(.011,.057)*(1-.52*pace)]);
+      }
       if (surface === 'wood' && ctx.currentTime >= nextFlex) {
         layers.push(['flex',rand(.168,.31),rand(.77,1.09),rand(.093,.26)]);
         nextFlex = ctx.currentTime + rand(1.58,3.41);
@@ -373,7 +385,8 @@ export async function makeSound(space) {
       if (surface === 'corn' && Math.random() < .38+.24*pace) {
         play(null, weight*.42, [['corn',1,rand(.81,1.18)]], {side:-foot*rand(.41,.72)});
       }
-      const strength = surface === 'rug' ? .68 : soft ? .84 : surface === 'wood' ? 1.13 : 1;
+      const strength = surface === 'rug' ? .68 : soft || surface === 'corn' ? .84 :
+        surface === 'wood' || surface === 'water' ? 1.13 : 1;
       play(null, weight*strength, layers, {side});
       return;
     }
@@ -384,14 +397,14 @@ export async function makeSound(space) {
     const catchWeight = limb==='VR'?.58+.49*smooth(4,7,speed):.58;
     // The foreclaws meet the ground before the palm. The trailing pads carry
     // the load, scraping backwards at lift. One panner per animated paw.
-    const layers = [[surface, hard ? .53 : .74, rand(.72, .91)],
+    const layers = [[surface === 'corn' ? 'grass' : surface, hard ? .53 : .74, rand(.72, .91)],
       ['pad', rear ? 1 : catchWeight, rand(.78, 1.04), rear ? .003 : .022]];
     if (hard || surface === 'gravel') {
       layers.push(['talon', rear ? .38 : .67, rand(.8, 1.12)],
         [hard?'skitter':'talon', hard?.54+.22*pace:rear?.29:.51, rand(.8, 1.02), rand(.014, .028)]);
       if (rear && Math.random() < .49) layers.push(['drag', .37, rand(1, 1.42), .19 - .1*pace]);
-    } else if (surface === 'corn' || surface === 'grass') {
-      layers.push(['hay', .31, rand(.71, .94), .047]);
+    } else if (surface === 'forest' || surface === 'grass') {
+      layers.push(['leaf', .31, rand(.71, .94), .047]);
     }
     play(point, (.54 + .33*pace) * (soft ? .74 : 1) * (hush ? .71 : 1), layers, {ground:true, spatial:true});
   }
@@ -470,8 +483,17 @@ export async function makeSound(space) {
         break;
       case 'hide': {
         mixTick = 0;
-        const sound = {closet:'board', bed:'cloth', sheets:'cloth', hay:'hay', reed:'water', screen:'board', crawl:'cloth'}[options.hide];
-        play(null, .45, [['cloth', .53, rate], [sound, 1, options.enter ? .77 : 1.13, .092]]);
+        // The entry determines the material even at a second exit, or
+        // when caught before the listener's first update after a reset.
+        if (options.enter) shelter = options.hide === 'hay' && space.material(point.x, point.z) === 'corn'
+          ? cover.corn : cover[options.hide];
+        const [contact, edge] = shelter ?? cover[options.hide];
+        const slow = options.enter;
+        if (!slow) shelter = null;
+        play(null, .48*Math.sqrt(options.weight), [
+          [contact, 1, rate*(slow ? .79 : 1.09)],
+          [edge, .49, rate, slow ? .17 : .073]
+        ], {side:slow ? -.21 : .21});
         break;
       }
       case 'sheet':
@@ -528,13 +550,20 @@ export async function makeSound(space) {
         impact(kind, point, options, rate, play);
         break;
       case 'looseStone': case 'looseBoard': case 'looseGlass': case 'looseChain': {
-        const steps = kind==='looseStone' ? [['stone',1,rate],['stone',.5,1.22*rate,.151],['gravel',.36,.99,.31]] :
+        // Grit compresses with the sole, then a loose chip skips away.
+        const steps = kind==='looseStone' ? [['gravel',.84,.86*rate],['stone',.76,rate,.018],
+          ['gravel',.47,1.19*rate,.078],['stone',.41,1.22*rate,.168]] :
           kind==='looseBoard' ? [['board',1,rate],['flex',.58,.79,.168]] :
           kind==='looseGlass' ? [['shard',1,rate],['shard',.41,1.07,.164]] :
           [['chain',1,rate],['chain',.32,1.38,.37]];
         play(point,.91*options.weight,steps,{spatial:true,ground:true});
         break;
       }
+      case 'dryGrass':
+        // The ankle brushes dry blades before the stalks sweep back.
+        play(point,.86*options.weight,[['leaf',.54,rate],['corn',.94,.91*rate,.023],
+          ['leaf',.37,.82*rate,.239]],{spatial:true,ground:true});
+        break;
       case 'twig':
         play(point,.84*options.weight,[['branch',1,rate],['knock',.29,1.75,.04]],{spatial:true,ground:true});
         break;
@@ -577,7 +606,7 @@ export async function makeSound(space) {
         break;
       case 'body': {
         const s=options.surface,hard=s==='wood'||s==='rug'||s==='tile';
-        const bed=hard?'board':s==='water'?'water':s==='grass'||s==='corn'?'grass':'mud';
+        const bed=hard?'board':s==='corn'?'grass':s;
         play(point,1.04,[['panel',hard?.94:.71,hard?.65:.78],['pad',1,.61,.008],
           [bed,.86,.69,.014],['drag',.51,1.15,.04],[hard?'talon':'gravel',.47,rate,.16]],
           {spatial:true,carry:true,ground:true});
@@ -587,9 +616,12 @@ export async function makeSound(space) {
       }
       case 'bite':
         for(const voice of active)if(voice.follow||voice.breath)silence(voice);
-        play(null,1.11,[['knock',1.08,1.4],['branch',.71,1.24,.007],['panel',1.44,.69,.01],['lips',.82,.62,.053],['drag',.39,.76,.06]],{dry:true,duration:.55});
+        play(null,1.11,options.under
+          ? [['sink',1.43,.83],['water',1.31,.74,.005],['lips',.96,.61,.043],['drop',.64,.77,.13]]
+          : [['knock',1.08,1.4],['branch',.71,1.24,.007],['panel',1.44,.69,.01],['lips',.82,.62,.053],['drag',.39,.76,.06]],
+          {dry:true,duration:.55,low:options.under?1730:0});
         break;
-      case 'wound': case 'kill': case 'grin': case 'attack': case 'sniff': {
+      case 'wound': case 'kill': case 'recognize': case 'attack': case 'sniff': {
         // The tracker can notice us mid-inhale. One throat, not a chorus;
         // the child's distant answer is a separate, intelligible cue.
         for (const voice of active) if (voice.follow && !voice.answer) silence(voice);
@@ -606,7 +638,6 @@ export async function makeSound(space) {
         }
         if (kind === 'wound') {
           nextThroat=4.41;
-          nextWail=ctx.currentTime+14;
           play(point,1.26,[['chatter',.42,.83,.259],['wail',1,.97,.634]],
             {spatial:true,carry:true,rasp:true});
           break;
@@ -626,33 +657,31 @@ export async function makeSound(space) {
           for(const v of active)if(v.breath||v.hand)silence(v);
           target(score.gain,0,ctx.currentTime,.006);
           target(world.gain,.07,ctx.currentTime,.012);
-          play(null,1.04,[['grab'],['sink',1,1,.405]],{dry:true});
+          // At the surface the splash breaks first; the submerged ear
+          // hears the following pull through water, not a wooden door.
+          if (options.under) {
+            play(null,1.32,[['water',1.26,1.11],['water',.89,.67,.052],['drop',.76,.61,.17]],{dry:true});
+            play(null,1.06,[['grab'],['lap',.73,1.57,.058]],{dry:true,low:1180,duration:.76});
+          } else {
+            const layers = [['grab'],['sink',1,1,.405]];
+            if (options.kind) {
+              const [contact, edge] = shelter ?? cover[options.kind];
+              layers.push([contact,1.15,.89],[edge,.84,.71,.047]);
+            }
+            play(null,1.04,layers,{dry:true});
+          }
           if(music)play(null,1.32*music,[['highBow'],['lowBow',1.08,1,.405]],{dry:true});
           play(null,1.12,[['lunge',.87,1.16],['lips',.48,.71],['cry',.49,.87,.32],['chatter',.34,.72,.05]],
             {dry:true,side:.16,rasp:true,duration:1.47});
           break;
         }
-        const range = ear ? distance(ear.eye, point) : 0;
-        // A fresh sighting out in the open. Carry the same torn vowel as
-        // a wound, but not its long falling tail. Keep the slit quiet.
-        if (range >= 13 && ctx.currentTime >= nextWail) {
-          const duration = range > 23 ? 2.74 : 1.78;
-          nextThroat = duration + .17;
-          nextWail = ctx.currentTime+14;
-          play(point, .89, [['wail',1,rate*(range>23?.87:1.09)]],
-            {follow:true, spatial:true, carry:true, rasp:true, duration, release:.54});
-          break;
-        }
-        if (range > 23) {
-          // Breaking its stare across a field carries further than breathing
-          // over a hiding place. Keep travel time, obstruction and head motion.
-          nextThroat = 2.44/rate + .2;
-          play(point, .91, [['cry', 1, rate], ['drag', .41, .57, .037]], {follow:true, spatial:true, carry:true, rasp:true});
-          break;
-        }
-        nextThroat = 2;
-        play(point,.84,[['chatter',.88,rate],['drag',.48,.72],['snarl',.85,rate,.095]],
-          {follow:true,spatial:true,carry:true,rasp:true});
+        // Only the tracker establishes a new identification. A search, a
+        // blind inspection and the instant before a grab never enter here.
+        const far = ear && distance(ear.eye, point) > 20;
+        const duration = far ? 2.54 : 1.53;
+        nextThroat = duration + .22;
+        play(point,1.18,[['wail',1,rate*(far?.93:1.08)]],
+          {follow:true,spatial:true,carry:true,rasp:true,duration,rise:far?.49:.31,release:.47});
         break;
       }
       case 'dawn':
@@ -660,7 +689,7 @@ export async function makeSound(space) {
         break;
       case 'thought':{
         const id=options.id;
-        const urgent=shouted.has(id),whisper=whispered.has(id);
+        const urgent=shouted.has(id),whisper=whispered.has(id)||id.startsWith('hint_');
         play(null,whisper?.63:urgent?.98:.87,[['mind.'+id]],
           {inner:innerId,dry:true,speech:true,double:id==='letter'?.155:urgent?.21:.062});
         break;
@@ -704,8 +733,10 @@ export async function makeSound(space) {
     const near = smooth(44, 5, range);
     const coming = smooth(.45, 5.8, closing) * smooth(.2, 2.9, s.speed);
     if (!s.hide && now >= nextPass && near && range > 5 && coming > .06) {
+      const feet = s.game.hunter.feet;
+      const ground = space.surface(feet.x, feet.y, feet.z);
       const dot = (monster.x-eye.x)*forward.x+(monster.z-eye.z)*forward.z;
-      if (dot < .73*range || space.ray(eye, monster) < 1) {
+      if ((ground === 'forest' || ground === 'grass') && (dot < .73*range || space.ray(eye, monster) < 1)) {
         const strength = .54 + .47*near + .21*coming;
         play(s.game.hunter.feet, strength, [['hay', .76, rand(.64, .96)],
           ['branch', .79, rand(.63, .89), rand(.04, .18)], ['drag', .58, .61, .19]],
@@ -726,7 +757,7 @@ export async function makeSound(space) {
     // A spoken line can begin halfway through an exhalation.
     target(lungs.gain, duck, now, duck<1?.035:.31);
     const insulate = s.room ? .43 : 1;
-    const returning = g.phase === 'morning' || g.phase === 'dawn' || g.frozen && g.time > PREP + 4;
+    const returning = g.phase === 'morning' || g.phase === 'dawn' || g.frozen && g.time > station.end + 4;
     const sunset = g.phase === 'sunset' && !g.frozen;
     const still = sunset ? smooth(3.6,1.3,g.evening) : 0;
     const night = g.phase === 'night';
@@ -810,10 +841,10 @@ export async function makeSound(space) {
     // Not another set of footsteps. It comes through as he stops to
     // listen and, unlike his lungs, he cannot hold it still.
     nextPulse -= dt;
-    if (g.night > .78 && nextPulse <= 0) {
+    if (g.night > .78 && g.speed < 4 && nextPulse <= 0) {
       const effort = Math.max(smooth(.55,.94,s.exertion), .6*smooth(.69,1,s.tension));
       if (effort > .03) {
-        play(null, (.32 - .284*smooth(1,6,g.speed))*effort,
+        play(null, .25*(1-smooth(.5,4,g.speed))*effort,
           [['pulse',1,.97+.13*effort]], {dry:true});
         nextPulse = (.76-.35*effort)*rand(.96,1.04);
       }
@@ -838,7 +869,8 @@ export async function makeSound(space) {
       key = 'settled'; level = tube ? .074 : .045+.048*load;
       rest = rand(.4,1.36);
     } else if (sprint && load > .36) {
-      key = load+.14*fear > .72 ? 'pant' : 'winded'; level = .031+.153*load+.119*fear;
+      key = load+.14*fear > .72 ? 'pant' : 'winded'; level = .026+.116*load+.089*fear;
+      rest = rand(.07,.31);
     } else if (!sprint && load > .27) {
       key = 'recover'; level = .057+.184*load+.05*fear;
     } else if (fear > .24 || load > .1 && !sprint) {
@@ -876,6 +908,20 @@ export async function makeSound(space) {
       mixTick = .075;
     }
     breathing(dt, s);
+    // A shoulder parts stalks even between paw plants. Advance by actual
+    // travel, not animation speed; its panner follows the body, not the jaw bus.
+    const h = s.game.hunter;
+    if (s.monster && s.game.phase === 'night' && h.moved > 0 && !h.ambush && h.mode !== 'slip') {
+      nextStalk -= h.moved;
+      if (nextStalk <= 0) {
+        const p = h.feet;
+        if (space.material(p.x,p.z) === 'corn' && distance(s.eye,p) < 44) {
+          play(s.monster,.54+.37*smooth(.5,6,h.speed),[['corn',1,rand(.71,1.06)]],
+            {brush:true,spatial:true});
+          nextStalk = rand(1.24,2.04);
+        } else nextStalk = .31;
+      }
+    }
     nextThroat -= dt;
     if (s.game.phase === 'night' && s.monster && s.game.hunter.sniff<0 && nextThroat <= 0) {
       const range = distance(s.eye, s.monster);

@@ -328,7 +328,7 @@ export function makeGrade(renderer,scene,camera,sky,field){
       u.octave.value=Math.log2(glare.height*m[5]/460);
       u.torch.value=sky.torch.intensity; u.light.value=sky.key.intensity;u.clock.value=v.time;
       u.night.value=g.night;u.stress.value=g.tension;u.grip.value=g.shadow;u.wet.value=g.hidden?.kind==='reed'?smooth(.04,.24,g.dip):0;
-      u.nearFocus.value=g.hidden?.kind==='hay'||g.hidden?.kind==='reed';
+      u.nearFocus.value=!g.caughtIn&&(g.hidden?.kind==='hay'||g.hidden?.kind==='reed');
       u.sweep.value.copy(sweep).multiplyScalar(blur?1.-smooth(.72,.93,g.attack):0);u.rush.value=blur?smooth(3.2,7,g.speed):0;
       u.bitten.value=g.impactAt>=0;
       u.black.value=g.phase==='lost'?1:smooth(.0,.22,g.cut);

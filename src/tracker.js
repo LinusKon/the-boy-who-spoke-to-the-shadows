@@ -3,7 +3,8 @@ import {heldShut,veiled} from './traps.js';
 import {hunterRadius as radius, hunterHeight as height, straight} from './navigation.js';
 import {clamp, damp, deltaYaw, facing, flat, smooth} from './rules.js';
 import {groundAt} from './struggle.js';
-import {blinds,concealed,length,unseen} from './corner.js';
+import {blinds,length,unseen} from './corner.js';
+import {Patrol} from './patrol.js';
 
 export const investigation=5.8,prying=1.85;
 
@@ -20,6 +21,8 @@ export class Tracker {
   lastMotion = new Vector3();
   listenAt = new Vector3();
   vanished = new Vector3();
+  stride = new Vector3();
+  patrol = new Patrol();
   scratch = new Vector3();
   path = [];
   constructor(game){
@@ -28,7 +31,7 @@ export class Tracker {
   }
   reset(){
     this.slowUntil=0;this.whiteUntil=0;this.bellUntil=0;
-    this.edge=false;this.exposure=0;this.observed=false;
+    this.edge=false;this.exposure=0;this.observed=this.farLock=false;
     this.trap=null;this.trapAt=-100;this.trapSide=1;this.slide=0;this.contact=-1;
     this.eyeContact=0;
     this.mode='away'; this.yaw=0; this.speed=0; this.moved=0;
@@ -36,11 +39,12 @@ export class Tracker {
     this.windup=0; this.breathEvidence=0;
     this.watchUntil=0;this.nextWatch=0;this.gaze=0;this.surgeUntil=0;
     this.peering=0;this.nextPeek=0;this.lastMotion.setScalar(0);
-    this.beamEvidence=0;this.low=0;this.blind=null;
+    this.low=0;this.blind=null;
     this.ambush=null;this.nextAmbush=this.unwatched=this.huntedFrom=0;
     this.upright=this.tallUntil=0;this.vanishedAt=-100;
-    this.locked=0; this.proof=null; this.door=null; this.climb=null;
-    this.lastSeen=-100; this.lastSound=-100; this.soundPriority=0;
+    this.locked=0; this.proof=this.proofReason=null; this.door=null; this.climb=null;
+    this.patrol.reset();this.stalled=this.scanYaw=0;
+    this.lastSeen=-100; this.lastSound=-100; this.soundPriority=0;this.nextLight=0;
     this.visible=false; this.checkSight=0; this.replan=0; this.dwell=0;
     this.feet.set(0,0,0); this.path=[]; this.next=0;
   }
@@ -59,7 +63,7 @@ export class Tracker {
   // One arrival behind cover, then a physical approach. Walk across the
   // last light rather than materialising on the line between eye and sky.
   arrive(){
-    const g=this.game,p=g.player,s=this.space,nav=this.nav;
+    const g=this.game,p=g.eye,s=this.space,nav=this.nav;
     const best=new Vector3(),yaw=g.yaw+g.shoulder;
     const scale=Math.min(1,Math.max(s.limits.x1-s.limits.x0,s.limits.z1-s.limits.z0)/94);
     let score=-Infinity;
@@ -89,15 +93,11 @@ export class Tracker {
       consider(x0+g.rand()*(x1-x0),z0+g.rand()*(z1-z0));
     }
     if(score===-Infinity){this.replan=1;return;}
-    this.feet.copy(best);this.yaw=facing(best,p);this.setMuzzle();
+    // The camera constrains a safe spawn, never the first patrol goal.
+    this.feet.copy(best);this.chooseTrail();
+    this.yaw=facing(best,this.target);this.setMuzzle();
     this.nextWatch=g.time+1.5;
     g.emit('arrival',best);
-    // A scent in the general area, not knowledge of a boy's exact position
-    // or his hiding place. From here on only sight, sound and tracks help.
-    const a=this.yaw+(g.rand()<.5?1:-1)*1.19;
-    const x=p.x+Math.sin(a)*13*scale,z=p.z+Math.cos(a)*13*scale;
-    const id=nav.nearest(this.scratch.set(x,s.ground(x,z),z),false);
-    if(id<0)this.chooseTrail();else this.follow(nav.point(id),'roam');
   }
 
   setMuzzle(){
@@ -116,10 +116,12 @@ export class Tracker {
     const g=this.game;this.edge=false;
     if(this.mode==='away'||this.mode==='dead'||this.stun>0||g.hidden)return false;
     const d=flat(this.feet,g.player), angle=Math.abs(deltaYaw(this.yaw,facing(this.feet,g.player)));
-    const lit=g.beam>.12,range=(lit?47:g.crouching?10:g.run?29:23)*g.difficulty.sight;
-    const arc=lit?1.58:1.23;
+    // A confirmed stare across an open field is one uninterrupted chase.
+    // Merely carrying a switched-on lamp never extends visual tracking.
+    const range=(this.farLock&&!g.crouching?53:g.crouching?10:g.run?29:23)*g.difficulty.sight;
+    const arc=1.23;
     if(d>range*1.13||d>2.9&&angle>arc+.16)return false;
-    if(!this.clearLine(this.muzzle,g.eye,lit?5:g.crouching?1:3))return false;
+    if(!this.clearLine(this.muzzle,g.eye,g.crouching?1:3))return false;
     this.edge=d>range||d>2.9&&angle>arc;
     return !this.edge;
   }
@@ -132,6 +134,15 @@ export class Tracker {
       if(this.space.material(x,z)==='corn'&&from.y+(to.y-from.y)*k<this.space.ground(x,z)+2.1&&--limit<0)return false;
     }
     return true;
+  }
+
+  // One cry per new identification, not on every sight poll, a rustle,
+  // or a fleeting break behind a branch. At arm's length the grip speaks first.
+  sighting(point){
+    const g=this.game,fresh=g.time-this.lastSeen>.82;
+    if(fresh&&flat(this.feet,point)>6.5)g.emit('recognize',this.muzzle);
+    this.lastSeen=g.time;this.lastPlace.copy(point);this.stareAt.copy(g.eye);
+    this.patrol.mark(g,point,fresh);
   }
 
   startWatch(){
@@ -149,18 +160,18 @@ export class Tracker {
     if(this.mode!=='watch'&&(this.mode!=='roam'&&this.mode!=='search'||g.time<this.nextWatch||this.climb||this.door))return false;
     const ray=this.scratch.subVectors(this.muzzle,g.eye),d=ray.length();
     const angle=d?g.look.dot(ray)/d:0;
-    const lit=g.beam>.12,open=d>25&&d<53*g.difficulty.sight&&!g.hidden&&(!g.crouching||lit)&&
+    const open=d>25&&d<53*g.difficulty.sight&&!g.hidden&&!g.crouching&&
       Math.abs(deltaYaw(this.yaw,facing(this.feet,g.player)))<1.37&&this.clearLine(this.muzzle,g.eye,2);
     if(this.mode!=='watch'){
       if(!open||angle<.70)return false;
       this.startWatch();
     }
-    if(open&&(angle>.915||lit)){
+    if(open&&angle>.915){
       this.stareAt.copy(g.eye);this.target.copy(g.player);
       this.observed=true;
-      this.gaze+=interval*(lit?.78:.35)/g.difficulty.notice;
+      this.gaze+=interval*.35/g.difficulty.notice;
       if(this.gaze>=1){
-        g.emit('grin',this.muzzle);this.lastSeen=g.time;
+        this.farLock=true;this.sighting(g.player);
         this.tallUntil=g.time+.14+.24*g.rand();
         this.follow(g.player,'hunt');return false;
       }
@@ -173,21 +184,25 @@ export class Tracker {
   // round there is a yard, a wall, a tree; then a hand on one of them.
   vanish(shift=false){
     const g=this.game,p=this.feet,last=this.ambush;
-    if(!shift&&g.time<this.nextAmbush||this.climb||this.door||this.proof||g.hidden)return false;
-    const places=blinds(this.space,g.eye,p,9.5);
+    if(!shift&&g.time<this.nextAmbush||this.climb||this.door||this.proof||!this.visible&&g.time-this.lastSeen>12)return false;
+    // Even a second move behind cover is relative to the last sighting,
+    // not the camera's current side of the wall.
+    const eye=this.visible?g.eye:this.scratch.copy(this.lastPlace);
+    if(!this.visible)eye.y+=1.5;
+    const places=blinds(this.space,eye,p,9.5);
     for(const o of places)o.value=.142*Math.abs(o.span-(shift?15:20))+.081*flat(p,o.root)+g.rand()*.7+
       (last&&last.edge.distanceToSquared(o.edge)<1.4?9:0);
     places.sort((a,b)=>a.value-b.value);
     for(const o of places.slice(0,5)){
       if(o.value>7)break;
       const path=this.nav.path(p,o.root,14);
-      if(!path.length||length(p,path)>14||shift&&!unseen(this.space,g.eye,p,path))continue;
-      this.follow(o.root,'slip');
+      if(!path.length||length(p,path)>14||shift&&!unseen(this.space,eye,p,path))continue;
+      this.stareAt.copy(eye);this.follow(o.root,'slip');
       this.goal.copy(o.root);this.path=path;this.next=0;
       this.vanished.copy(this.muzzle);this.vanishedAt=g.time;
       this.ambush={...o,stage:'away',at:g.time,amount:0,seen:0,turns:shift?last.turns+1:0,
         delay:.9+g.rand()*1.1,patience:4.2+g.rand()*2.6};
-      this.visible=this.edge=this.observed=false;this.exposure=this.unwatched=0;
+      this.visible=this.edge=this.observed=this.farLock=false;this.exposure=this.unwatched=0;
       return true;
     }
     if(!shift)this.nextAmbush=g.time+4;
@@ -197,30 +212,34 @@ export class Tracker {
   charge(){
     const g=this.game;
     this.nextAmbush=g.time+24+g.rand()*20;
-    this.lastSeen=g.time;this.lastPlace.copy(g.player);
+    this.sighting(g.player);
     if(flat(this.feet,g.player)>9)this.tallUntil=g.time+.14+.24*g.rand();
-    g.emit('grin',this.muzzle);this.follow(g.player,'hunt');
+    this.follow(g.player,'hunt');
   }
 
   // Nails first, then one eye. It draws back from a light or a stare, moves
   // along unseen to the next corner, and comes out of the last one running.
   lurk(dt){
     const a=this.ambush,g=this.game,eye=g.eye,t=g.time-a.at;
-    this.speed=0;this.visible=false;this.turn(eye,dt);
-    const open=this.space.ray(eye,a.face)>.985;
-    const to=this.scratch.subVectors(a.face,eye),gaze=to.dot(g.look)/to.length();
-    const sees=open&&!g.hidden&&this.clearLine(a.face,eye,g.beam>.12?5:3);
-    const gap=flat(this.feet,g.player);
-    this.observed=sees&&a.amount>.5;
-    if(!g.hidden&&gap<(sees?6.2:g.speed>.4&&!g.crouching?3.6:1.4)){this.charge();return;}
+    this.speed=0;this.visible=false;
+    const to=this.scratch.subVectors(a.face,eye),d=to.length(),gaze=to.dot(g.look)/d;
+    const open=!g.hidden&&d<(g.crouching?10:g.run?29:23)*g.difficulty.sight&&
+      (d<2.9||-to.x*a.toward.x-to.z*a.toward.z>0)&&this.clearLine(a.face,eye,g.crouching?1:3);
+    // Looking back can cue the reveal. Only an exposed eye can acquire a
+    // new position; a missed peek still plays out on its own clock.
+    this.observed=open&&a.amount>.5;
+    if(this.observed){
+      if(flat(this.feet,g.player)<6.2){this.charge();return;}
+      this.sighting(g.player);
+    }
+    this.turn(this.stareAt,dt);
     if(a.stage==='wait'){
-      if(open&&t>a.delay&&(gaze>.8||t>a.patience)){
+      if(t>a.patience||t>a.delay&&open&&gaze>.8){
         a.stage='out';a.at=g.time;g.emit('nails',a.edge);
-      }else if(t>a.patience+3||t>.4&&!concealed(this.space,eye,a.root,a.toward))this.leave();
+      }
     }else if(a.stage==='out'){
       a.amount=Math.min(1,a.amount+dt/1.15);
-      if(sees&&a.amount>.5){
-        this.lastSeen=g.time;this.lastPlace.copy(g.player);
+      if(this.observed){
         if(gaze>.92)a.seen+=dt;
         if(g.hitsWithLight(a.face,24,.955))a.seen+=dt*1.4;
       }
@@ -233,9 +252,33 @@ export class Tracker {
   leave(){
     const g=this.game;
     if(this.ambush.turns<2&&this.vanish(true))return;
-    if(!g.hidden&&g.time-this.lastSeen<4){this.charge();return;}
     this.nextAmbush=g.time+20+g.rand()*20;
     if(g.time-this.lastSeen<16)this.follow(this.lastPlace,'hunt');else this.chooseTrail();
+  }
+
+  // The light gives a bearing, not a distance, sighting or hiding place.
+  // Walk a short leg along it. Only another direct hit can update that leg;
+  // a real footfall, lure or sighting takes precedence over the estimate.
+  followLight(){
+    const g=this.game,t=g.time,p=this.feet,at=this.scratch;
+    if(t<this.nextLight||this.mode==='hunt'||this.visible||this.proof||this.climb||this.blind&&this.dwell>0||
+      t-this.lastSeen<.82||t-this.lastSound<(this.soundPriority>=2?3.4:.7)||g.beam<.12)return;
+    this.nextLight=t+.07;
+    const head=g.face||this.muzzle,body=g.face&&g.projection?.body;
+    if(!g.hitsWithLight(head)){
+      if(body){
+        if(!g.hitsWithLight(at.setFromMatrixPosition(body[0].joint.matrixWorld))&&
+          !g.hitsWithLight(at.setFromMatrixPosition(body[1].joint.matrixWorld)))return;
+      }else if(!g.hitsWithLight(at.set(p.x,p.y+.78-.19*this.low,p.z)))return;
+    }
+    const from=g.lampOrigin,dx=from.x-p.x,dz=from.z-p.z,d=Math.hypot(dx,dz);
+    if(!d)return;
+    for(const reach of [12,9,6,3,1.5]){
+      const x=p.x+reach*dx/d,z=p.z+reach*dz/d,y=this.space.walkY(x,z,p.y,radius,height,true);
+      if(!Number.isFinite(y)||this.patrol.blocked(at.set(x,y,z),t))continue;
+      this.nextLight=t+.72;
+      this.patrol.mark(g,at);this.follow(at,'listen',false);return;
+    }
   }
 
   hear(point,range,priority=1,running=false){
@@ -243,25 +286,30 @@ export class Tracker {
     if(this.ambush&&priority<3)return;
     if(this.mode==='away'||this.mode==='dead'||this.stun>0||this.proof||now-this.lastSeen<.82||this.visible)return;
     if(priority<this.soundPriority&&now-this.lastSound<3.4)return;
-    // Repeated pulses from the same decoy must not restart the gesture.
-    if(this.blind&&this.listenAt.distanceToSquared(point)<.09)return;
+    // Repeated pulses from one decoy must not restart the gesture. A
+    // second movement at that same opening, however, is a fresh sound.
+    if(priority===3&&this.blind&&this.listenAt.distanceToSquared(point)<.09)return;
     if(this.feet.distanceTo(point)>range)return;
     this.scratch.copy(point); this.scratch.y+=.85;
     if(this.space.ray(this.muzzle,this.scratch)<1&&this.feet.distanceTo(point)>range*.52)return;
     this.soundPriority=priority;this.lastSound=now;
-    this.follow(point,running&&now-this.lastSeen<4.2?'hunt':'listen');
+    this.patrol.mark(this.game,point);
+    if(!this.patrol.blocked(point,now))this.follow(point,running&&now-this.lastSeen<4.2?'hunt':'listen');
   }
 
-  follow(point,mode){
+  follow(point,mode,inspectCover=true){
     if(mode==='hunt'&&this.mode!=='hunt'){
       this.huntedFrom=this.game.time;this.surgeUntil=this.game.time+2.2;
     }
     if(mode!=='slip')this.ambush=null;
+    if(this.mode!==mode||this.dwell>0||this.target.distanceToSquared(point)>.7){
+      this.stalled=0;this.stride.copy(this.feet);
+    }
     this.target.copy(point);
     if(this.mode!==mode||this.dwell>0)this.replan=0;
     this.mode=mode;this.dwell=0;this.gaze=0;
     this.blind=null;
-    if(mode==='roam'||mode==='listen')this.inspect(mode==='listen'?2.45:.55);
+    if(inspectCover&&(mode==='roam'||mode==='listen'||mode==='search'))this.inspect(mode==='listen'?2.45:.55);
   }
 
   // Investigate a suspicious spot, including an empty one. Stop a body's
@@ -290,9 +338,13 @@ export class Tracker {
 
   get pry(){return this.proof?.kind==='closet'&&this.windup>0?Math.min(1,this.windup/prying):-1;}
 
-  witnessed(hide){
-    this.proof=hide;this.visible=false;this.windup=this.eyeContact=0;
-    this.follow(hide.entry,'hunt');this.game.thoughts.once('seen',true);
+  witnessed(hide,reason='entry'){
+    if(reason==='breath')this.patrol.mark(this.game,hide.entry);
+    else this.sighting(hide.entry);
+    this.proof=hide;this.proofReason=reason;this.visible=false;
+    this.windup=this.eyeContact=this.breathEvidence=0;
+    this.follow(hide.entry,'hunt');
+    if(reason!=='breath')this.game.thoughts.once('seen',true);
   }
 
   // The face moves up to this aperture on the second inhale. Test both
@@ -358,12 +410,15 @@ export class Tracker {
 
   disable(seconds,forget){
     this.stun=Math.max(this.stun,seconds);this.glare=0;this.windup=0;
-    this.visible=this.edge=this.observed=false;this.exposure=this.speed=this.peering=0;
-    if(this.ambush)this.follow(this.lastPlace,'hunt');
+    this.visible=this.edge=this.observed=this.farLock=false;this.exposure=this.speed=this.peering=0;
     if(forget){
-      this.proof=null;this.breathEvidence=0;this.lastSeen=-100;
-      this.follow(this.feet,'listen');
-    }
+      this.proof=this.proofReason=this.door=null;
+      this.eyeContact=this.breathEvidence=this.unwatched=this.soundPriority=0;
+      this.lastSeen=this.lastSound=-100;this.lastMotion.setScalar(0);
+      this.patrol.reset(this.game.time);this.path.length=0;
+      this.ambush=this.blind=null;this.gaze=0;this.target.copy(this.feet);
+      this.mode='search';this.scanYaw=this.yaw;this.stareAt.copy(this.muzzle);this.dwell=1.6;
+    }else if(this.ambush)this.follow(this.lastPlace,'hunt');
   }
 
   sense(dt){
@@ -378,15 +433,18 @@ export class Tracker {
       // One shape moving at the edge of the clearing is not identification.
       // Cover breaks the exposure; a pursuer reacquires a fresh trail fast.
       this.exposure=open?this.exposure+interval:0;
-      const delay=(g.run||g.beam>.12?.14:g.crouching?.65:.36)*g.difficulty.notice;
+      const delay=(g.run?.14:g.crouching?.65:.36)*g.difficulty.notice;
       const seen=open&&(was||gap<7.5||t-this.lastSeen<3||this.exposure>=delay);
       this.visible=seen;
-      const turned=this.scratch.subVectors(this.muzzle,g.eye).normalize().dot(g.look);
-      // A runner who never looks round loses it without knowing.
-      this.unwatched=turned<.3&&this.mode==='hunt'?this.unwatched+.07:0;
-      if(gap>6.5&&gap<25&&(this.visible&&t-this.lastSeen>4&&gap>8&&turned<.9&&(this.vanishedAt<0||g.rand()<.5)||
+      if(!seen||gap<=23*g.difficulty.sight)this.farLock=false;
+      const turned=seen?this.scratch.subVectors(this.muzzle,g.eye).normalize().dot(g.look):0;
+      // Once sight breaks, neither a change of gaze nor the new distance
+      // can influence whether it breaks off or which corner it picks.
+      this.unwatched=this.mode==='hunt'&&(seen?turned<.3:this.unwatched>0)?this.unwatched+interval:0;
+      const away=seen?gap>6.5&&gap<25:t-this.lastSeen<8&&flat(this.feet,this.lastPlace)<25;
+      if(away&&(seen&&t-this.lastSeen>4&&gap>8&&turned<.9&&(this.vanishedAt<0||g.rand()<.5)||
           this.unwatched>1.3&&t-this.huntedFrom>5)&&this.vanish()){
-        if(seen){this.lastSeen=t;this.lastPlace.copy(g.player);}
+        if(seen)this.sighting(g.player);
         return;
       }
       if(this.visible){
@@ -398,12 +456,12 @@ export class Tracker {
             (this.space.ray(g.eye,p)<1||this.space.obstacle(p.x,this.feet.y,p.z,.59,height,true))){
             this.peering=.87;this.nextPeek=t+18;this.stareAt.copy(g.eye);
           }
-          g.emit('grin',this.muzzle);
         }
         if(was)this.lastMotion.subVectors(g.player,this.lastPlace).divideScalar(Math.max(.012,t-this.lastSeen));
         else this.lastMotion.setScalar(0);
-        this.lastPlace.copy(g.player);this.lastSeen=t;this.proof=null;
-        this.follow(g.travel?g.travel.to:g.player,'hunt');
+        this.sighting(g.player);this.proof=this.proofReason=null;
+        const point=g.travel?g.travel.to:g.player;
+        if(!this.patrol.blocked(point,t))this.follow(point,'hunt');
       }else if(was&&!this.proof&&this.mode==='hunt'&&this.lastMotion.lengthSq()>16){
         // One guess when a runner vanishes, including round a building.
         // A sharp turn out of sight defeats it. Never use his new position.
@@ -416,9 +474,6 @@ export class Tracker {
         }
       }
     }
-    if(this.proof&&this.proof!==g.hidden&&flat(this.proof.entry,this.feet)<2.8){
-      this.proof=null;
-    }
     const entry=g.hidden?.entry;
     if(entry&&!this.proof){
       this.scratch.copy(entry);this.scratch.y+=1;
@@ -426,21 +481,17 @@ export class Tracker {
         this.space.ray(this.muzzle,this.scratch)>.97;
       if(earshot&&!g.holding)this.breathEvidence+=dt*(.72+g.exertion)*(g.under?.56:1);
       else this.breathEvidence=Math.max(0,this.breathEvidence-dt*.85);
-      // A light can reach him through the *actual* slit in a door. One
-      // brief glimpse is safe. Several close together can give you away.
-      const lit=g.peek>0&&g.dip<.10&&g.hitsWithLight(this.muzzle,12,.937)&&
-        Math.abs(deltaYaw(this.yaw,facing(this.feet,g.eye)))<1.47;
-      this.beamEvidence=Math.max(0,this.beamEvidence+dt*(lit?1:-.48));
+      // Even through an opening, light alone never proves occupancy.
       this.eyeContact=this.lookingBack(g.hidden)?this.eyeContact+dt:0;
-      if(this.breathEvidence>2.35||this.beamEvidence>.57||this.eyeContact>=.70){
-        g.emit('grin',this.muzzle);this.witnessed(g.hidden);
-      }
-    }else this.eyeContact=this.breathEvidence=this.beamEvidence=0;
+      if(this.eyeContact>=.70)this.witnessed(g.hidden,'crack');
+      else if(this.breathEvidence>2.35)this.witnessed(g.hidden,'breath');
+    }else this.eyeContact=this.breathEvidence=0;
 
     // Focusing a charged beam on his eyes buys a second. The flash trap,
     // unlike the lamp, also erases his trail.
     this.dazzle-=dt;
-    if(g.focus&&this.dazzle<=0&&this.visible&&g.hitsWithLight(this.muzzle,12,.963)){
+    if(g.focus&&this.dazzle<=0&&Math.abs(deltaYaw(this.yaw,facing(this.feet,g.lampOrigin)))<1.47&&
+        g.hitsWithLight(g.face||this.muzzle,12,.963)){
       this.glare+=dt;
       if(this.glare>.46){
         this.dazzle=16;this.disable(1.65,false);
@@ -450,22 +501,16 @@ export class Tracker {
   }
 
   chooseTrail(){
-    const g=this.game,p=this.feet;
-    const recent=g.time-Math.max(this.lastSound,this.lastSeen)<18;
-    const roams=g.routes;
-    if(!recent&&roams.length&&g.rand()<.76){
-      const point=roams[Math.floor(g.rand()*roams.length)];
-      if(flat(p,point)>6){this.follow(point,'roam');return;}
-    }
-    for(let i=0;i<16;i++){
-      const angle=g.rand()*Math.PI*2, d=recent?3+g.rand()*12:8+g.rand()*26;
-      const x=p.x+Math.cos(angle)*d,z=p.z+Math.sin(angle)*d;
-      const y=this.space.level(x,z,p.y);
-      if(Number.isFinite(y)&&this.space.walkY(x,z,y,radius,height,true)!==-Infinity){
-        this.follow(this.scratch.set(x,y,z),recent?'search':'roam');return;
-      }
-    }
-    this.mode='search';this.blind=this.ambush=null;this.gaze=0;this.dwell=.65;
+    const point=this.patrol.next(this.game,this.feet);
+    if(point){this.follow(point,this.patrol.searching?'search':'roam');return;}
+    this.mode='search';this.blind=this.ambush=null;this.gaze=0;this.scanYaw=this.yaw;this.dwell=.65;
+  }
+
+  blockedRoute(){
+    this.patrol.reject(this.target,this.game.time);
+    this.path.length=0;this.speed=this.gaze=0;
+    this.proof=this.proofReason=this.blind=this.ambush=null;
+    this.mode='search';this.scanYaw=this.yaw;this.dwell=.65;
   }
 
   turn(target,dt,lead=0){
@@ -501,24 +546,26 @@ export class Tracker {
         if((scent<1.65&&this.sniff>=1.65)||(scent<3.75&&this.sniff>=3.75))
           g.emit('sniff',this.muzzle,{second:scent>3});
       }else{
-        // Leave the feet planted. The neck turns toward a possible exit;
-        // the next path, not a sine wave, turns the animal's body.
-        const angle=this.yaw+.52*Math.sin(1.92*this.dwell);
+        const angle=this.scanYaw+1.03*Math.sin(1.92*this.dwell);
         this.stareAt.set(p.x-2.9*Math.sin(angle),p.y+1.4,p.z-2.9*Math.cos(angle));
+        if(this.mode==='search')this.turn(this.stareAt,dt);
       }
       if(this.dwell<=0)this.chooseTrail();
       return;
     }
+    if(this.mode==='search'&&this.patrol.searching&&g.time>=this.patrol.until){
+      this.path.length=0;this.chooseTrail();return;
+    }
+    // Count only active walking, including retries of the same tangent.
+    // A door, ladder, trap or a long sniff is not a navigation failure.
+    if(this.stride.distanceToSquared(p)>.36){this.stride.copy(p);this.stalled=0;}
+    if((this.stalled+=dt)>2.4){this.blockedRoute();return;}
     this.replan-=dt;
     if(!this.path.length&&this.replan>0)return;
     if(this.replan<=0&&(this.path.length===0||this.goal.distanceToSquared(this.target)>.7)){
       this.goal.copy(this.target);this.replan=this.visible?.13:.35;
-      this.path=this.nav.path(p,this.goal); this.next=0;
-      if(!this.path.length){
-        this.speed=0;
-        if(this.proof&&this.proof===g.hidden){this.turn(this.target,dt);return;}
-        this.proof=this.blind=this.ambush=null;this.mode='search';this.dwell=.65;return;
-      }
+      this.path=this.nav.path(p,this.goal,this.mode==='search'?36:Infinity);this.next=0;
+      if(!this.path.length){this.blockedRoute();return;}
     }
     while(this.next<this.path.length){
       const at=this.path[this.next];
@@ -603,14 +650,15 @@ export class Tracker {
       this.mode='lurk';this.ambush.stage='wait';this.ambush.at=g.time;return;
     }
     if(this.proof&&this.proof===g.hidden){this.replan=.18;return;}
-    this.proof=null;
+    this.proof=this.proofReason=null;
     // Search a plausible refuge near the last sighting, occupied or not.
     // Do not query the player's current hide or go through a shut door.
     if(this.mode==='hunt'&&!this.visible){
       this.inspect(2.85);
       if(this.blind){this.mode='listen';this.replan=0;return;}
     }
-    this.dwell=this.blind?investigation:this.mode==='roam'?1.6:3.7;
+    this.scanYaw=this.yaw;
+    this.dwell=this.blind?investigation:this.mode==='roam'?1.6:g.level==='hard'?2.55:3.7;
     if(!this.blind)this.stareAt.set(p.x-2.9*Math.sin(this.yaw),p.y+1.45,p.z-2.9*Math.cos(this.yaw));
     this.mode='search';
   }
@@ -628,6 +676,7 @@ export class Tracker {
     if(g.triggerTrap(this))return;
     if(!this.ambush)this.sense(dt);
     if(this.stun>0)return;
+    this.followLight();
     this.alert=damp(this.alert,this.mode==='hunt'?1:this.mode==='listen'?.46:.08,4,dt);
     if(this.mode==='lurk'){this.lurk(dt);return;}
     if(this.ambush){
@@ -638,7 +687,7 @@ export class Tracker {
     if(this.mode==='watch'){this.turn(this.stareAt,dt);this.speed=0;return;}
     if(this.peering>0){
       this.peering-=dt;this.speed=0;this.surgeUntil=g.time+2.1;
-      this.turn(this.visible?g.eye:this.stareAt,dt);return;
+      this.turn(this.stareAt,dt);return;
     }
     if(this.climb){
       const c=this.climb;

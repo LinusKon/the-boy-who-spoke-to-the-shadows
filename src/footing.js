@@ -45,11 +45,24 @@ const twigs=[
   [58.6,126.1],[286,55.8],[261,94],[262.1,112.2]
 ];
 
+// Sun-dried tussocks on grassy shoulders. Leave the wheel tracks, the
+// entrances and the wet forest floor clear. The seed heads spring back.
+const grass=[
+  [68.1,85.6],[68,76.3],[71.4,94.9],[74,57],[83,61],[88.7,43.8],[84.4,85.7],
+  [95.7,90.5],[101,81],[107.4,78.9],[106.1,62.6],[116.2,73.8],[122.1,68.1],
+  [129.9,69.8],[126.2,40],[119.2,26.1],[144.4,38.6],[153.4,35.4],[143,69.5],
+  [150.7,73.4],[159.7,69.4],[175.7,64.6],[184,65.8],[195,61],[205.1,58.1],
+  [215,49],[215,69],[222.3,75.5],[209.9,122.2],[199.4,126.7],[182.1,122.7],
+  [168.9,121.5],[153.2,123.4],[140.7,120.6],[132.2,104.6],[123.2,109.3],
+  [116.8,94.9],[110.2,95.4],[96.4,104.7],[88.7,116.5],[76.7,113.1],
+  [84.4,133.6],[121.5,130],[145.9,140.6]
+];
+
 // Half the length of the contact segment, boot clearance, relative carry.
 // Round debris uses a segment of length zero. A board or chain is narrow
 // across its grain even when the player is well inside its bounding circle.
 const profiles={
-  looseTin:[0,.245,1], twig:[.264,.145,1], looseStone:[0,.296,.75],
+  looseTin:[0,.245,1], twig:[.264,.145,1], looseStone:[0,.296,.75], dryGrass:[0,.39,.68],
   looseChain:[.295,.168,1.1], looseBoard:[.357,.195,.85], looseGlass:[0,.302,.94]
 };
 
@@ -100,4 +113,5 @@ export function layFooting(space){
     [146,72],[168.7,67],[191,62.5],[223.4,45.1]]);
   outside('looseTin',[[83.7,93],[106.8,83.8],[116.2,76.4],[126.2,131.8],[167.8,123.7],[207,65.3]]);
   outside('looseStone',stones);
+  outside('dryGrass',grass);
 }

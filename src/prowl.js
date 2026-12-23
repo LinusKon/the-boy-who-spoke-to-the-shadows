@@ -3,6 +3,7 @@ import {joints, limb, nail} from './limbs.js'
 import {lurk} from './lurk.js'
 import {stature as rising} from './stature.js'
 import {struggle} from './struggle.js'
+import {grasp} from './grip.js'
 
 const {clamp, damp, lerp, smoothstep} = MathUtils
 const tau = 2 * Math.PI
@@ -35,6 +36,7 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
   const close = new Vector3(), slit = new Vector3(), hook = new Vector3()
   const gaunt = new Vector3(), waist = new Vector3(), famine = new Vector3(.84, .84, 1)
   const hurt = struggle(root), stature = rising(), bend = joints()
+  const grip = grasp(), contactPoint = new Vector3()
   const peer = lurk(root, chest.position.clone().add(neck.position).normalize(), neckRest)
   let lastYaw, speed, bank, follow, launch, brake, cycle, length, pivot, yawStride, travel, calm
   // Root-space momentum that the unpinned ends of the coat inherit.
@@ -236,6 +238,16 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
         lerp(1.187 + .068*pull - .134*drive + .13*recoil, .355 - .069*sag, fall),
         lerp(.107 + .137*pull - .262*drive + .23*recoil, .17, fall)), stand)
     }
+    // The first close wound on Hard throws it onto one shoulder. Hold a
+    // readable pose through the reload window. The skull still goes through
+    // the usual clearance fit before its eyes become the gun's target.
+    const dodge = pose.dodge && pose.hit < 2.1
+      ? pose.dodge*smoothstep(pose.hit, .08, .47)*(1-smoothstep(pose.hit, 1.86, 2.1)) : 0
+    if (dodge) {
+      torso.x += .094*dodge
+      torso.y += .084*Math.abs(dodge)
+      shoulder.multiply(proximal.setFromEuler(angles.set(0, -.12*dodge, -.19*dodge)))
+    }
     if (pain) {
       hip.slerp(hurt.pelvis, pain)
       shoulder.slerp(hurt.ribs, pain)
@@ -300,7 +312,9 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
       close.copy(snout)
       sight.copy(cant)
     }
-    if (bite) {
+    if (pose.caughtIn) {
+      grip.body(pose, local, named.Wurzel.position.y, torso, hip, shoulder, snout, cant)
+    } else if (bite) {
       // The hindquarters compress first. Throw the rib cage forward, then
       // uncoil the neck in the last fifth of a second. Register the open
       // mouth, not the eyes, to the actual viewer even when crouching.
@@ -367,6 +381,12 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
         lerp(-.728 - .183*drive + .128*pull + .225*recoil, -.826 + .071*sag, fall)), stand)
       mask.quaternion.slerp(proximal.setFromEuler(angles.set(-.057 + .46*recoil + .12*fall,
         -.46*recoil - .24*settleSide*roll, lerp(-lean*1.54 + .337*recoil, (-1.38-.11*sag)*settleSide, roll))), stand)
+    }
+    if (dodge) {
+      mask.position.x += .38*dodge
+      mask.position.y += .21*Math.abs(dodge) + .12*dodge
+      mask.position.z += .079*Math.abs(dodge)
+      mask.rotateZ(-.26*dodge)
     }
     if (hurt.limp) mask.position.y -= .094*hurt.load
     if (pain) {
@@ -656,7 +676,9 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
       temp.y -= named.Wurzel.position.y
       end.lerp(temp, inspect)
     }
-    if (bite) {
+    if (pose.caughtIn && !hind) {
+      grip.wrist(leg, end, hold)
+    } else if (bite) {
       if (hind) temp.set(sign*.532, .075, .74-sign*.203)
       else {
         const rake = sign < 0 ? push : spring
@@ -722,7 +744,7 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
         -sign*(hind ? .14 : .087), hind ? 0 : lerp(-.315*sign*off, -.72*settleSide, roll))), brace)
     }
     if (pain) foot.quaternion.slerp(straining.rotation, pain)
-    if (inspect) {
+    if (inspect && !pose.caughtIn) {
       const curl = sign > 0 ? 1 : 0
       foot.quaternion.slerp(proximal.setFromEuler(angles.set(
         hind ? 0 : (.097-.553*curl)*rear + curl*(.864*probe-.48*liftOff),
@@ -731,13 +753,16 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
       if (seize && !hind && !claw) foot.quaternion.slerp(proximal.setFromEuler(
         angles.set(.846, sign*.046, -.156*sign)), seize)
     }
-    if (bite) foot.quaternion.slerp(proximal.setFromEuler(angles.set(hind ? 0 : .27*(1-load)+.934*spring,
+    if (bite && !pose.caughtIn) foot.quaternion.slerp(proximal.setFromEuler(angles.set(hind ? 0 : .27*(1-load)+.934*spring,
       -sign*(hind ? .14 : .04+.168*spring), hind ? 0 : -sign*.436*spring)), bite)
     if (lean) foot.quaternion.slerp(!hind && sign === peer.side ? peer.palm
       : proximal.setFromEuler(angles.set(hind ? 0 : -.75, splay, 0)), lean)
     foot.quaternion.premultiply(inverse)
     if (!hind) {
-      if (gesture || aloft) fingers(leg, brace, inspect, grasp, claw, force, off, draw, straining, aloft, lean)
+      if (pose.caughtIn && sign > 0) {
+        foot.updateWorldMatrix(true, false)
+        nail(leg, 2, contactPoint).applyMatrix4(foot.matrixWorld)
+      } else if (gesture || aloft) fingers(leg, brace, inspect, grasp, claw, force, off, draw, straining, aloft, lean)
       const planted = calm*loose*(1-aloft)*(1-Math.max(gesture, pivot, snared, arc))
       if (planted) {
         // Keep the two load-bearing nails still. The shorter outside
@@ -833,13 +858,13 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
     // Sample both sides of the centre on the same nav surface, never the
     // floor below a landing. The frame follows the incline, not each tread.
     let incline = 0
-    if (pose.space && !pose.lean) {
+    if (pose.space && !pose.lean && !pose.caughtIn) {
       const dx = Math.sin(yaw), dz = Math.cos(yaw)
       const front = relief(pose.space, temp.set(pos.x-dx, pos.y, pos.z-dz))
       const back = relief(pose.space, temp.set(pos.x+dx*.68, pos.y, pos.z+dz*.68))
       incline = Math.atan2(front-back, 1.68)*(1-stature.tall)
     }
-    frame.rotation.x = damp(frame.rotation.x, incline, 30, dt)
+    frame.rotation.x = pose.caughtIn ? 0 : damp(frame.rotation.x, incline, 30, dt)
     frame.updateWorldMatrix(false, false)
     local.copy(frame.matrixWorld).invert()
     peer.update(dt, pose, local, legs, clock)
@@ -868,5 +893,5 @@ export function prowl(root, frame, named, clips, play, fit, claws) {
     lastYaw = yaw
     return blend
   }
-  return {reset, update, hurt, stature, peer, legs, driftCoat, get pin() { return pin }, get cycle() { return cycle }}
+  return {reset, update, hurt, stature, peer, legs, driftCoat, contactPoint, get pin() { return pin }, get cycle() { return cycle }}
 }

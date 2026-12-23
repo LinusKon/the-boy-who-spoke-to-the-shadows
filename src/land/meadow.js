@@ -287,7 +287,7 @@ export function cover(group,space,field,mat) {
     h.right=point(Math.cos(h.yaw),0,-Math.sin(h.yaw));
     h.reed=eye.clone().addScaledVector(h.forward,.428).addScaledVector(h.right,h.side*.362);
     h.reed.y=waterY+.107;
-    space.hides.push({id:h.id,name:h.name,kind:'reed',entry:anchor(h.entry),exit:anchor(h.exit),eye,yaw:h.yaw,reed:h.reed});
+    space.hides.push({id:h.id,name:h.name,kind:'reed',entry:anchor(h.entry),exit:anchor(h.exit),eye,yaw:h.yaw,reed:h.reed,waterY});
   }
   for(const h of hides) {
     const {eye,forward,right}=h;
@@ -380,6 +380,9 @@ export function cover(group,space,field,mat) {
 // Refuges join the world after the landscape is built. Mark only the cells
 // overlapping each ground-level shelter, including both of its worn entrances.
 function shelterPaths(space,tiles,paths) {
+  for(const body of space.decks)paths.push({body});
+  // The stable gates swing out across soil, not a planked porch.
+  for(const d of space.doors)if(d.id.includes('@'))for(const body of d.leaves)paths.push({body});
   for(const {kind,eye,entry,exit} of space.hides) {
     if(kind!=='crawl'&&kind!=='screen'||entry.y>space.ground(entry.x,entry.z)+.6)continue;
     const body=space.obstacle(eye.x,eye.y-.03,eye.z,.02,.06);

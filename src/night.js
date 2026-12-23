@@ -35,7 +35,7 @@ export function senses(g){
   let eye=0;
   if(g.phase==='night'&&h.stun<=0&&h.mode!=='away'){
     if(h.visible||g.hidden&&h.proof===g.hidden)eye=3;
-    else if(g.hidden)eye=h.eyeContact>.01||h.beamEvidence>.01?2:0;
+    else if(g.hidden)eye=h.eyeContact>.01?2:0;
     else if(h.exposure>0||h.observed)eye=2;
     else if(h.edge&&g.level!=='hard')eye=1;
   }

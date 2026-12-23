@@ -1,6 +1,6 @@
 import build from '../package.json' with {type:'json'};
 import {places} from './atlas.js';
-import {clock,NIGHT,PREP,levels,recordings,recipes,trapKeys,partsList,materials,flat,facing,deltaYaw} from './rules.js';
+import {clock,levels,recordings,recipes,trapKeys,partsList,materials,flat,facing,deltaYaw} from './rules.js';
 import {senses,times,splitTime} from './night.js';
 import {signalHTML} from './signals.js';
 import {verse,knifeTip} from './workbench.js';
@@ -58,13 +58,23 @@ const kbd=key=>`<kbd>${key}</kbd>`;
 const feedback=`<a class="feedback" target="_blank" rel="noopener noreferrer" href="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/issues/new?body=Game%20version%3A%20${build.version}%0ABrowser%20%2F%20headset%3A%20%0A%0A">Send feedback on GitHub · v${build.version}</a>`;
 const select=items=>`<nav class="choices">${items.map(([id,label],i)=>btn(id,`${signs[id]&&signs[id]!=='back'?mark(signs[id]):'<i class="mark none"></i>'}<span>${label}</span>`,i?'':'on')).join('')}</nav>`;
 export const modes={
-  story:['Survive the night','Hold out until dawn, or find a way to kill it.'],
+  story:['Survive the night'],
   explore:['Explore at sunset','The sun won’t set until you let it.'],
   endless:['Endless night','Night falls right away. How long can you last?']
 };
 export const options=Object.entries(modes).map(([id,[title]])=>[id,title]);
+export function modeHint(item,level){
+  const d=levels[level];
+  if(item==='story')return `${d.prep/60} min to prepare · ${d.night/60} min of night`;
+  if(item==='level')return `${d.name}: ${d.prep/60} min of light, ${d.night/60} min of night. ${d.hint}`;
+  return modes[item]?.[1]||'';
+}
+const causes={entry:'It saw me go in.',breath:'It heard me breathe.',
+  crack:'I looked back through the crack.',exit:'I came out right in front of it.',
+  tired:'I was still in sight when I ran out of breath.',sight:'I couldn’t get out of sight.'};
+export const lastMistake=g=>causes[g.caughtBy];
 export const quickguide=[
-  ['W A S D','Walk'],['Mouse','Look around'],['Shift / C','Sprint forward / Crouch'],['Hold Z','Look back while running'],['E','Pick up, open, hide or climb'],['Shift + E','Use the other exit'],['Space','Hold breath in hiding'],['F','Flashlight / Dive or surface'],['B','Change battery'],['Hold left click / V','Focus the beam'],['1–9','Choose a packed trap'],['E / Right click','Set trap / Cancel'],['G / H','Draw or sling / Swap shotgun'],['Right / Left click','Aim / Fire'],['R','Reload or leave recorder'],['T / Q','Play a tape / Call out'],['M / Tab','Map, inventory & clues'],['? / F1','Explain the display'],['Esc','Pause']
+  ['W A S D','Walk'],['Mouse','Look around'],['Shift / C','Sprint forward / Crouch'],['Hold Z','Look back while running'],['E','Pick up, open, hide or climb'],['Shift + E','Use the other exit'],['Space','Hold breath in hiding'],['F','Light on/off · In reeds: dive/surface'],['B','Change battery'],['Hold left click / V','Focus outside cover'],['1–9','Choose a packed trap'],['E / Right click','Set trap / Cancel'],['G / H','Draw or sling / Swap shotgun'],['Right / Left click','Aim / Fire'],['R','Reload or leave recorder'],['T / Q','Play a tape / Call out'],['M / Tab','Map, inventory & clues'],['? / F1','Explain the display'],['Esc','Pause']
 ];
 export function vrguide(sticks){
   return [
@@ -76,30 +86,31 @@ export function vrguide(sticks){
     ['Left grip','Run / Hold with Use for other exit'],
     ['Left trigger','Crouch / Hold breath'],
     [sticks?'Right grip':'A','Use / Confirm'],
-    [sticks?'Right stick click':'B','Light / Dive / Cancel / Back'],
-    ['Right trigger','Focus beam / Fire / Confirm'],
+    [sticks?'Right stick click':'B','Light on/off / Dive or surface / Cancel / Back'],
+    ['Right trigger','Focus outside cover / Fire / Confirm'],
     [sticks?'Left stick click':'Y','Pause · Map, traps & settings'],
     ...(sticks?[['Pause','Call out'],['Map & inventory','Tapes / Leave recorder']]:
       [['Left / Right stick click','Tin tripwire / Flash trap'],['X / Right grip','Call out / Leave recorder']])
   ];
 }
-const lessons=[
-  ['house','Before dark','You have two and a half minutes of light, then five minutes of night. Read the note on the farmhouse kitchen table. Take the flashlight, spare D cell and knife separately. In Endless night you already carry the light.'],
+export const lessons=[
+  ['house','Before dark','Stay alive until dawn or stop it with two close shots. Read the note on the farmhouse kitchen table. Take the flashlight, spare D cell and knife separately. In Endless night you already carry the light. There is no dawn.'],
   ['mouse','At the stable stairs',`Make traps at the workbench. Set two parts side by side or one below the other. ${knifeTip} Pack traps, then set them wherever they fit. You can take them back until they spring.`],
-  ['door','Out of sight','Break its line of sight before you hide. Hold your breath when it sniffs. If it sees you go in, it remembers. When it pulls at the closet door, shove it back and run.'],
-  ['waves','Underfoot','Ripples show how loud you are, not whether it heard you. Watch your step: loose stones, sticks, tins, glass, chains and split boards. Crouch or walk around them. If you stay in one place, your shadow will call out.'],
+  ['door','Out of sight','Break its line of sight. Crouch to slip in and out quietly. Your light starts off in cover. Leave it off and hold your breath when it sniffs. If it pulls at the closet door, shove it back and run.'],
+  ['waves','Underfoot','Ripples show how loud you are, not whether it heard you. Step around twigs, gravel and dry grass. Crouching softens the noise. If it hears a snap or a rustle, it checks that spot.'],
   ['eye','In its sight','A slit means you’re close to its view. An open eye means you’re exposed. Three lashes mean it knows. On Hard there’s no slit warning. Run out of sight, change course, then creep away.'],
-  ['moon','Across the field','If it stands still and stares, look away and put out your light. A noise can draw it, even if it wasn’t yours.'],
-  ['cell','When the light falters','The first battery lasts seconds. Switch off to save it. Focus uses twice the power. Press B or change it in your inventory. Low with no spares? The map marks a D cell nearby.'],
-  ['heron','Two locks','Check the stables. The note on each padlock points to its key. It takes two close hits: the Heron reaches twelve metres, the Fisher seven with two barrels. They share shells.'],
+  ['moon','Across the field','If it stops to stare, look away. If your beam hits it, it’ll come towards the light. Swing away or switch off and change course. Up close, focus on its eyes to dazzle it.'],
+  ['cell','When the light falters','The first battery lasts seconds. Switch off to save it. Focus uses twice the power. Change the battery in your inventory. Low with no spares? The map marks a D cell nearby.'],
+  ['heron','Two locks','Each lock has a clue. The Heron reaches 12 metres, the Fisher 7. They share shells. On Hard, get extra shells from the stables and aim for the face on your second hit.'],
   ['reed','In the reeds','Take the broken stalk before you dive. Without it you’ll come up gasping. Even through a reed it can hear you breathe.'],
   ['tape','Six nights','Six tapes tell what happened here. You don’t need them to win. Leave the recorder playing somewhere to draw it away.']
 ];
 function keys(list){return `<dl class="controls">${list.map(([k,v])=>`<dt>${kbd(k)}</dt><dd>${v}</dd>`).join('')}</dl>`}
 
 export function status(g){
-  if(g.phase==='sunset')return g.frozen?['Sunset','',1]:['Nightfall in',clock(Math.ceil(g.evening)),g.evening/PREP];
-  if(g.phase==='night')return g.mode==='endless'?['Survived',clock(g.survived),1]:['Dawn in',clock(Math.ceil(NIGHT-g.survived)),1-g.survived/NIGHT];
+  const {prep,night}=g.difficulty;
+  if(g.phase==='sunset')return g.frozen?['Sunset','',1]:['Nightfall in',clock(Math.ceil(g.evening)),g.evening/prep];
+  if(g.phase==='night')return g.mode==='endless'?['Survived',clock(g.survived),1]:['Dawn in',clock(Math.ceil(night-g.survived)),1-g.survived/night];
   if(g.phase==='caught')return ['Caught',clock(g.survived),0];
   if(g.phase==='slain')return ['Silence','',0];
   return ['Dawn','',1];
@@ -161,7 +172,7 @@ export function prompt(g,xr,sticks=false){
 }
 
 export function batteryStatus(g){
-  return g.hasLamp&&!g.hidden?cellLabel(g):'';
+  return g.hasLamp&&g.hidden?.kind!=='reed'?cellLabel(g):'';
 }
 
 export function guide(g,xr=false,sticks=false){
@@ -190,13 +201,18 @@ export function guide(g,xr=false,sticks=false){
     const hold=xr?'Left trigger':'Space';
     return `${g.holding?'Holding breath':`${hold}   Hold breath`}${g.under?`   ·   ${light}   Surface`:''}`;
   }
-  if(g.hidden)return g.hunter.beamEvidence>.19?'Put out the light!':g.hasLamp&&g.cell?`${light}   Glimpse`:'';
   if(g.cellTime>=0)return 'Changing battery…';
+  if(g.hidden){
+    if(!g.hasLamp)return '';
+    if(!g.cell)return g.cells?`${light}   Change battery`:'No power. Find a D cell.';
+    return g.lamp?'Shining on it draws it closer.':'Crouch to slip out quietly.';
+  }
   if(g.gun.out){
     if(g.gun.loading)return 'Reloading…';
     if(!g.gun.loaded&&g.gun.reserve)return xr?'Right stick down   Reload':'R   Reload';
     if(!g.gun.loaded&&g.gun.racks[g.gun.other].loaded)return `${xr?'Left grip + right stick up':'H'}   Swap shotguns`;
     if(!g.gun.loaded)return `${xr?'Right stick up':'G'}   Sling shotgun`;
+    if(g.level==='hard')return `${g.gun.spec.range} m   ·   ${g.gun.hits?'Aim for the face':'Second hit: aim for the face'}   ·   ${xr?'Right trigger':'Left click'}   Fire`;
     return xr?'Aim with right hand   ·   Right trigger   Fire':'Right click  Aim  ·  Left click / X  Fire  ·  G  Sling';
   }
   if(g.hunter.gaze>.24)return 'Look away. Put out the light.';
@@ -420,7 +436,7 @@ function legend(app){
   const packs=trapKeys.flatMap((kind,i)=>g.kits[kind]?[`${kbd(i+1)} ${recipes[kind].name} × ${g.kits[kind]}`]:[]);
   const gun=g.gun.taken?`${g.gun.spec.name}: ${g.gun.loaded} loaded · ${g.gun.reserve} spare. G draws it. R reloads.`:'';
   const lamp=g.hidden?.kind==='reed'?'F dives or surfaces here.':!g.hasLamp?'Look on the farmhouse kitchen table.':
-    `${cellLabel(g)}. ${g.hidden?'F gives a glimpse.':`F switches the light ${g.lamp?'off':'on'}.`} Off saves power. Focusing uses twice as much. B replaces the cell.`;
+    `${cellLabel(g)}. ${g.cellTime>=0?'Wait for the new cell.':!g.cell?g.cells?'F fits a spare and switches on.':'Find a D cell.':`F switches the light ${g.lamp?'off':'on'}.`} ${g.hidden?'Shining on it draws it closer. Focus is off in cover.':'Off saves power. Focus uses twice as much.'} B replaces the cell.`;
   return panel('On screen',`<div class="readouts">
     ${tile(mark(g.phase==='night'?'moon':'house'),`${name} ${time}`,clock)}
     ${tile(mark('book'),'Map & inventory','M or Tab opens your map, supplies, clues and recordings. A find appears under the clock. The voice you hear is subtitled below.')}
@@ -443,7 +459,7 @@ function screen(page,app,shelf){
       <i class="title-scene" aria-hidden="true"></i>
       <div class="cover"><h1><img class="roots" src="${app.prints.title.src}" alt="The Boy Who Spoke to the Shadows"></h1>
       ${select(options)}
-      <p class="hint">${modes.story[1]}</p>
+      <p class="hint" aria-live="polite">${modeHint('story',top.level)}</p>
       <nav class="difficulty" aria-label="Difficulty">${Object.entries(levels).map(([key,v])=>`<button aria-pressed="${key===top.level}" data-do="level:${key}">${v.name}</button>`).join('')}</nav></div>
       <footer class="bottom">${btn('guide',mark('book')+'How to play')}${btn('settings',mark('dial')+'Settings')}${btn('records',mark('watch')+'Personal bests')}${app.immersive?btn('enterVR',icon('vr')+'Play in VR'):''}<span class="headphones">${mark('phones')}Headphones recommended</span><button type="button" class="enable-sound">${icon('phones')}Enable sound</button></footer></section>`;
     case 'pause':return `<section class="inner"><span class="eyebrow">${status(g).slice(0,2).join(' ')} &nbsp;·&nbsp; ${g.difficulty.name}</span><h2>Pause</h2>${rule(3,'left')}${select([
@@ -473,8 +489,8 @@ function screen(page,app,shelf){
     case 'loss':case 'win':{
       const win=page==='win';
       const killed=win&&g.gun.hits===2;
-      const line=killed?'I killed it.':win?'The sun came up.':g.wasHidden?'It found me.':'It caught me.';
-      const after=killed?'It knew my name.':win?'So why don’t I have a shadow?':'Now it has my voice.';
+      const line=killed?'I killed it.':win?'The sun came up.':g.caughtIn?'It found me.':'It caught me.';
+      const after=killed?'It knew my name.':win?'So why don’t I have a shadow?':lastMistake(g);
       const [level,longest,fastest]=times(top,g.mode,g.level);
       return `<section class="inner ending"><span class="eyebrow">${modes[g.mode][0]} · ${level}</span><h2>${line}</h2><p class="after">${after}</p>${rule(win?4:1,'left')}<div class="recordline">${recordLine(g)}${g.result?`<strong>New best · ${g.result}</strong>`:''}</div>
       <div class="bests">Longest night &nbsp; ${longest} &nbsp; · &nbsp; Fastest kill &nbsp; ${fastest}</div>
@@ -496,18 +512,22 @@ export function makeInterface(app){
   function hover(e){
     const pick=e.target.closest('button:enabled,a.feedback');
     if(highlighted===pick||app.renderer?.xr.isPresenting)return;
+    if(highlighted?.matches('.difficulty button')&&!pick?.matches('.difficulty button')&&app.page==='title'){
+      const mode=ui.menu.querySelector('.choices .on').dataset.do;
+      ui.menu.querySelector('.hint').textContent=modeHint(mode,app.save.level);
+    }
     highlighted=pick;
     if(!pick)return;
     app.menuAudio.tick();
     const key=pick.dataset.do;
-    if(pick.matches('.difficulty button')){ui.menu.querySelector('.hint').textContent=levels[key.slice(6)].hint;return;}
+    if(pick.matches('.difficulty button')){ui.menu.querySelector('.hint').textContent=modeHint('level',key.slice(6));return;}
     if(!pick.matches('.choices button'))return;
     for(const b of pick.parentNode.children)b.classList.toggle('on',b===pick);
     const hint=ui.menu.querySelector('.hint');
-    if(hint)hint.textContent=modes[key][1];
+    if(hint)hint.textContent=modeHint(key,app.save.level);
   }
   ui.menu.addEventListener('focusin',hover);ui.menu.addEventListener('pointerover',hover);
-  ui.menu.addEventListener('pointerleave',()=>{highlighted=null;});
+  ui.menu.addEventListener('pointerleave',hover);
   ui.menu.addEventListener('click',ev=>{
     const cmd=ev.target.closest('[data-do]')?.dataset.do;
     if(!cmd)return;
@@ -551,6 +571,7 @@ export function makeInterface(app){
         shelf.tab='Traps';shelf.pick=null;
         if(same&&ui.menu.querySelector('.difficulty')&&!!ui.menu.querySelector('[data-do=enterVR]')===app.immersive){
           for(const el of ui.menu.querySelectorAll('.difficulty button'))el.setAttribute('aria-pressed',el.dataset.do===`level:${app.save.level}`);
+          ui.menu.querySelector('.hint').textContent=modeHint('level',app.save.level);
           return;
         }
       }
@@ -578,7 +599,7 @@ export function makeInterface(app){
       const cue=app.save.cues?senses(g):0;
       if(cue!==prior.cue){ui.signals.innerHTML=signalHTML(cue);prior.cue=cue;}
       const item=g.picked&&g.time-g.pickTime<(g.picked==='torch'||g.picked==='tape'?4.5:2.35)?g.picked:null;
-      const tip=item==='torch'?`<small>${kbd('F')} ${g.lamp?'Switch off to save power':'Switch on'}</small>`:
+      const tip=item==='torch'&&!g.hidden?`<small>${kbd('F')} ${g.lamp?'Switch off to save power':'Switch on'}</small>`:
         item==='tape'&&!g.recorder&&g.time>=g.playingUntil?`<small>${kbd('T')} Listen</small>`:'';
       changed('taken',item?`${mark(goods[item]||item)} <span>${collected(g)}${tip}</span>`:'',true);
       const [title,time,f]=status(g);

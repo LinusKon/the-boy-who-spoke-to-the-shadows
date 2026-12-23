@@ -40,7 +40,7 @@ export async function fields() {
     if(y<waterY) return 'water';
     if(y<-.33&&x<70 || Math.abs(x-118)<1.12&&Math.abs(z-84)<.6) return 'mud';
     if(corn(x,z)) return 'corn';
-    return trail(x,z)>.42?'gravel':'grass';
+    return trail(x,z)>.42?'gravel':woods(x,z)>.37?'forest':'grass';
   }
   // Broad canopy occlusion and the much darker contact patch belong to the soil, not to
   // the moving sun shadow. Painting them here keeps both shadow cascades and XR cheap.
@@ -68,7 +68,10 @@ export async function fields() {
     const a=height(i+1,j),b=height(i,j+1);
     return u+v<1?a*u+b*v+height(i,j)*(1-u-v):height(i+1,j+1)*(u+v-1)+a*(1-v)+b*(1-u);
   }
-  return {data,shadow,shade,height,ground,material,trail,woods,surface,flattened:[]};
+  // Shorten the last clumps before the foundation; wind and footsteps can
+  // otherwise bend a tall blade through a wall despite a clear root.
+  const flattened=yards.map(({x,z,w,d})=>({body:{x0:x-.22,x1:x+w+.22,z0:z-.22,z1:z+d+.22}}));
+  return {data,shadow,shade,height,ground,material,trail,woods,surface,flattened};
 }
 
 export function terrain(group,field,mat) {

@@ -1,15 +1,13 @@
-export const PREP = 150; // Seconds of active simulation only
-export const NIGHT = 300;
-export const station = {x:47.032, y:.923, z:90.458, lost:17, off:20};
-export const songTime = g=>g.frozen?g.time:PREP-g.evening;
+export const station = {x:47.032, y:.923, z:90.458, lost:17, off:20, end:150};
+export const songTime = g=>g.frozen?g.time:g.difficulty.prep-g.evening;
 export const start = {x:50.68, y:.22, z:91.4, yaw:.95, pitch:-.09};
 export const warning = 'It’s getting dark. I should get ready for the night.';
-// Only the animal changes. Movement, the clock and the two-shot rule are
-// constants. A lit or sprinting boy is still in danger on Easy.
+// Durations count active simulation seconds. Dawn and two close hits are
+// independent ways to win on every difficulty.
 export const levels={
-  easy:{name:'Easy',cell:168,sight:.76,hearing:.70,pace:.87,notice:1.65,hint:'More time to slip away.'},
-  normal:{name:'Normal',cell:124,sight:1,hearing:1,pace:.97,notice:1,hint:'Break its line of sight. Then go quietly.'},
-  hard:{name:'Hard',cell:90,sight:1.16,hearing:1.22,pace:1.05,notice:.61,hint:'It hears farther and closes faster.'}
+  easy:{name:'Easy',prep:180,night:300,cell:168,sight:.76,hearing:.70,pace:.87,notice:1.65,hint:'More time to slip away.'},
+  normal:{name:'Normal',prep:120,night:900,cell:124,sight:1,hearing:1,pace:.90,notice:1,hint:'Break its line of sight.'},
+  hard:{name:'Hard',prep:60,night:1800,cell:90,sight:1.16,hearing:1.22,pace:1.05,notice:.61,hint:'Watch where you step.'}
 };
 export const materials = {cord:'Twine', can:'Tins', flash:'Flash cube', flour:'Flour', wedge:'Oak wedges', knife:'Kitchen knife'};
 export const recipes = {

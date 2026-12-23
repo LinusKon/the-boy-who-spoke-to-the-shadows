@@ -25,7 +25,7 @@ function crossing(kind,yaw=0){
   return {g,patch,events,cross};
 }
 
-const kinds=['looseStone','looseChain','looseGlass','looseBoard'];
+const kinds=['twig','dryGrass','looseStone','looseChain','looseGlass','looseBoard'];
 test('Ausweichen bleibt leise. Schleichend hört es den Fehltritt nah, gehend weiter, laufend am weitesten.',()=>{
   for(const kind of kinds){
     const {events,cross,patch}=crossing(kind);
@@ -38,10 +38,26 @@ test('Ausweichen bleibt leise. Schleichend hört es den Fehltritt nah, gehend we
     assert.ok(cross(21,{},.6),kind);
     assert.equal(events.length,1);
     const walk=events[0].weight;
-    assert.equal(cross(33,{},.6),kind==='looseChain',kind);
-    assert.ok(cross(33,{run:true},.23),kind);
+    assert.equal(cross(33,{},.6),kind==='looseChain'||kind==='twig',kind);
+    assert.equal(cross(33,{run:true},.23),kind!=='dryGrass',kind);
+    if(kind==='dryGrass')assert.ok(cross(29,{run:true},.23));
     assert.equal(events.length,1);
     assert.ok(quiet>0&&walk>quiet&&events[0].weight>walk,kind);
+  }
+});
+
+test('Gras raschelt erst beim erneuten Durchqueren wieder. Gebrochene Zweige und verstreuter Kies bleiben still.',()=>{
+  for(const kind of ['dryGrass','twig','looseStone']){
+    const {g,patch,events}=crossing(kind);
+    g.begin('explore');
+    g.rustle(patch,false);
+    assert.deepEqual(events,[]);
+    g.advance(.34,{forward:1});
+    assert.equal(events.length,1,kind);
+    g.advance(.4,{forward:1});
+    assert.equal(events.length,1,kind);
+    g.advance(.72,{forward:-1});
+    assert.equal(events.length,kind==='dryGrass'?2:1,kind);
   }
 });
 

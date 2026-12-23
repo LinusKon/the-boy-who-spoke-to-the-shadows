@@ -111,7 +111,7 @@ export function travelCase(k,model,shell){
     const top=k.cluster('fisher.lid',17,()=>lid(k),true);
     const load=k.cluster('fisher.load',0,()=>{
       k.shade(0,.164,1.149,.281,-.112);
-      for(const x of [-.291,-.243])k.at(x,-.057,.337,0,()=>shell(k,false,'fish'),-half);
+      k.at(-.291,-.057,.337,0,()=>shell(k,false,'fish'),-half);
     },true);
     base.add(load);load.position.set(0,0,0);load.quaternion.identity();
     model.position.set(.009,-.061,.129);
@@ -120,7 +120,15 @@ export function travelCase(k,model,shell){
     top.rotation.reorder('YXZ');
     const lock=padlock(k,base,top,-.166,-.028,.46,true);
     k.space.quest.case=k.point(-.166,-.116,.495);
-    open=(gun,time)=>{
+    // The same fourth live shell changes hands on Hard, just like the ammo count.
+    const spare=k.cluster('fisher.spare',Infinity,()=>shell(k,false,'fish'),true);
+    open=(gun,time,box)=>{
+      const holder=gun.caseShells===1?box:load;
+      if(spare.parent!==holder){
+        holder.add(spare);
+        if(holder===box){spare.position.set(-.018,.036,.026);spare.rotation.set(0,-.135,0);}
+        else {spare.position.set(-.243,-.057,.337);spare.rotation.set(-half,0,0);}
+      }
       const raise=lock(gun.caseAt,gun.caseTestedAt,time);
       top.rotation.x=-1.65*raise;
       load.visible=gun.caseAt>=0&&raise>0&&!gun.fisher;

@@ -188,6 +188,8 @@ function bendLeaves(shader,weather) {
       uniform vec3 eye;
       #ifdef MAIZE
         attribute vec3 fold;
+        uniform vec3 hunter;
+        uniform vec2 hunterWake;
       #endif
     `+shader.vertexShader.replace('#include <begin_vertex>',`
       vec3 transformed=position;
@@ -208,6 +210,23 @@ function bendLeaves(shader,weather) {
       vec2 repel=p-eye.xz;
       vec2 push=wave*vec2(.61,.24)+repel*travel*max(0.,1.-dot(repel,repel))*5.;
       #ifdef MAIZE
+        // A shoulder parts a whole stalk. Follow the same recovering stride
+        // as the grass; keep the root planted and let a direct hit lean
+        // forward instead of flipping direction as the body passes.
+        vec2 paw=root-hunter.xz;
+        if(dot(paw,paw)<16.) {
+          float trail2=dot(hunterWake,hunterWake);
+          float age=clamp(dot(paw,hunterWake)/(.06+trail2),0.,1.);
+          vec2 away=paw-age*hunterWake;
+          float d=length(away);
+          float load=(1.-smoothstep(.15,1.34,d))*(1.-.83*age*age)
+            *(1.-smoothstep(.55,1.1,abs(hunter.y-instanceMatrix[3].y)));
+          vec2 lean=away*(.66/max(.42,d))-hunterWake*(.37*inversesqrt(.16+trail2));
+          float weight=load*max(0.,transformed.y)*.5;
+          push*=1.-.68*load;
+          transformed.xz+=weight*vec2(dot(lean,instanceMatrix[0].xz),dot(lean,instanceMatrix[2].xz));
+          transformed.y-=weight*(.14+.24*load);
+        }
         // Resolve the world-space wake in each plant's rotated growing plane.
         push=vec2(dot(push,instanceMatrix[0].xz),dot(push,instanceMatrix[2].xz));
       #endif
@@ -286,7 +305,8 @@ export async function materials(load) {
   ]);
   weathered(wood);
   const oak=barkSkin(barks[0],siltN,{moss:1}),bark=barkSkin(barks[1],siltN,{moss:.72}),willow=barkSkin(barks[2],siltN,{moss:.4,tide:true});
-  const weather={time:{value:0}, night:{value:0}, eye:{value:point()}, sun:{value:point()}, travel:{value:0}};
+  const weather={time:{value:0}, night:{value:0}, eye:{value:point()}, sun:{value:point()}, travel:{value:0},
+    hunter:{value:point()}, hunterWake:{value:new T.Vector2()}};
   const leaves=foliage(husk,weather,false),maize=foliage(husk,weather,true);
   leaves.alphaTest=0;
   const distant=foliage(stand,weather,false);

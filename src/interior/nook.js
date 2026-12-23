@@ -14,6 +14,7 @@ const light={
   daylight:{value:new T.Color()},blade:{value:new T.Color()},source:{value:new T.Vector4(0,0,1,0)},
   returned:{value:new T.Vector4(0,-.2,-.5,.1)},                         // where the light lands first, and how much stays
   ambient:{value:.05},reveal:{value:0},eyeshine:{value:.3},drowned:{value:0},hour:{value:0},
+  rake:{value:new T.Vector4()},
   cell:{value:new T.Vector3(1,1,-.5)},span:{value:new T.Vector3(1,1,1)}  // the room behind the opening, centre and half size
 };
 const shared=`
@@ -64,8 +65,19 @@ vec3 fromOutside(vec3 p,vec3 n){
 // thin: share that shines through a leaf or a cloth from behind.
 function enclose(shader,thin,house) {
   Object.assign(shader.uniforms,light);
-  shader.vertexShader='uniform mat4 sill; varying vec3 vNook;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
-    vNook=(sill*modelMatrix*vec4(transformed,1.)).xyz;`);
+  // A swipe opens a lane in a haystack or a row of green leaves. The
+  // falloff is in the opening frame, not screen space, so both eyes see
+  // the same parting and the surrounding wall stays where it was.
+  shader.vertexShader='uniform mat4 sill; uniform vec4 rake; varying vec3 vNook;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+    vNook=(sill*modelMatrix*vec4(transformed,1.)).xyz;
+    ${thin>=.6?`if(rake.w>0.){
+      vec3 delta=vNook-rake.xyz;
+      float sweep=rake.w*(1.-smoothstep(.12,.55,length(delta.xy)))*(1.-smoothstep(.24,.78,abs(delta.z)));
+      vec3 shift=vec3(delta.xy,0.)*(sweep/max(.047,length(delta.xy)));
+      vNook+=shift;
+      transformed+=transpose(mat3(sill*modelMatrix))*shift;
+    }`:''}
+    #include <project_vertex>`);
   // Lamps are known to the house by its fixed furniture. These doors are not
   // part of that; the blade below stands in for the one lamp that matters.
   shader.fragmentShader=`varying vec3 vNook; uniform vec3 cell,span; uniform float ambient,eyeshine,drowned,hour;\n${house?'#define probeCoord(p,c) false\n':''}${shared}${arriving}\n`+shader.fragmentShader
@@ -433,12 +445,18 @@ export function nooks(group) {
       }
     }
     const {points,clock}=dust;
+    light.rake.value.w=0;
     const inside=den&&den.hide.id===view.hide;
     points.geometry.setDrawRange(0,inside&&den.hide.kind!=='reed'?170:0);
     if(!den) return;
     if(den!==active&&active) active.asked=undefined;
     active=den;
     pose(den,view);
+    const rake=inside&&den.hide.kind==='hay'&&view.gripAge>=0;
+    if(rake){
+      const p=probe.copy(den.hide.slit).applyMatrix4(den.inverse),t=view.gripAge;
+      light.rake.value.set(p.x,p.y,p.z,.074+.103*smooth(0,.13,t)-.062*smooth(.19,.34,t)+.064*smooth(.35,.48,t));
+    }
     light.eyeshine.value=inside?.3:1;
     clock.value=view.time;light.hour.value=smooth(.3,.85,view.night);light.drowned.value=+(view.eye.y<-.64);
     if(inside&&!points.matrix.equals(den.frame)) {points.matrix.copy(den.frame);points.matrixWorldNeedsUpdate=true;}

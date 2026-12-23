@@ -98,6 +98,9 @@ export async function buildFarm(app,ui,input,dest,persist){
   const grade=makeGrade(renderer,scene,camera,sky,field.uniforms);
   renderer.xr.addEventListener('sessionstart',grade.dropDesktopTargets);
   const forward=new T.Vector3(),up=new T.Vector3(),aim=new T.Vector3(),origin=new T.Vector3(),tip=new T.Vector3(),q=new T.Quaternion();
+  // Sample the last visible beam, not the crosshair: the wrist, XR controller
+  // and barrel lamp can all point independently of the player's eyes.
+  game.projection={origin,aim,torch:sky.torch,body:creature.shadows};
   const sweep=new T.Vector2();const heading=new T.Euler(0,0,0,'YXZ');
   const view={gear,time:0,night:0,dawn:0,eye:new T.Vector3(),forward,up,aim,buildings,sun:sky.sun,torch:sky.torch,quality:'high',xr:false,hide:null,speed:0};
   const posture={space},ears={eye:view.eye,forward,up,game};
@@ -240,14 +243,18 @@ export async function buildFarm(app,ui,input,dest,persist){
     posture.trap=h.trap;posture.trapAge=game.time-h.trapAt;posture.trapSide=h.trapSide;
     posture.alert=posture.sniff>=0?.83:h.alert;posture.stunned=smooth(0,.6,h.stun);posture.attack=game.attack;
     posture.transition=game.transition;
-    posture.voice=sound.jaw();posture.low=h.low;posture.xr=view.xr;posture.eye=view.xr?xr.eye:game.eye;
+    posture.caughtIn=game.caughtIn;posture.caughtUnder=game.caughtUnder;
+    posture.depth=game.caughtUnder?game.caughtIn.waterY-game.eye.y:0;
+    // Aim through the opening at the last known position. In stereo a
+    // physical lean must not drag either the animal or its target along.
+    posture.voice=sound.jaw();posture.low=h.low;posture.xr=view.xr;posture.eye=view.xr&&!game.caughtIn?xr.eye:game.eye;
     const lurking=h.mode==='lurk'&&h.ambush;
-    posture.target=caught?posture.eye:search||h.mode==='watch'?h.stareAt:h.visible||h.proof||lurking?game.eye:null;
+    posture.target=caught?posture.eye:h.proof?h.proof.eye:search||h.mode==='watch'||h.visible||lurking?h.stareAt:null;
     posture.watch=!caught&&(h.mode==='watch'||h.peering>0);
     posture.upright=caught?0:h.upright;posture.lean=lurking&&lurking.amount>0?lurking:null;
 
     posture.door=h.door;posture.strike=striking(h);
-    posture.hit=game.time-game.gun.hitAt;posture.death=h.mode==='dead'?posture.hit:-1;
+    posture.hit=game.time-game.gun.hitAt;posture.death=h.mode==='dead'?posture.hit:-1;posture.dodge=game.gun.dodge;
     posture.range=game.eye.distanceTo(h.muzzle);
     creature.update(dt,posture,fall);game.face=creature.head;
   }
@@ -275,7 +282,7 @@ export async function buildFarm(app,ui,input,dest,persist){
       const recoil=save.blur&&!hit?Math.exp(-5.7*(game.time-game.flinch))*Math.sin((game.time-game.flinch)*21):0;
       camera.rotation.set(game.pitch+.008*move*Math.sin(bob*2)+kick+.089*recoil,game.yaw+game.shoulder,
         Math.cos(bob)*move*.015-.21*kick+.073*recoil+snap);
-      camera.fov=61+move*5-14*ads;
+      camera.fov=(game.caughtUnder?78:61)+move*5-14*ads;
     }
     camera.updateProjectionMatrix();camera.updateMatrixWorld();
     view.eye.copy(camera.position);q.copy(camera.quaternion);
@@ -350,6 +357,8 @@ export async function buildFarm(app,ui,input,dest,persist){
     view.time=app.front?menuTime:frozen?game.impactAt:game.time;view.night=game.night;view.dawn=game.dawn;
     view.hide=game.hidden?.id||null;view.speed=game.speed;
     view.tube=game.tube;view.dip=game.dip;view.holding=game.holding;
+    view.grip=game.caughtUnder?creature.contactPoint:null;
+    view.gripAge=game.caughtIn?view.time-(game.time-game.transition):-1;
     view.flight=game.birdAt<0?0:Math.max(0,view.time-game.birdAt);
     view.hunter=creature.root.visible?game.hunter.feet:null;
     if(view.xr){

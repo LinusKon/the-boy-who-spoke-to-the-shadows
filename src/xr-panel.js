@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {goods,collected,status,prompt,guide,options,modes,vrguide,drawMap,drawMark,recordLine,inventoryKeys,archive,batteryStatus} from './interface.js';
+import {goods,collected,status,prompt,guide,options,modeHint,lastMistake,lessons,vrguide,drawMap,drawMark,recordLine,inventoryKeys,archive,batteryStatus} from './interface.js';
 import {levels,recordings,trapKeys,recipes,preferredParts,partsList,materials} from './rules.js';
 import {senses,times} from './night.js';
 import {cellLabel,canChangeCell} from './cell.js';
@@ -8,8 +8,10 @@ import {verse,knifeTip} from './workbench.js';
 import {clues,lead} from './heron.js';
 
 const exit=['endVR','Exit VR'],back=['back','Back'],resume=['play','Resume'];
-const help=[['guide','Controls'],['settings','Settings']];
-const titles={bench:'Stable workbench',records:'Personal bests',title:'The Boy Who Spoke to the Shadows',pause:'Pause',leave:'Leave the farm?',loss:'It caught me.',win:'The sun came up.',guide:'Controls',map:'Backwater Farm',settings:'Settings'};
+const help=[['guide','How to play'],['settings','Settings']];
+const chapters={preparation:lessons.slice(0,3),pursuit:lessons.slice(3,6),equipment:lessons.slice(6)};
+const titles={bench:'Stable workbench',records:'Personal bests',title:'The Boy Who Spoke to the Shadows',pause:'Pause',leave:'Leave the farm?',loss:'It caught me.',win:'The sun came up.',guide:'How to play',controllers:'Controls',preparation:'Until first light',pursuit:'Losing the hunter',equipment:'What you can use',map:'Backwater Farm',settings:'Settings'};
+const manual=['controllers',...Object.keys(chapters)].map(id=>[id,titles[id]]);
 
 export function menuOptions({game:g,page,save}){
   switch(page){
@@ -35,7 +37,8 @@ export function menuOptions({game:g,page,save}){
       }
       return [...items,...help,['leave','Main menu'],exit];
     }
-    case 'guide':return [back];
+    case 'guide':return [...manual,back];
+    case 'controllers':case 'preparation':case 'pursuit':case 'equipment':return [back];
     case 'clues':{
       const a=g.gun,items=[back];
       if(a.taken&&!a.busy()){
@@ -112,7 +115,7 @@ export function makePanel(scene){
     const reticle=g.hidden?!!g.hidden.reed&&!g.tube:!g.reading&&!g.gun.out;
     const ammo=g.gun.taken&&!g.hidden?`${g.gun.spec.name}   ${g.gun.loaded} in   ·   ${g.gun.reserve} spare`:'';
     const signals=save.cues?senses(g):0,k=g.time-g.pickTime<2.35?g.picked:null;
-    const battery=batteryStatus(g),light=g.lamp?'Switch off':'Switch on';
+    const battery=batteryStatus(g),light=g.cell?g.lamp?'Switch off':'Switch on':g.cells?'Fit cell':'';
     const key=caught?'caught':`${label}${time}|${subtitle}|${hint}|${tip}|${meter}|${reticle}|${ammo}|${battery}|${light}|${signals}|${k&&g.pickTime}`;
     if(!dirty&&key===lastHud)return;
     lastHud=key;ctx.clearRect(0,0,1280,840);texture.needsUpdate=true;
@@ -121,8 +124,8 @@ export function makePanel(scene){
     text(ammo,995,88,32);
     text(`${sticks?'Left stick click':'Y'}   Pause · Map & inventory`,993,128,23,ivory,'sans-serif','center',480);
     if(battery){
-      if(g.cell&&g.cellTime<0)text(`${sticks?'Right stick click':'B'}   ${light}`,993,537,26,ivory);
-      text(battery,993,574,26,g.cell<24?gold:ivory);
+      if(light&&g.cellTime<0)text(`${sticks?'Right stick click':'B'}   ${light}`,993,g.hidden?208:537,26,ivory);
+      text(battery,993,g.hidden?245:574,26,g.cell<24?gold:ivory);
     }
     drawSignals(ctx,signals,640,353);
     if(k){drawMark(ctx,prints,goods[k]||k,113,106,55,1);text(collected(g),185,144,30,gold,'Garamond','left');}
@@ -182,6 +185,25 @@ export function makePanel(scene){
     text(index===0&&board.note||message,640,721,29,gold);
     text('Left stick up or down   Select      Right trigger   Confirm',640,795,27,ivory,'sans-serif');
   }
+  function chapter(prints,entries){
+    const step=558/entries.length;
+    entries.forEach(([icon,title,copy],i)=>{
+      let y=162+step*i;
+      if(icon==='eye')for(let n=1;n<=3;n++)drawSignals(ctx,n<<2,145,y-7+(n-1)*42);
+      else if(icon==='waves')drawSignals(ctx,3,135,y+3);
+      else drawMark(ctx,prints,icon,120,y-26,59,.88);
+      text(title,204,y,33,gold,'Garamond','left');
+      ctx.font='27px Garamond';
+      let line='';
+      for(const word of copy.split(' ')){
+        const next=line?line+' '+word:word;
+        if(ctx.measureText(next).width>966){
+          text(line,204,y+=31,27,ivory,'Garamond','left');line=word;
+        }else line=next;
+      }
+      text(line,204,y+31,27,ivory,'Garamond','left');
+    });
+  }
   function menu(app,items,index,sticks,notice,centered){
     const {game:g,page}=app;
     ctx.clearRect(0,0,1280,840);texture.needsUpdate=true;
@@ -193,7 +215,7 @@ export function makePanel(scene){
       text('Use the headset system menu to exit VR.',640,665,30);return;
     }
     if(page!=='title'){
-      const title=page==='clues'?'Keys & shotguns':page==='win'&&g.gun.hits===2?'I killed it.':page==='loss'&&g.wasHidden?'It found me.':titles[page];
+      const title=page==='clues'?'Keys & shotguns':page==='win'&&g.gun.hits===2?'I killed it.':page==='loss'&&g.caughtIn?'It found me.':titles[page];
       const n={pause:3,settings:2,loss:4,win:5,leave:4}[page];
       text(title,640,n?84:99,56);
       if(n){ctx.globalAlpha=.8;ctx.drawImage(app.prints.rules,0,150*n,1000,150,430,96,420,63);ctx.globalAlpha=1;}
@@ -225,8 +247,13 @@ export function makePanel(scene){
       if(g.lineFound)text(clues.line,640,374,29,gold,'Garamond','center',1090);
       text(inventoryKeys(a).join('   ·   '),640,414,32);
       y=488;spacing=50;size=35;
-      if(a.box||a.taken)tip='Two hits. Heron: 12 metres. Fisher: 7 metres. Right stick down to reload.';
+      if(a.box||a.taken)tip=`Heron: 12 m. Fisher: 7 m. ${g.level==='hard'?'Finish with a shot to the face.':'Two close hits.'} Right stick down to reload.`;
     }else if(page==='guide'){
+      tip=modeHint('level',app.save.level);
+      y=248;spacing=76;
+    }else if(chapters[page]){
+      chapter(app.prints,chapters[page]);y=741;
+    }else if(page==='controllers'){
       vrguide(sticks).forEach(([name,control],i)=>{
         text(name,546,149+i*38,29,gold,'sans-serif','right',486);
         text(control,602,149+i*38,29,ivory,'sans-serif','left',630);
@@ -239,7 +266,7 @@ export function makePanel(scene){
         item==='back'?'Settings are saved automatically.':'Move the left stick left or right to adjust.';
     }else if(page==='title'){
       ctx.drawImage(app.prints.title,52,173,592,384);x=934;y=157;spacing=68;
-      tip=item==='level:next'?levels[app.save.level].hint:modes[item]?.[1]||'';
+      tip=modeHint(item==='level:next'?'level':item,app.save.level);
     }else if(page==='pause'){
       y=208;spacing=58;size=39;
       if(missing)tip='Wait a few seconds in play before calling again.';
@@ -249,7 +276,8 @@ export function makePanel(scene){
       const [level,longest,fastest]=times(app.save,g.mode,g.level);
       text(`${level}   ·   Longest night ${longest}   ·   Fastest kill ${fastest}`,640,244,31,gold);
       if(g.result)text('New best · '+g.result,640,291,29);
-      y=366;
+      if(page==='loss')text(lastMistake(g),640,347,34,ivory);
+      y=page==='loss'?430:366;
     }
     ctx.font=`${size}px Garamond`;
     const limit=page==='map'?416:page==='title'?465:1030;
@@ -260,7 +288,8 @@ export function makePanel(scene){
     items.forEach(([key,label,disabled],i)=>{
       const selected=i===index,at=y+i*spacing;
       if(selected)ctx.drawImage(rake(app.prints.rake),left-.4*size,at-1.05*size,width+2.5*size,1.5*size);
-      drawMark(ctx,app.prints,key,left,at-.95*size,1.2*size,disabled?.35:selected?1:.7);
+      const mark=key==='pursuit'?'claw':key==='controllers'?'dial':chapters[key]?.[0][0]||key;
+      drawMark(ctx,app.prints,mark,left,at-.95*size,1.2*size,disabled?.35:selected?1:.7);
       text(label,left+1.5*size,at,size,disabled?'#aaa593':selected?gold:ivory,'Garamond','left',width);
     });
     text(tip,640,706,32);
