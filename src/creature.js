@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { fetchAsset } from './assets.js'
 import {bodyFit} from './clearance.js'
 import {prowl} from './prowl.js'
+import {lineUp} from './grip.js'
 import {dentition, gumRidge} from './dentition.js'
 import {dressHands} from './claws.js'
 import {groom} from './forelock.js'
@@ -760,6 +761,7 @@ export async function makeCreature(scene,load) {
     focus = damp(focus, pose.target ? 1 : 0, 8.5, dt)
     const runMix = gallop < .001 ? 0 : gallop > .999 ? 1 : gallop
     const going = motion < .001 ? 0 : motion > .999 ? 1 : motion
+    if (pose.caughtIn) lineUp(root, pose.caughtIn)
     root.updateWorldMatrix(true, false)
     if (pose.target) root.worldToLocal(target.copy(pose.target))
     const looking = pose.attack > 0 ? 1 : focus * (1-shock)*living*(1-recoil)
@@ -774,12 +776,12 @@ export async function makeCreature(scene,load) {
       const clear = (1.99-Math.hypot(offset.x,offset.z))*smoothstep(-offset.z,0,.61)
       frame.position.z = Math.max(frame.position.z, clear)
     }
-    frame.scale.x = 1 - .539*narrow
+    frame.scale.x = pose.caughtIn ? 1 : 1 - .539*narrow
     const low = (pose.low || 0) * (1 - grip)*living
     frame.scale.y = 1 - .355*low
     const raised = pose.attack || scent || pose.watch || pose.door?.brace || recoil || stature.tall
     // Around the edge of its cover the pose itself keeps clear of the wood.
-    fit.prepare(pose.lean ? null : pose.space, grip ? 1 : dt, frame.scale.x, raised ? 1 : 0)
+    fit.prepare(pose.lean || pose.caughtIn ? null : pose.space, grip ? 1 : dt, frame.scale.x, raised ? 1 : 0)
     const bound = runMix*(1-.89*narrow)*(1-low)
     const active = gait.update(dt, pose, bound, going, clock, footfall)
     const pin = gait.pin
@@ -940,6 +942,16 @@ export async function makeCreature(scene,load) {
     // true eye centre. Shift the framing before the final acceleration.
     bite.set(0, -.163, -.49).applyMatrix4(mask.matrixWorld)
     bite.lerp(head, 1-smoothstep(pose.attack, .59, .89))
+    if (pose.caughtIn) {
+      const den = pose.caughtIn
+      if (pose.caughtUnder) {
+        // See the mask through the surface first. Follow the closing hand
+        // but keep the broken meniscus in frame, not just the nail tip.
+        bite.lerpVectors(head, gait.contactPoint, .37+.36*smoothstep(pose.transition, .02, .17))
+      } else if (den.kind !== 'closet' && den.kind !== 'reed') {
+        bite.lerpVectors(den.slit, gait.contactPoint, .34+.33*smoothstep(pose.transition, .32, .61))
+      }
+    }
   }
 
   function reset() {
@@ -950,5 +962,5 @@ export async function makeCreature(scene,load) {
   }
   scene.add(root)
   reset()
-  return {root, head, bite, shadows, update, reset}
+  return {root, head, bite, contactPoint: gait.contactPoint, shadows, update, reset}
 }

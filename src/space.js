@@ -33,6 +33,7 @@ export class Space {
   rattles = [];
   lights = [];
   porches = [];
+  decks = [];
   tapes = [];
   loot = [];
   cells = [];

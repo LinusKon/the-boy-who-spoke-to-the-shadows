@@ -167,7 +167,13 @@ function suspended(group) {
     }
     depth=dip;
     silt.visible=!!h&&depth>.075;
-    const age=time-start;
+    const age=view.grip?view.gripAge:time-start;
+    if(view.grip){
+      // Entrained air follows the plunging hand, not the reed pickup.
+      // Even a diver holding his breath without a tube sees the burst.
+      bubbles.position.copy(view.grip);
+      bubbles.position.y=Math.min(waterY-.006,view.grip.y);
+    }
     bubbles.visible=age>=0&&age<1;
     if(silt.visible) {
       silt.material.opacity=.51*smooth(.075,.15,depth);
@@ -181,6 +187,15 @@ function suspended(group) {
     }
     if(!bubbles.visible)return;
     for(let i=0;i<bubbles.count;i++) {
+      if(view.grip){
+        const f=(age-.029-.19*(.5+.5*Math.cos(i*3.1)))*2.1;
+        const s=(.006+.0038*Math.sin(i*5+.7))*smooth(0,.1,f)*smooth(1,.78,f);
+        const a=i*2.4+f,spread=.071+.045*Math.sin(1.9*i)+.119*f;
+        m.makeScale(s,s*(1+.2*Math.cos(i+f*19)),s).setPosition(
+          Math.sin(a)*spread,Math.min(waterY-bubbles.position.y-s,f*.202),Math.cos(a)*spread);
+        bubbles.setMatrixAt(i,m);
+        continue;
+      }
       const f=age*(1.32+.32*Math.sin(i))+.18*Math.cos(i*2.7);
       const s=(.0039+.0028*Math.sin(i*5+.7)+.0017*f*f)*smooth(0,.14,f)*smooth(1,.96,f);
       const spread=.069+f*.056;
@@ -238,6 +253,12 @@ export function reeds(group,mat,hides) {
       stem.position.copy(h.reed);stem.position.y-=length;
       stem.position.lerp(base,lift);
       stem.rotation.set(-tilt,yaw,side*.09*Math.sin(Math.PI*lift),'YXZ');
+      if(view.grip){
+        const jerk=smooth(.035,.13,view.gripAge)-.41*smooth(.18,.43,view.gripAge);
+        stem.rotateZ(-side*.39*jerk);
+        stem.position.addScaledVector(h.right,.043*jerk*side);
+        stem.position.y-=.035*jerk;
+      }
       hand.visible=true;
       fingers[0]=1-smooth(.085,.22,t)+.25*(1-seal)*lift+.035*breathing*(1+breath);
       hand.position.set(side*.089*(1-reach),gripAt-.24*(1-reach),.068*(1-reach)).applyQuaternion(stem.quaternion).add(stem.position);

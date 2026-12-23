@@ -1,4 +1,5 @@
-import {Group,Vector2,Vector3,Quaternion,CylinderGeometry,TorusGeometry,LatheGeometry,MeshStandardMaterial} from 'three';
+import {Group,Vector2,Vector3,Quaternion,CylinderGeometry,TorusGeometry,LatheGeometry,MeshStandardMaterial,DoubleSide} from 'three';
+import {Batch,point,radial,random,tau} from './land/mesh.js';
 import {contactHeight} from './flour.js';
 import {layFooting} from './footing.js';
 import {shingle} from './shingle.js';
@@ -76,11 +77,41 @@ function bottle({put}){
   }
 }
 
+// The meadow lies flat around a noise site. A few pale oat heads above
+// the curled straw distinguish these clumps, even in the flashlight.
+function tussock(){
+  const plant=new Batch(),r=random(3821),group=new Group(),up=point(0,1,0),base=point(0,-.035,0);
+  for(let i=0;i<68;i++){
+    const a=r(0,tau),root=radial(base,a,r(.01,.14)),h=r(.19,.4),d=r(.11,.235);
+    const tint=i%3===0?0xb37b39:i%3===1?0xecc276:0xc99a4e;
+    const start=plant.pos.length/3;
+    for(let j=0;j<3;j++){
+      const t=j/3,w=.014*(1-t*t),y=h*t-.14*t**5;
+      const mid=radial(root,a,t*t*d,y),angle=a+1.57+t*.7;
+      for(let side=-1;side<=1;side+=2)plant.vertex(radial(mid,angle,w*side),up,side,t,tint,.35+.8*t);
+      const v=start+2*j;
+      if(j)plant.quad(v-2,v-1,v+1,v);
+    }
+    plant.vertex(radial(root,a,d,h-.14),up,0,1,tint);
+    plant.index.push(start+4,start+5,start+6);
+  }
+  for(let i=0;i<11;i++){
+    const a=i*2.4,root=radial(base,a,r(.01,.12));
+    const neck=radial(root,a,r(.06,.14),r(.32,.51));
+    const head=radial(neck,a,.035,.065);
+    plant.twig([root,neck,head],[.004,.0028,.002],3,0xce9b54);
+    plant.twig([neck,head,radial(head,a,.043,.053)],[.006,.015,.001],4,0xffdf97,.23);
+  }
+  const mesh=plant.add(group,new MeshStandardMaterial({vertexColors:true,side:DoubleSide,roughness:.95}),false);
+  mesh.geometry.computeVertexNormals();
+  return group;
+}
+
 function ground(space,x,z){return contactHeight(space,x,z,space.ground(x,z));}
 
 export function underfoot(scene,space,build,tins){
   const props=[],stones=[],sticks=Array.from({length:3},(_,i)=>[-1,1].map(side=>limb(build,side,i)));
-  const models={looseChain:build(chain),looseBoard:build(plank),looseGlass:build(bottle)};
+  const models={looseChain:build(chain),looseBoard:build(plank),looseGlass:build(bottle),dryGrass:tussock()};
   models.looseChain.children[0].material=new MeshStandardMaterial({vertexColors:true,roughness:.32,metalness:.48});
   models.looseGlass.children[0].material=new MeshStandardMaterial({vertexColors:true,roughness:.14,metalness:.24});
   const first=space.rattles.length;
@@ -120,6 +151,9 @@ export function underfoot(scene,space,build,tins){
           p.position.set(hit?s*.012:0,hit?-.039:0,hit?-s*.016:0);
           p.rotation.z=hit?s*.112:0;
         }
+      }else if(r.kind==='dryGrass'){
+        const bend=hit&&age<.84?Math.sin(13*age)*Math.exp(-4.6*age):0;
+        piece.scale.y=1-.52*Math.abs(bend);piece.rotation.z=.43*bend;
       }else if(r.kind==='looseTin'){
         const roll=hit&&age<1.7?1.85*Math.sin(12*age)*Math.exp(-2.6*age):0;
         piece.rotation.x=roll;piece.position.z=.051*roll;

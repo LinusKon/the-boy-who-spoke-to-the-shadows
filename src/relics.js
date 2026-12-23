@@ -110,7 +110,7 @@ export function makeRelics(scene,space,materials,model,fisherModel,clues){
     k.update(0,view);
     if(g.gun.box)box.visible=false;
     slide(g.gun,g.time);
-    open(g.gun,g.time);
+    open(g.gun,g.time,box);
     cord(g.gun.copper);
     ribbon(g.gun.key);
   };

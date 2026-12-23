@@ -63,6 +63,16 @@ const lines={
   case:[7.81,'Another lock. '+clues.case],
   copper:[3.42,'A brass fish. Like the one on that case.'],
   double:[3.37,'Two barrels. One for each eye.'],
+  hint_stables:[4.73,'The stables. Dad kept shells there. Maybe I can find his gun.'],
+  hint_box:[4.95,'Behind glass. Where we wash the sheets. I should check the washhouse.'],
+  hint_bird:[3.82,'The white bird on this key… I saw it in the stables.'],
+  hint_fish:[3.53,'A fish on the key. Who used to take the boat out?'],
+  hint_ropes:[4.6,'Two ropes… a seat that rocks. Where did I see that?'],
+  hint_board:[3.75,'Under the last board. Somewhere out over the water.'],
+  hint_birdLock:[3.29,'I have the key. I could get to the washhouse.'],
+  hint_fishLock:[4.04,'That brass fish… I should try the case in the cabin.'],
+  hint_birdOpen:[3.75,'I left the gun in the washhouse. The cabinet’s open.'],
+  hint_fishOpen:[3.37,'The case is open. I left the gun in the cabin.'],
   trip:[2.88,'It fell! Bought me a few seconds.'],
   crash:[2.70,'That won’t hold it long.'],
   gave:[1.84,'It’s getting back up.'],
@@ -79,11 +89,30 @@ const lines={
 };
 const refuge={closet:'closet',hay:'hay',reed:'water',bed:'under',crawl:'under'};
 
+// Same order as the notebook's lead: open lock, matching key, then
+// unsolved inscriptions. Finding a key first doesn't imply seeing its lock.
+function memoryFor(a){
+  if(a.unlocked>=0)return 'hint_birdOpen';
+  if(a.caseAt>=0)return 'hint_fishOpen';
+  if(a.key&&(a.read||a.box))return 'hint_birdLock';
+  if(a.copper)return a.caseRead?'hint_fishLock':'hint_fish';
+  if(a.caseRead)return 'hint_board';
+  if(a.read)return 'hint_ropes';
+  if(a.key)return 'hint_bird';
+  return a.box?'hint_box':'hint_stables';
+}
+const destination={
+  hint_stables:'barn',hint_box:'white',hint_birdLock:'white',
+  hint_birdOpen:'white',hint_fishLock:'mill',hint_fishOpen:'mill'
+};
+
 export class Thoughts {
   said=new Set();
+  get memory(){return this.line?.startsWith('hint_');}
   constructor(game){this.g=game;}
   reset(){
     this.said.clear();this.line=this.next=this.spot=this.sight=this.porch=this.after=null;this.at=this.until=this.check=0;
+    this.recallAt=0;
   }
   interrupt(){
     if(this.line){
@@ -106,12 +135,12 @@ export class Thoughts {
     // The first thing he notices on the pier is his shoes, not a
     // crafting tutorial. With a knife the idea occurs at the bench.
     if(id==='cord'&&(g.bag.knife||g.phase==='sunset'&&g.player.distanceToSquared(start)<15**2))return;
+    if(urgent||this.memory)this.interrupt();
     if(!urgent&&this.busy){
       // A short delay for two items on one table; never replay a backlog
       // of observations about another room in the middle of a chase.
       this.next=id;this.expires=g.time+3.4;return;
     }
-    if(urgent)this.interrupt();
     this.said.add(id);this.line=id;this.next=null;
     this.at=g.time;this.until=g.time+lines[id][0];
     g.emit('thought',null,{id});
@@ -150,8 +179,28 @@ export class Thoughts {
     if(!this.said.has('shelter'))this.once('shelter');
     else if(specific)this.once(specific);
   }
+  remember(h,t,gap){
+    const g=this.g;
+    // Leave room to listen, even through a solid wall. Recheck during
+    // speech: a knock, a tightening search or a reply wins.
+    if(g.gun.taken||h.visible||h.proof||h.blind===g.hidden||h.mode==='hunt'||h.ambush||
+      gap<22**2||g.tension>.19||g.holding||g.gasp||g.under||g.cellTime>=0||
+      t-g.mishear.time<2||t<g.messageUntil||g.replyAt>=0||t<g.replyUntil||
+      t<g.playingUntil||this.next||!this.memory&&this.busy){
+      if(this.memory)this.interrupt();
+      this.recallAt=Math.max(this.recallAt,t+5);
+      return;
+    }
+    if(this.memory||t<this.recallAt||t-g.hideAt<18||g.survived<6||!g.space.quest)return;
+    const id=memoryFor(g.gun),duration=lines[id][0],house=destination[id],p=g.player;
+    if(this.said.has(id)||
+      g.mode!=='endless'&&g.difficulty.night-g.survived<duration+2||
+      house&&g.space.room(p.x,p.y,p.z)?.house===house)return;
+    this.once(id);this.recallAt=t+75;
+  }
   tick(){
     const g=this.g,h=g.hunter,t=g.time;
+    if(this.memory&&(!g.hidden||g.hideAt>this.at||g.phase!=='night'))this.interrupt();
     if(this.line==='letter'&&!g.recognized&&t-this.at>=letter.at(-1)[0]){
       g.recognized=true;
       // A reply on the porch, not a forced camera turn or a spawn. Never
@@ -193,6 +242,7 @@ export class Thoughts {
     if(!this.busy&&!this.said.has('scratched')&&g.atMarks)this.once('scratched');
     if(g.phase==='night'){
       const gap=g.player.distanceToSquared(h.feet);
+      if(g.hidden)this.remember(h,t,gap);
       if(g.hidden&&!h.proof&&g.holding&&gap<63&&!this.said.has('still'))this.once('still',true);
       if(danger&&g.run&&g.speed>4&&h.mode==='hunt'&&gap<28**2){
         if(!this.said.has('run')){this.once('run',true);this.fled=t;}

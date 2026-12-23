@@ -2,18 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Space} from '../src/space.js';
 import {Game} from '../src/game.js';
-import {NIGHT, PREP, facing} from '../src/rules.js';
+import {facing} from '../src/rules.js';
 import {straight} from '../src/navigation.js';
-import {prompt,guide,batteryStatus,collected} from '../src/interface.js';
+import {footprint} from '../src/footing.js';
+import {prompt,guide,batteryStatus,collected,status,lastMistake} from '../src/interface.js';
 import {menuOptions} from '../src/xr-panel.js';
 import {senses,recordRun,times} from '../src/night.js';
 
 const pos=(x,z,y=0)=>({x,y,z});
-function setup(world=()=>{}){
+const difficulties=['easy','normal','hard'];
+function setup(world=()=>{},observe){
   const space=new Space();space.limits={x0:0,z0:0,x1:40,z1:40};
   world(space);
   const heard=[];
-  const g=new Game(space,{reset(){heard.length=0},emit(cue){heard.push(cue)}},()=>.72,{...pos(17,18),yaw:0,pitch:0});
+  const g=new Game(space,{reset(){heard.length=0},emit(cue,point,options){heard.push(cue);observe?.(cue,point,options)}},()=>.72,{...pos(17,18),yaw:0,pitch:0});
   g.begin('story');
   return {g,space,h:g.hunter,heard};
 }
@@ -62,9 +64,9 @@ test('Das tote Telefon lockt erst nach der Antwort, dreimal, an seine eigene Pos
 test('Am Steg ist es still. Wer den Brief verpasst, hört die Warnung kurz vor der Nacht.',()=>{
   const {g,h,heard}=setup();
   assert.ok(!heard.includes('warning'));
-  g.advance(PREP-1);assert.equal(g.phase,'sunset');assert.ok(g.night>.8&&heard.includes('warning'));
+  g.advance(g.difficulty.prep-1);assert.equal(g.phase,'sunset');assert.ok(g.night>.8&&heard.includes('warning'));
   g.advance(1.1);assert.equal(g.phase,'night');assert.notEqual(h.mode,'away');
-  g.begin('explore');g.advance(PREP+5);assert.equal(g.night,0);
+  g.begin('explore');g.advance(g.difficulty.prep+5);assert.equal(g.night,0);
   g.skipEvening();g.advance(9.1);assert.equal(g.phase,'night');
 });
 
@@ -88,7 +90,7 @@ test('Die Schritte beginnen nur beim Hinsehen, nie hinter einer geschlossenen T�
 test('Ein bezeugter Einstieg ist auch bei angehaltenem Atem nicht sicher',()=>{
   const {g,h}=setup(s=>s.hides.push(closet));
   atNight(g,17,9);g.interact();assert.equal(g.hidden,closet);assert.equal(h.proof,closet);
-  g.advance(6,{hold:true});assert.equal(g.phase,'lost');assert.equal(g.wasHidden,true);
+  g.advance(6,{hold:true});assert.equal(g.phase,'lost');assert.equal(g.caughtIn,closet);
   g.begin('story');assert.equal(g.hunter.mode,'away');assert.equal(g.hidden,null);
 });
 
@@ -100,18 +102,52 @@ test('Wenn er den Einstieg nicht sieht, kann er vorbeigehen oder den Jungen atme
   }
 });
 
-test('Ein Lichtblick aus einem Versteck ist sicher, ein langes Licht nur hinter einer Wand',()=>{
+test('Licht durchs Versteck lockt, verrät aber weder die Tür noch ihre Belegung.',()=>{
   for(const closed of [true,false]){
     const {g,h}=setup(s=>{
       s.hides.push(closet);
       if(closed)s.block(15,0,16,19,1.6,16.12);
     });
-    chargedLamp(g);g.interact();atNight(g,17,10);h.dwell=2;
-    g.changeLamp();g.advance(.4,{hold:true});assert.equal(g.peek,0);assert.ok(!h.proof);
-    g.advance(.99,{hold:true,focus:true});
-    assert.equal(h.proof, closed?null:closet);
-    g.emerge();assert.equal(g.peek,0);
+    chargedLamp(g);g.interact();atNight(g,17,6);h.follow(pos(17,2),'roam');h.dwell=5;
+    g.changeLamp();g.advance(.4,{hold:true});assert.ok(g.beam&&!h.proof&&!h.blind);
+    assert.equal(h.mode,closed?'roam':'listen');
+    g.advance(2.3,{hold:true});
+    assert.equal(h.proof,null);assert.ok(h.lastSeen<0);
+    if(!closed)assert.ok(h.feet.distanceTo(closet.entry)<4.5);
+    g.changeLamp();g.emerge();assert.equal(g.beam,0);
   }
+});
+
+test('Dunkler Einstieg, echter Schalter und kein mitgenommener Fokus beim Ausstieg.',()=>{
+  const {g,heard}=setup(s=>s.hides.push(closet));
+  chargedLamp(g);g.advance(.2,{focus:true});assert.ok(g.beam&&g.focus);
+  g.interact();g.advance(.6,{focus:true});
+  assert.ok(!g.beam&&!g.lamp&&!g.focus&&batteryStatus(g));
+  g.cell=6.42;g.changeLamp();g.advance(.8,{focus:true});
+  assert.ok(g.beam>.5&&!g.focus&&!heard.includes('flicker'));
+  assert.ok(Math.abs(g.cell-5.62)<1e-6);
+  g.changeLamp();const charge=g.cell;g.advance(.42,{focus:true});assert.equal(g.cell,charge);
+  g.interact();g.advance(.15,{focus:true});assert.ok(!g.hidden&&!g.beam&&!g.focus);
+  g.advance(.08);g.advance(.7,{focus:true});assert.ok(g.focus&&g.beam);
+  g.changeLamp();g.advance(.14,{focus:true});assert.ok(!g.focus&&!g.lamp);
+  g.interact();g.changeLamp();g.interact();assert.ok(g.lamp&&g.beam);
+});
+
+test('Im Dunkeln wechselt B nur die Zelle, F schaltet nach dem Wechsel ein. Im Schilf taucht F.',()=>{
+  const {g,heard}=setup(s=>s.hides.push(closet));
+  g.hasLamp=true;g.cells=2;g.interact();g.changeCell();g.advance(4.8);
+  assert.ok(!g.beam&&!g.lamp&&g.cell&&g.cells===1);
+  g.cell=.1;g.changeLamp();g.advance(.2);assert.ok(!g.lamp&&!g.cell);
+  for(const [vr,sticks,key] of [[false,false,'F'],[true,false,'B'],[true,true,'Right stick click']])
+    assert.equal(guide(g,vr,sticks),`${key}   Change battery`);
+  g.changeLamp();g.advance(1);g.changeLamp();g.advance(3.8);
+  assert.ok(g.beam&&g.lamp&&!g.cells);
+  g.emerge();g.hide({...closet,kind:'reed'});assert.equal(batteryStatus(g),'');
+  g.changeLamp();g.advance(.7,{focus:true});
+  assert.ok(g.under&&!g.beam&&!g.lamp&&heard.includes('dive'));
+  for(const [vr,sticks,key] of [[false,false,'F'],[true,false,'B'],[true,true,'Right stick click']])
+    assert.deepEqual(prompt(g,vr,sticks)[0],[key,'Surface']);
+  g.changeLamp();g.advance(.8,{focus:true});assert.ok(!g.under&&!g.beam);
 });
 
 test('Ohne Rohr zwingt Luftnot zur Oberfläche. Mit Rohr kann man unter Wasser bleiben.',()=>{
@@ -127,6 +163,102 @@ test('Ohne Rohr zwingt Luftnot zur Oberfläche. Mit Rohr kann man unter Wasser b
   g.advance(18);assert.ok(g.under&&g.air>.9);
   g.changeLamp();g.advance(1);assert.ok(g.eye.y>-.62&&g.tube);
   g.interact(true);assert.equal(g.player.z,24);assert.ok(!g.hidden&&!g.tube&&!g.under);
+});
+
+test('Ein- und Ausstieg markieren nur den Ort. Material, Wände, Ducken und Schwierigkeit zählen.',()=>{
+  const cases=[['closet',5.5,false,false,true],['closet',5.5,true,false,false],['closet',5.5,false,true,false],
+    ['closet',4,false,true,true],['bed',5.5,false,false,false],['hay',5.5,false,false,true],
+    ['crawl',7,false,false,false],['screen',7,false,false,true],['reed',11,false,false,true]];
+  for(const level of difficulties)for(const enter of [true,false])for(const [kind,dist,crouch,wall,audible] of cases){
+    const den={...closet,kind};
+    const {g,h,heard,space}=setup(s=>s.hides.push(den));g.begin('story',level);
+    if(!enter)g.hide(den);
+    g.advance(.1,{crouch});
+    const gap=dist*g.difficulty.hearing;
+    if(wall)space.block(16,0,18-gap/2,18,2.1,18-gap/2+.08);
+    atNight(g,17,18-gap);h.yaw=0;h.setMuzzle();h.follow(h.feet,'roam');
+    g.interact();
+    assert.equal(h.mode,audible?'listen':'roam',`${level} ${kind} ${enter?'in':'out'} ${gap}`);
+    assert.equal(h.proof,null);assert.ok(!heard.includes('recognize'));
+    if(audible)assert.equal(h.listenAt.distanceTo(den.entry),0);
+  }
+});
+
+test('Ein zweiter Laut an derselben Öffnung ist kein fortlaufender Köder.',()=>{
+  const {g,h,heard}=setup(s=>s.hides.push(closet));
+  atNight(g,17,10);h.yaw=0;h.setMuzzle();g.interact();
+  assert.equal(h.blind,closet);const entry=h.lastSound;
+  g.advance(.25,{hold:true});g.interact();
+  assert.ok(h.lastSound>entry&&h.mode==='listen'&&!h.proof&&!heard.includes('recognize'));
+});
+
+test('Nach einem beobachteten Einstieg gibt der Junge am zweiten Ausgang keine Entwarnung.',()=>{
+  for(const witnessed of [false,true]){
+    const den={...closet,kind:'crawl',exit:pos(17,21)};
+    const {g,h}=setup(s=>{s.hides.push(den);s.block(12,0,19,22,3,20);});
+    g.interact();atNight(g,17,11);h.yaw=0;h.follow(h.feet,'roam');h.dwell=12;
+    g.advance(4,{hold:true});assert.ok(g.thoughts.said.has('still'));
+    g.interact();h.yaw=witnessed?Math.PI:0;h.setMuzzle();g.interact();
+    assert.equal(h.proof,witnessed?den:null);
+    g.interact(true);g.advance(2,{crouch:true});
+    assert.equal(g.thoughts.said.has('quiet'),!witnessed);
+  }
+});
+
+test('Den zweiten Ausgang muss es hören oder sehen. Direkt vor der Nase folgt der Griff ohne Vorschrei.',()=>{
+  const den={...closet,kind:'crawl',exit:pos(17,21)};
+  for(const level of difficulties){
+    const {g,h,heard}=setup(s=>{s.hides.push(den);s.block(12,0,19,22,3,20);});
+    g.begin('story',level);atNight(g,17,6);g.interact();assert.equal(h.proof,den);
+    g.advance(.22,{hold:true,crouch:true});g.interact(true);assert.equal(g.player.z,21);
+    g.advance(3,{forward:-1,crouch:true});
+    assert.ok(g.phase==='night'&&!h.proof&&!h.visible&&h.target.z<19&&g.player.z>24);
+    g.begin('story',level);g.interact();atNight(g,17,16.7);g.interact();
+    g.advance(.08);assert.ok(g.phase==='caught'&&!g.caughtIn&&!heard.includes('recognize'));
+    assert.match(lastMistake(g),/came out/);
+  }
+});
+
+test('Patrouille und blinde Prüfung sind auch ohne Jungen gleich. Atemanhalten schützt vor der Nase.',()=>{
+  const den={...closet,kind:'hay'};
+  for(const level of difficulties)for(const empty of [false,true]){
+    const {g,h,heard}=setup(s=>s.hides.push(den));g.begin('story',level);
+    if(empty){g.player.set(39,0,39);g.yaw=Math.PI;}else g.interact();
+    g.pose(0,{});atNight(g,17,10);h.chooseTrail();
+    assert.equal(h.mode,'roam');assert.equal(h.blind,den);
+    g.advance(10,{hold:true});
+    assert.ok(!h.proof&&g.phase==='night'&&!heard.includes('recognize'));
+    assert.equal(heard.filter(k=>k==='sniff').length,2);
+    if(!empty){
+      g.begin('story',level);g.interact();atNight(g,17,10);h.chooseTrail();g.advance(10);
+      assert.ok(g.caughtIn===den&&!heard.includes('recognize'));
+      assert.match(lastMistake(g),/breathe/);
+    }
+  }
+});
+
+test('Warten und leise Runden lösen auch nach langer Zeit keine unfreiwillige Stimme aus.',()=>{
+  for(const level of difficulties){
+    const {g,h,heard}=setup(s=>s.block(27,0,0,28,6,40));
+    g.begin('story',level);atNight(g,38,2);h.follow(h.feet,'roam');h.dwell=265;
+    g.advance(110);
+    for(let i=0;i<10;i++){g.yaw=i%2?Math.PI:0;g.advance(11,{forward:1,crouch:true});}
+    assert.ok(g.survived>=219&&!h.visible&&h.lastSound<0);
+    assert.ok(!heard.some(cue=>['answer','call','shadow'].includes(cue)));
+  }
+});
+
+test('Im Dunkeln um die Ecke schleichen: keine laufende Ortung, ein Schrei je neuer Sicht.',()=>{
+  for(const level of difficulties){
+    const {g,h,space,heard}=setup();g.begin('story',level);atNight(g,17,1);h.slowUntil=10;
+    const cries=()=>heard.filter(k=>k==='recognize').length;
+    g.advance(1.2);assert.ok(h.visible&&!g.beam);assert.equal(cries(),1);
+    const old=h.lastPlace.clone(),wall=space.block(12,0,14,22,3,14.2);
+    g.advance(1.25,{crouch:true,side:1});
+    assert.ok(!h.visible&&h.lastPlace.equals(old)&&g.player.x>old.x+1.4);assert.equal(cries(),1);
+    wall.enabled=false;g.advance(.85);
+    assert.ok(h.visible&&h.lastPlace.equals(g.player));assert.equal(cries(),2);
+  }
 });
 
 test('Ein Fenster erlaubt Sicht, aber keinen Fang durch Glas',()=>{
@@ -273,7 +405,7 @@ test('Bei Sonnenaufgang lässt sich auch eine gerade gerammte Tür wieder öffne
   g.kits.brace=1;g.build('brace');g.interact();
   atNight(g,17,11);g.thoughts.said.add('asked');g.advance(2.4);
   assert.ok(d.brace.wear>0);
-  g.survived=NIGHT-.01;g.advance(7.12);assert.equal(g.phase,'won');
+  g.survived=g.difficulty.night-.01;g.advance(7.12);assert.equal(g.phase,'won');
   g.exploreDawn();g.interact();assert.ok(d.open);
 });
 
@@ -338,8 +470,8 @@ test('Ohne Taschenlampe helfen weder Ersatzbatterie noch Fokus noch ein Blick au
     assert.equal(g.cells,1);assert.equal(batteryStatus(g),'');
     assert.ok(!menuOptions({game:g,page:'map'}).some(([cmd])=>cmd==='cell'));
     g.interact();g.changeLamp();g.advance(.1,{focus:true});
-    assert.ok(g.hidden&&!g.peek&&!g.beam);
-    assert.doesNotMatch(guide(g),/Glimpse/);
+    assert.ok(g.hidden&&!g.lamp&&!g.beam);
+    assert.equal(batteryStatus(g),'');
   }
 });
 
@@ -455,6 +587,23 @@ test('Die Blechmaus wartet im Licht, rollt von mir fort und lockt von der Wand a
   g.advance(2.6,{forward:-1,crouch:true});
   assert.ok(t.stopped&&t.z>10.2&&t.z<10.52);assert.ok(h.target.distanceTo(t)<.1);
   assert.ok(h.target.distanceTo(g.player)>7);g.advance(3);assert.equal(g.mice.length,0);
+});
+
+test('Waldboden: Antritt, Tempo und Stop steuern dieselben Kontakte und Hörweiten.',()=>{
+  const steps=[];
+  const {g,h}=setup(s=>{s.material=()=>'forest';},(cue,point,info)=>{if(cue==='step')steps.push(info);});
+  const move=(forward,run,crouch)=>{
+    steps.length=0;g.begin('explore');h.feet.set(29,0,18);h.follow(h.feet,'roam');h.setMuzzle();
+    g.advance(.18,{forward,run,crouch});if(forward===1&&run)assert.equal(steps.length,1);
+    g.advance(1.1,{forward,run,crouch});const count=steps.length;
+    assert.ok(count&&steps.every(s=>s.surface==='forest'&&s.crouch===crouch));
+    g.advance(.65);assert.equal(steps.length,count);
+    return {count,heard:h.mode==='listen',speed:steps[0].speed};
+  };
+  const creep=move(1,false,true),walk=move(1,false,false),run=move(1,true,false),stick=move(.2,true,false);
+  assert.ok(creep.count<walk.count&&walk.count<run.count);
+  assert.ok(creep.speed<walk.speed&&walk.speed<run.speed);
+  assert.ok(!creep.heard&&!walk.heard&&run.heard&&!stick.heard);
 });
 
 test('Ein astfreier Schritt bleibt selbst auf Hard ungehört. Treten und stehen löst nur einen Knacks aus.',()=>{
@@ -583,6 +732,69 @@ test('Sprint öffnet Türen und kostet Ausdauer; Schleichen vermeidet den Eimer'
   assert.ok(space.doors[0].open&&g.player.z<15&&g.stamina<1);
 });
 
+// The crouched player is well outside the hunter's sight range. Unless a
+// physical hit or noise reaches it, this animal keeps walking north.
+function lampTrail(level='normal',z=33){
+  const farm=setup(),{g,h}=farm;
+  g.begin('story',level);chargedLamp(g);g.changeLamp();
+  g.player.set(17,0,z);g.pose(0,{});atNight(g,17,6);h.yaw=0;h.setMuzzle();
+  h.follow(pos(17,2),'roam');return farm;
+}
+
+test('Ein Treffer von hinten lockt in eine Richtung, auch mit unabhängig geführter VR-Lampe.',()=>{
+  for(const level of difficulties)for(const cut of ['off','turn']){
+    const {g,h}=lampTrail(level),beam=h.feet.clone().set(0,0,-1);
+    g.yaw=Math.PI/2;g.advance(.12,{crouch:true,lightDir:beam});
+    const mark=h.target.clone();
+    assert.ok(h.mode==='listen'&&!h.visible&&!h.proof&&h.lastSeen<0&&h.lastSound<0);
+    assert.ok(mark.z>h.feet.z+5&&mark.z<g.player.z-5);
+    if(cut==='off')g.changeLamp();
+    g.advance(1.2,{crouch:true,forward:1,lightDir:cut==='off'?beam:undefined});
+    assert.ok(g.player.x<16&&h.feet.z>6&&h.target.equals(mark)&&!h.visible);
+  }
+});
+
+test('Wand, Böschung, gesenkte Lampe und der dunkle Rand des Fokus werfen keine Spur.',()=>{
+  for(const mode of ['wall','bank','corn','away','out','wide','focused','arm']){
+    const {g,h,space}=lampTrail();
+    if(mode==='wall')space.block(13,0,16,21,5,16.2);
+    if(mode==='bank')space.ground=(x,z)=>z>12&&z<14?2:0;
+    if(mode==='corn')space.material=(x,z)=>z>12&&z<19?'corn':'grass';
+    if(mode==='away')g.pitch=-1.2;
+    if(mode==='out')g.cell=5.62;
+    if(mode==='wide'||mode==='focused')g.yaw=.41;
+    if(mode==='arm')space.block(13,0,32.4,21,4,32.5);
+    g.advance(.05,{crouch:true,focus:mode==='focused',lightOffset:mode==='arm'?pos(0,-.8):undefined});
+    assert.equal(h.mode==='listen',mode==='wide',mode);
+    if(mode!=='wide')assert.ok(h.target.z<6&&!h.proof&&!h.visible,mode);
+  }
+});
+
+test('Der Lichtkegel liefert keine Entfernung und löscht keine laufende Jagd.',()=>{
+  const marks=[];
+  for(const z of [23,33]){
+    const {g,h}=lampTrail('hard',z);
+    g.advance(.1,{crouch:true});marks.push(h.target.toArray());
+    h.follow(pos(16,28),'hunt');g.advance(.9,{crouch:true});
+    assert.equal(h.mode,'hunt');assert.equal(h.target.z,28);
+  }
+  assert.deepEqual(marks[0],marks[1]);
+});
+
+test('Ast, Kies und Gras ersetzen die Lichtschätzung nur bei einem hörbaren Fehltritt.',()=>{
+  for(const kind of ['twig','looseStone','dryGrass'])for(const cross of [false,true]){
+    const {g,h,space,heard}=lampTrail('hard',20.4);
+    const patch=footprint(kind,17.1,0,19.88,0);space.rattles.push(patch);
+    g.advance(.08,{crouch:true});assert.equal(h.mode,'listen');
+    const estimate=h.target.clone();
+    g.advance(.5,cross?{crouch:true,forward:1}:{crouch:true,side:-1});
+    if(!cross)g.changeLamp();
+    g.advance(.32,{crouch:true});
+    assert.equal(heard.includes(kind),cross,kind);assert.equal(h.lastSound>=0,cross,kind);
+    assert.ok(h.target.distanceTo(cross?patch:estimate)<.001&&!h.visible&&!h.proof,kind);
+  }
+});
+
 test('Gebündeltes Licht trifft die Augen nur im Kegel und stösst den Schatten zurück',()=>{
   const {g,h}=setup();chargedLamp(g);atNight(g,17,10);g.advance(.21);assert.ok(g.shadow>0);
   g.pitch=-.105;g.advance(.77,{focus:true});assert.ok(h.stun>1);assert.equal(g.shadow,0);assert.ok(g.boost<1);
@@ -615,9 +827,9 @@ test('Ein Blick übers Feld: stehen bleiben, wegsehen, decken oder wirklich flie
     if(reaction==='cover')space.block(12,0,20,22,3,21);
     if(reaction==='torch'){chargedLamp(g);g.changeLamp();g.yaw=Math.PI;}
     g.advance(3.3,{crouch:reaction==='duck'});
-    if(['stare','torch'].includes(reaction)){
+    if(reaction==='stare'){
       assert.equal(h.mode,'hunt');assert.ok(h.feet.z>5&&h.feet.z<g.player.z);
-      assert.ok(heard.includes('grin'));
+      assert.equal(heard.filter(k=>k==='recognize').length,1);
     }else{
       assert.equal(h.feet.z,3);assert.equal(h.gaze,0);assert.ok(!h.visible);
     }
@@ -715,6 +927,36 @@ test('Doppelschuss aus nächster Nähe gewinnt. Kein Doppelfeuer beim selben Tas
   g.begin('story');assert.ok(!a.fisher&&!a.copper&&!a.caseRead&&a.caseAt<0);
 });
 
+test('Auf Hard muss der letzte Schuss den sichtbaren Kopf erreichen, nicht den näheren Körper.',()=>{
+  for(const target of ['body','head','covered','far']){
+    const {g,h,space}=setup(relics),a=g.gun;g.begin('story','hard');
+    take(g,'copper');take(g,'case');g.advance(.86);g.interact();assert.equal(a.reserve,1);
+    take(g,'shells');a.reload();g.advance(3.9);assert.equal(a.reserve,2);
+    atNight(g,17,12);g.yaw=0;g.pitch=-.115;g.pose(0,{});
+    a.fire();assert.equal(a.hits,1);g.advance(.55);
+    // The rendered head is off the resting muzzle axis during recoil.
+    g.face=h.muzzle.clone().set(17.58,1.62,target==='far'?10.4:12.3);
+    if(target!=='body')g.lightDirection.subVectors(g.face,g.lightOrigin).normalize();
+    if(target==='covered')space.block(17.1,1.3,14,18,1.9,14.2);
+    a.fire();assert.equal(a.loaded,0);
+    if(target==='head')assert.equal(g.phase,'slain');
+    else {
+      assert.equal(g.phase,'night');assert.equal(a.hits,1);
+      if(target==='body')assert.match(g.message,/face/);
+      if(target==='far')assert.match(g.message,/Too far/);
+    }
+  }
+});
+
+test('Eine leere Heron verrät kein unentdecktes Waffenschloss.',()=>{
+  const {g}=setup(relics),a=g.gun;
+  take(g,'key');take(g,'cabinet');g.advance(.9);g.interact();take(g,'shells');
+  for(let i=0;i<2;i++){a.reload();g.advance(3);a.fire();}
+  assert.equal(a.reserve+a.loaded,0);
+  a.reload();assert.doesNotMatch(g.message,/cabin/);
+  take(g,'case');a.reload();assert.match(g.message,/cabin/);
+});
+
 test('Kurze Reichweite, zwei separat geladene Waffen, abgebrochenes Nachfüllen ohne verlorene Patrone',()=>{
   const {g,h}=setup(relics),a=g.gun;
   take(g,'shells');take(g,'key');take(g,'cabinet');g.advance(.89);g.interact();
@@ -743,11 +985,11 @@ test('Die gleiche Geräuschspur führt zum selben Spalt, auch wenn das Versteck 
 });
 
 test('Blickkontakt im Spalt. Trotz angehaltenem Atem kommt er herein; nur rechtzeitiges Gegenstossen hilft.',()=>{
-  for(const resist of [false,true]){
+  for(const level of difficulties)for(const resist of [false,true]){
     let opening;
     const door={...closet,slit:pos(17,18.8,1.42),pull(n){opening=n}};
     const {g,h,heard}=setup(s=>s.hides.push(door));
-    g.hide(door);atNight(g,17,9);h.yaw=Math.PI;h.hear(door.entry,31,3);
+    g.begin('story',level);g.hide(door);atNight(g,17,9);h.yaw=Math.PI;h.hear(door.entry,31,3);
     for(let i=0;i<460&&h.pry<0;i++)g.advance(.025,{hold:true});
     assert.equal(h.proof,door);assert.ok(h.pry>0);assert.match(g.thoughts.caption,/It saw me/);
     g.interact();assert.ok(g.hidden); // he's still holding the leaf
@@ -759,7 +1001,7 @@ test('Blickkontakt im Spalt. Trotz angehaltenem Atem kommt er herein; nur rechtz
       g.interact();assert.ok(!g.hidden);assert.match(prompt(g,false)[0][1],/Broken latch/);
       g.yaw=Math.PI;g.advance(1.8,{run:true,forward:1});assert.ok(g.phase==='night'&&h.feet.distanceTo(g.player)>8);
     }else{
-      g.advance(3.7,{hold:true});assert.ok(g.phase==='lost'&&g.wasHidden&&heard.includes('bite'));
+      g.advance(3.7,{hold:true});assert.ok(g.phase==='lost'&&g.caughtIn===door&&heard.includes('bite'));
     }
     assert.equal(opening,1);g.begin('story');assert.equal(opening,0);
     g.interact();assert.equal(g.hidden,door);
@@ -792,6 +1034,28 @@ test('Der gestürzte Körper versperrt den direkten Weg. Seitlich vorbeirennen g
   assert.ok(g.player.z<h.feet.z-1&&h.stun>0);
 });
 
+test('Griff in Deckung: kein Ausstieg, keine Versetzung, Tiefe im Kontaktbild statt Tastenzustand.',()=>{
+  for(const kind of ['closet','bed','crawl','screen','hay','reed'])for(const under of kind==='reed'?[true,false]:[false]){
+    const den={...closet,kind},hits=[];
+    if(kind==='reed')Object.assign(den,{waterY:-.64,eye:pos(17,19,-.545),reed:pos(17,18.5,-.545)});
+    const {g,h,heard}=setup(s=>s.hides.push(den),(cue,point,options)=>{
+      if(cue==='attack'||cue==='bite')hits.push({cue,...options});
+    });
+    g.interact();if(kind==='reed')g.interact();
+    if(under)g.changeLamp();
+    atNight(g,17,16.7);h.witnessed(den);
+    const feet=h.feet.clone();g.advance(kind==='closet'?1.83:1.25,{hold:true});
+    if(kind==='reed')g.changeLamp();
+    g.advance(.04,{hold:true});assert.equal(g.phase,'caught');
+    assert.equal(g.caughtIn,den);assert.equal(g.caughtUnder,under);assert.ok(feet.equals(h.feet));
+    assert.equal(h.yaw,facing(h.feet,g.eye));assert.equal(heard.filter(k=>k==='hide').length,1);
+    const eye=g.eye.clone();g.advance(1.6);
+    assert.ok(g.phase==='lost'&&g.hidden===den&&g.eye.equals(eye));assert.equal(g.tube,kind==='reed');
+    assert.deepEqual(hits,[{cue:'attack',kind,under},{cue:'bite',kind,under}]);
+    g.begin('story');assert.ok(!g.caughtIn&&!g.caughtUnder&&!g.tube&&!g.dip);
+  }
+});
+
 test('Der erste Kontakt ist der Überfall. Ein einziger Biss hält bis zur Niederlage.',()=>{
   const {g,heard}=setup();atNight(g,17,16.7);
   while(g.phase==='night'&&g.survived<1)g.advance(1/60);
@@ -813,7 +1077,7 @@ test('Zwei Nahschüsse, ein echtes Nachladen und ein anderer Morgen. Kein Schlü
   assert.equal(g.phase,'night');assert.equal(a.hits,1);a.fire();assert.ok(heard.includes('click'));
   a.reload();g.advance(2.78);assert.ok(heard.includes('eject'));g.pitch=-.106;g.pose(0,{});a.fire();
   assert.equal(g.phase,'slain');assert.equal(a.reserve,0);g.advance(12);
-  assert.equal(g.phase,'won');assert.equal(h.mode,'dead');assert.ok(g.survived<NIGHT);
+  assert.equal(g.phase,'won');assert.equal(h.mode,'dead');assert.ok(g.survived<g.difficulty.night);
   const exit=h.feet.z;
   g.exploreDawn();g.advance(4,{forward:1,run:true});
   assert.ok(g.player.z<exit-1&&h.mode==='away'&&a.hits===2);
@@ -854,10 +1118,18 @@ test('Die Tür knallt erst beim Aufprall, nie auf den Spieler und bleibt benutzb
 });
 
 test('Das erste Licht rettet den Jungen auch im Versteck; im Endlosmodus gibt es keinen Morgen',()=>{
-  for(const mode of ['story','endless']){
-    const {g}=setup(s=>s.hides.push(closet));g.begin(mode);g.interact();
-    atNight(g,1,2);g.survived=NIGHT-.1;g.advance(.2);
-    if(mode==='endless'){assert.equal(g.phase,'night');assert.ok(g.survived>NIGHT);}
-    else {g.advance(7);assert.equal(g.phase,'won');assert.equal(g.survived,NIGHT);assert.equal(g.hunter.mode,'away');}
+  for(const [level,prep,night] of [['easy',180,300],['normal',120,900],['hard',60,1800]]){
+    const {g}=setup(s=>s.hides.push(closet));
+    g.begin('story',level);
+    assert.equal(status(g)[1],`${prep/60}:00`);
+    g.advance(prep-.5);assert.equal(g.phase,'sunset');
+    g.advance(.5);assert.equal(g.phase,'night');assert.equal(status(g)[1],`${night/60}:00`);
+    for(const mode of ['story','explore','endless']){
+      g.begin(mode,level);g.interact();
+      atNight(g,1,2);g.survived=night-.1;g.advance(.05);assert.equal(g.phase,'night');
+      g.advance(.075);
+      if(mode==='endless'){assert.equal(g.phase,'night');assert.ok(g.survived>night);}
+      else {g.advance(7.1);assert.equal(g.phase,'won');assert.equal(g.survived,night);assert.ok(!g.gun.taken);assert.equal(g.hunter.mode,'away');}
+    }
   }
 });

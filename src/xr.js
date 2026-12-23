@@ -213,7 +213,8 @@ export function makeXR(app,renderer,scene,rig){
         // Do not carry a menu selection or confirmation into the world.
         x=y=0;u.crouch=u.hold=u.run=false;
       }else if(pressed&MENU){scroll=true;app.pause();}
-      if(tracked&&!(held&FOCUS))focusBlocked=false;
+      if(!tracked)focusBlocked=true;
+      else if(!(held&FOCUS))focusBlocked=false;
       u.focus=!focusBlocked&&!!(held&FOCUS);
       if(Math.abs(twist)<.38)snap=false;
       if(Math.abs(stock)<.38)lift=false;
@@ -235,7 +236,7 @@ export function makeXR(app,renderer,scene,rig){
             app.act('use',u.run);
             if(prevHide!==g.hidden){orient();aim(ray);}
           }
-          if(pressed&LIGHT)app.act(g.building?'cancel':'light');
+          if((pressed&LIGHT)&&!(pressed&USE))app.act(g.building?'cancel':'light');
           if(pressed&CALL)app.act('call');
           if(pressed&CAN)app.act('can');
           if(pressed&FLASH)app.act('flash');

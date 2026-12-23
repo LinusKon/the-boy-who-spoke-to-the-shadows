@@ -127,9 +127,9 @@ const lighting=`
 `;
 
 export function grassMaterials(weather) {
-  const hunter=new T.Vector3(),wake=new T.Vector2(),hunterWake=new T.Vector2();
-  const uniforms={eye:weather.eye,time:weather.time,night:weather.night,hunter:{value:hunter},
-    wake:{value:wake},hunterWake:{value:hunterWake},grassRange:{value:1}};
+  const wake=new T.Vector2(),hunter=weather.hunter.value,hunterWake=weather.hunterWake.value;
+  const uniforms={eye:weather.eye,time:weather.time,night:weather.night,hunter:weather.hunter,
+    wake:{value:wake},hunterWake:weather.hunterWake,grassRange:{value:1}};
   const material=new T.MeshLambertMaterial({side:T.DoubleSide});
   const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
   material.onBeforeCompile=shader=>{

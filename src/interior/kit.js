@@ -368,7 +368,8 @@ export class Workshop {
       if (!range && ['ticking','linen','streaks','shade','enamel','reticella'].includes(name)) near.push(mesh);
     }
     this.scene.add(group);
-    if (range||near.length||scanned.length) {
+    // A prop transferred between culled parents has no fixed world bounds.
+    if (range!==Infinity&&(range||near.length||scanned.length)) {
       // Children are frozen meshes: propagate the hinge's world matrix before first cull.
       if (moving) group.updateMatrixWorld(true);
       const b = new T.Box3().setFromObject(group);

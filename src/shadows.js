@@ -22,8 +22,7 @@ function claw(){
   return new T.CanvasTexture(c);
 }
 
-// The boy opens his hand, then drops it. The shadow doesn't. Later in
-// the night it sometimes cups its mouth even before the voice calls.
+// When the boy calls, his shadow holds up its hand a little longer.
 function silhouette(scene,sky,hunter,rope,gear){
   const {body,pose,show}=boyRig(scene,gear);
   const {prepare,refresh}=movingShadows(scene,sky,body,hunter,rope);
@@ -38,9 +37,7 @@ function silhouette(scene,sky,hunter,rope,gear){
     const stride=Math.min(1,g.speed/5.5);
     const t=g.callAt<0?-1:g.time-g.callAt;
     const lift=smooth(.02,.73,t),release=smooth(4.02,3.47,t);
-    const mimic=g.phase==='night'?smooth(4.1,3.36,g.echoIn)*smooth(0,.66,g.echoIn):0;
-    const raise=Math.max(lift*release,mimic);
-    const cup=Math.max(smooth(1.95,2.7,t)*release,mimic*smooth(2.98,2.27,g.echoIn));
+    const raise=lift*release,cup=smooth(1.95,2.7,t)*release;
     const speech=cup*(.52+.32*Math.sin(g.time*18)+.16*Math.sin(g.time*31));
     // Don't put an untracked hand in the headset or over the letter.
     const reach=.51+.38*smooth(.22,.96,g.shoulder);

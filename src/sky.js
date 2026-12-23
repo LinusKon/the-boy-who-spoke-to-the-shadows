@@ -2,6 +2,7 @@ import * as T from 'three';
 import {assetURL} from './assets.js';
 import {smooth, mix, clamp, damp} from './rules.js';
 import {sunLayer,torchLayer} from './sunlight.js';
+import {lampAngle,lampRange} from './cell.js';
 
 const vertexShader=`
 varying vec3 vWorld;
@@ -183,7 +184,7 @@ export async function makeSky(scene,space){
   Object.assign(key.shadow.camera,{left:-47,right:47,top:30,bottom:-18,near:2,far:450});
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.normalBias=.012;key.shadow.bias=-.000059/2;key.shadow.radius=1.15;
-  const torch=new T.SpotLight(0xf7f8ff,0,52,.54,.31,1.28);
+  const torch=new T.SpotLight(0xf7f8ff,0,lampRange,lampAngle(false,0),.31,1.28);
   torch.castShadow=true;torch.shadow.mapSize.set(768,768);torch.map=reflector();
   torch.shadow.autoUpdate=false;torch.shadow.needsUpdate=true;torch.shadow.camera.near=.09;
   torch.shadow.camera.layers.enable(torchLayer);
@@ -261,10 +262,16 @@ export async function makeSky(scene,space){
       // Keep the light *behind* the face-to-eye contact plane for every
       // direction of attack. A world-X offset can enter the creature's
       // nose at impact and turn individual triangles pitch black.
-      const l=lamps[1],a=game.hunter.yaw,x=Math.sin(a),z=Math.cos(a);
+      const l=lamps[1],a=game.caughtIn?game.caughtIn.yaw+Math.PI:game.hunter.yaw,x=Math.sin(a),z=Math.cos(a);
       l.position.set(eye.x-.127*x-.152*z,eye.y-.052,eye.z-.127*z+.152*x);
       l.distance=2.9;l.color.setHex(game.lamp?0xffeddf:0xd7e6ff);
       l.intensity=(.92+.83*(1-smooth(.74,.94,game.attack)))*(1-.46*smooth(.948,1,game.attack));
+      if(game.caughtUnder){
+        // A cold rim coming down through the broken surface. Keep it
+        // off the reed and out of the plunging palm.
+        l.position.set(eye.x-.31*z,eye.y+.35,eye.z+.31*x);
+        l.color.setHex(0xa5daef);l.intensity=.52;
+      }
     }else if(game.cellTime>=0){
       // Only the gloves are close enough to catch this cold return.
       const l=lamps[1];l.position.copy(eye);l.position.y+=.23;l.distance=.94;
@@ -354,8 +361,8 @@ export async function makeSky(scene,space){
       const reach=enabled?throwOf(lightAt,lightAim):8;
       // The pupil closes on a wall at arm's length before it burns out.
       glare=damp(glare,g.hidden?1:Math.min(1,(Math.max(.2,reach)/2.4)**torch.decay),9,dt);
-      torch.intensity=enabled*(g.hidden?4.8*smooth(0,.09,g.peek):glare*(43+119*focus));
-      torch.angle=g.hidden?.424:mix(.595,.328,focus);torch.position.copy(lightAt);
+      torch.intensity=enabled*(g.hidden?4.8:glare*(43+119*focus));
+      torch.angle=lampAngle(g.hidden,focus);torch.position.copy(lightAt);
       torch.target.position.copy(lightAt).addScaledVector(lightAim,12);
       if(enabled)torch.shadow.needsUpdate=true;
       returnLight(dt,indoors,lightAt,lightAim,reach);

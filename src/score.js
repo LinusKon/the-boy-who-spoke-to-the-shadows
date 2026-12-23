@@ -1,4 +1,4 @@
-import {NIGHT, PREP, station, songTime, smooth} from './rules.js';
+import {station, songTime, smooth} from './rules.js';
 
 // Only a shared line of sight builds pressure. A moving hunter behind a
 // wall cannot be tracked by listening to the score. Also sampled by the edit.
@@ -90,12 +90,18 @@ export function makeScore(ctx, buffers, out){
   return {
     update(s,near,hunt){
       const g=s.game;
-      if(g.phase==='sunset'&&songTime(g)<PREP)sundown(s,songTime(g));
-      else end();
+      if(g.phase==='sunset'){
+        // Keep the radio intact. After it cuts out, align the unpitched
+        // song's final chord to nightfall (a quiet interval on Easy).
+        const elapsed=songTime(g),radio=elapsed<station.off;
+        const offset=radio||g.frozen?elapsed:station.end-g.evening;
+        if(offset<station.end&&(radio||offset>=station.off))sundown(s,offset);
+        else end();
+      }else end();
       if(g.phase!=='night'){if(layers.length)stop();return;}
       const t=g.survived;
       const flight=hunt?near*near:0;
-      const floor=.143+.048*smooth(0,NIGHT,t);
+      const floor=.143+.048*smooth(0,g.difficulty.night,t);
       layer(0,'lintel',94,t,(floor+.167*near)*(1-.77*flight),.52);
       layer(1,'wire',16,t,.269*near*(1-.57*flight),near?.34:.43);
       layer(2,'nails',64,t,.59*flight,flight?.114:.218);

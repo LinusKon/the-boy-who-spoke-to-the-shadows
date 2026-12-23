@@ -8,10 +8,12 @@ export function understory(group,field,mat) {
   const r=random(3836),blooms=new Batch(),plants=[];
   const settle=(name,x,z,size,lean=0,sink=.02)=>mat.flora.add(name,point(x,field.surface(x,z)-sink,z),r(0,tau),size,lean);
   // Foundation shrubs round the porch, with an old climbing rose in them.
-  for(const [x,z,h] of [[76.86,70.5,.93],[76.66,71.45,1.07],[76.98,72.59,.69],[76.5,73.3,.53],
-    [76.4,80.94,.93],[76.93,82.09,1.31],[76.4,83.18,.76],[78.07,84.55,.92],[79.52,84.66,.78],
-    [80.61,84.59,1.18],[81.46,84.75,.83],[90.86,84.56,.87],[91.97,84.74,.61],[94.1,84.67,1.14],[95.42,84.6,.72],
-    [96.55,81.42,1.12],[97.13,80.08,.66],[96.49,78.92,1.04],[96.94,77.91,.86]]) {
+  // Leave room for the second root's jitter and the wind-blown tips. The
+  // east stoop runs from z=76.65 to 80.21: flank its steps, not its sill.
+  for(const [x,z,h] of [[75.78,70.5,.93],[75.58,71.45,1.07],[76.04,72.59,.69],[76.2,73.3,.53],
+    [75.73,80.94,.93],[75.36,82.09,1.31],[75.92,83.18,.76],[77.86,85.51,.92],[79.52,85.36,.78],
+    [80.61,85.91,1.18],[81.46,85.48,.83],[89.86,85.54,.87],[90.67,85.28,.61],[95.68,85.79,1.14],[96.72,85.24,.72],
+    [97.95,82.16,1.12],[98.36,81.55,.66],[97.86,74.82,1.04],[98.57,75.39,.86]]) {
     settle(h>.8?'shrub0':'shrub2',x,z,h*.86);settle('shrub2',x+r(-.3,.3),z+r(-.3,.3),h*.9);
     const y=field.surface(x,z);
     for(let j=0;j<3;j++) {

@@ -251,7 +251,7 @@ function door(k,d,rise) {
       });
     }
   }
-  if(!stall) k.box(barn?'oak':'trim',color,w/2,height+.054,0,w+.28,.106,.247);
+  if(!stall) k.box(barn?'oak':'trim',color,w/2,height+.052,0,w+.28,.11,.247);
   if(!barn) {
     mould(k,cornice,'trim',milk,w/2,height+.112,0,w+.35);
     k.detail(()=>{
@@ -470,17 +470,26 @@ export function frame(k,plan,place,upper,rise) {
     k.at(along?0:pos,0,along?pos:0,along?0:-pi/2,()=>{
       const stall=barn&&!outside&&!upper&&((pos===5&&!along)||(along&&pos===6));
       const top=stall?1.51:rise;
-      function segment(a,b,lo,hi,left=0,right=0) {
+      function segment(a,b,lo,hi,left=0,right=0,overDoor=false) {
         if (b-a<.01||hi-lo<.01) return;
         // A boarded lower wall with an open hay-feeding bay above it.
         if(barn&&!upper&&!along&&pos===9&&lo===0&&a<10) {
-          if(b>10) { segment(10,b,lo,hi); b=10; }
+          if(b>10) { segment(10,b,lo,hi,0,right); b=10;right=0; }
           hi=1.13;
-          k.box('oak',pine,(a+b)/2,hi,0,b-a,.094,.201);
-          k.box('oak',dark,(a+b)/2,rise-.237,0,b-a,.166,.173);
         }
+        // Keep the plan opening for movement and sight. Seat every visible
+        // wall layer (including the ends of rails and skirting) inside the
+        // 94 mm jamb, never flush with its exposed inner face.
+        const run=b-a;
+        k.block((a+b)/2,(hi+lo)/2,0,run,hi-lo,wallDepth);
+        if(left<0)a+=.022;
+        if(right<0)b-=.022;
+        if(overDoor)lo+=.022;
         const x=(a+b)/2,y=(hi+lo)/2,w=b-a,h=hi-lo;
-        k.block(x,y,0,w,h,wallDepth);
+        if(barn&&hi===1.13){
+          k.box('oak',pine,x,hi,0,w,.094,.201);
+          k.box('oak',dark,x,rise-.237,0,w,.166,.173);
+        }
         if(barn&&outside&&hi===rise&&h>1){
           // Above reach the rough siding parts in places. Leave real slots
           // in both shadow passes so the shafts end on stalls and bundles.
@@ -525,7 +534,9 @@ export function frame(k,plan,place,upper,rise) {
           k.detail(()=>k.box('trim',hue,x,topRail/2,center,w,topRail,depth));
           k.box('trim',0xebe3d1,x,topRail,center,w,.063,depth+.037);
           k.box('varnish',0x997d62,x,topRail-.05,center,w,.027,depth+.019);
-          const panels=Math.max(1,Math.round(w/.714)),span=w/panels;
+          // Count boards on the plan, then cut to fit. Changing the count
+          // also changes the grain draws before the seeded hay stacks.
+          const panels=Math.max(1,Math.round(run/.714)),span=w/panels;
           for(let j=0;j<panels;j++) {
             const a0=a+span*(j+.5);
             if(span>.08) {
@@ -555,7 +566,7 @@ export function frame(k,plan,place,upper,rise) {
         segment(edge,a,0,top,left,d?-1:1);
         left=d?-1:1;
         const low=d?0:barn?1.16:.8, high=d?(w>=3?rise-.18:d.a.startsWith('box')?top:2.25):2.36;
-        segment(a,a+w,0,low);segment(a,a+w,high,top);
+        segment(a,a+w,0,low);segment(a,a+w,high,top,0,0,!!d);
         k.at(a,0,0,0,()=>{
           if(d) door(k,d,rise);
           else sash(k,w,low,high,out,barn,(a*10+pos)%3!==0);

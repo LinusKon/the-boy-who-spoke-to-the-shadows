@@ -86,7 +86,7 @@ function waterline(uniforms){
 function skin(uniforms) {
   const m=new T.Mesh(new T.CircleGeometry(reach,48),new T.ShaderMaterial({uniforms,side:T.DoubleSide,transparent:true,depthWrite:false,
     vertexShader:`varying vec3 at;void main(){at=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);}`,
-    fragmentShader:`varying vec3 at;uniform vec2 wake;uniform vec3 shaft;uniform bool dock;${sea}
+    fragmentShader:`varying vec3 at;uniform vec2 wake;uniform vec3 shaft,breach;uniform bool dock;${sea}
       vec2 slope(vec2 p){
         vec2 g=vec2(0.);float a=.055,k=5.3;
         for(int i=0;i<6;i++){
@@ -103,6 +103,13 @@ function skin(uniforms) {
         float far=length(at-cameraPosition),h=swash(d);
         if(h>.004)discard;
         vec2 g=slope(at.xz)*(1.-smoothstep(1.4,2.7,far)*.5);
+        float crest=0.;
+        if(breach.z>=0.){
+          vec2 r=at.xz-breach.xy;
+          float dist=length(r),wave=dist-.86*breach.z;
+          crest=exp(-14.*abs(wave))*(1.-smoothstep(.16,.64,breach.z));
+          g+=r/max(.01,dist)*(.28*crest*sin(wave*74.)+.064*sin(53.*dist-time*9.));
+        }
         vec3 n=normalize(vec3(g.x,-1.,g.y));
         float c=clamp(-dot(n,d),0.,1.),inside=1.-1.333*1.333*(1.-c*c);
         vec3 ray=reflect(d,n);
@@ -148,7 +155,16 @@ function skin(uniforms) {
         // Further off only the water in between is left of either.
         float shine=pow(max(0.,dot(ray,sunBelow())),58.);
         col+=mix(vec3(.9,.67,.27),vec3(.25,.46,.64),night)*shine*.54;
-        gl_FragColor=vec4(col,mix(mirror,1.,max(smoothstep(-.09,.03,inside),1.-exp(-2.4*far)))*(1.-smoothstep(-.016,.004,h)));
+        float opacity=mix(mirror,1.,max(smoothstep(-.09,.03,inside),1.-exp(-2.4*far)));
+        if(breach.z>=0.){
+          // The procedural sky normally fills the window. Transmit the
+          // actual rig behind this patch of water; depth still owns the
+          // fingers on this side of the interface, even in the second eye.
+          opacity*=mix(.16,1.,smoothstep(.31,.83,far));
+          col+=vec3(.18,.36,.43)*crest*crest;
+          opacity+=.51*crest;
+        }
+        gl_FragColor=vec4(col,min(1.,opacity)*(1.-smoothstep(-.016,.004,h)));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`}));
@@ -266,7 +282,7 @@ function pads(uniforms,h) {
 
 export function dive(scene,hides,weather) {
   const wake={value:new T.Vector2()},uniforms={time:weather.time,night:{value:0},beam:weather.sun,wake,
-    pulse:{value:0},shaft:{value:point()},dock:{value:false}};
+    pulse:{value:0},shaft:{value:point()},dock:{value:false},breach:{value:point(0,0,-1)}};
   const solid=sunk(uniforms),shared=new T.Group(),line=waterline(uniforms);
   shared.add(murk(uniforms,reach),skin(uniforms),murk(uniforms,1.4,.62),murk(uniforms,.7,.4));
   shared.visible=line.visible=false;
@@ -291,5 +307,10 @@ export function dive(scene,hides,weather) {
     uniforms.pulse.value=pulse;
     uniforms.shaft.value.copy(axis);
     uniforms.dock.value=h.id==='jetty.reed';
+    const breach=uniforms.breach.value;
+    if(view.grip){
+      if(breach.z<0||breach.z>view.gripAge)breach.set(view.grip.x,view.grip.z,0);
+      breach.z=Math.max(0,view.gripAge);
+    }else breach.z=-1;
   };
 }
