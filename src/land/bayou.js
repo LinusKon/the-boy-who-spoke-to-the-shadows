@@ -379,7 +379,7 @@ const shader={
       float face=clamp(dot(V,N),0.,1.);
       vec3 R=reflect(-V,N);
       vec3 sky=mix(vec3(.53,.45,.36),vec3(.22,.32,.44),smoothstep(.04,.6,R.y));
-      sky=mix(sky,vec3(.016,.032,.061),night);
+      sky=mix(sky,vec3(.009,.018,.037),night);
       // At the edge of a stale capture (e.g. during a snap turn) let a broken
       // silhouette and coloured skylight show through instead of stretching a border.
       float horizon=.27+.071*sin(33.*R.x+17.*R.z)+.042*sin(69.*R.z-36.*R.x);
@@ -408,11 +408,11 @@ const shader={
         vec2 streak=vec2((R.x*sun.z-R.z*sun.x)*34.,(R.y-sun.y)*8.);
         float glint=pow(spec,490.)*.46+pow(spec,3550.)*1.82
           +.63*exp(-dot(streak,streak))*smoothstep(.75,.9,spec);
-        water+=glint*mix(vec3(2.,1.25,.58),vec3(.07,.11,.17),night)/alpha;
+        water+=glint*mix(vec3(2.,1.25,.58),vec3(.035,.054,.082),night)/alpha;
         // Windrows of pollen and torn duckweed collect on sheltered margins.
         float driftLine=(1.-openWater)*smoothstep(.54,.76,gust.b);
         float pollen=driftLine*smoothstep(.62,.81,capillary.b);
-        water=mix(water,mix(vec3(.12,.109,.046),vec3(.009,.013,.008),night),pollen);
+        water=mix(water,mix(vec3(.12,.109,.046),vec3(.005,.007,.004),night),pollen);
         alpha=mix(alpha,1.,pollen);
         // The flashlight enters a suspension, not a black mirror. Its patch
         // glows tea-brown below the film and breaks into glints on the ripples.
