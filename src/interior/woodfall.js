@@ -72,12 +72,12 @@ function fibre(batch,x,y,z,dx,dy,dz,r){
   batch.quad(a,d,b,c,bark);
 }
 
-function leafParts(k,root,{w,h,barn,gate,screen,hinges,latch},hits){
+function leafParts(k,root,{w,h,barn,gate,hinges,latch},hits){
   const rand=()=>k.rand(),wood=new Timber(),boards=barn?new Timber(true):wood;
-  const metal=new Timber();
+  const metal=barn?new Timber():null;
   const chips=new Timber(),cuts=new Timber(),parts=[],ends=[],scars=[];
   const stress=new Timber(),hairlines=[];
-  const paint=barn?0xb48457:screen?0xf1e4c7:0xb39970;
+  const paint=barn?0xb48457:0xb39970;
   const frame=new T.Group();root.add(frame);k.scene=frame;
   k.cluster('hardware',0,()=>hinges(k,h,1));
   const handle=k.cluster('lock',0,()=>latch(k,w,1));
@@ -145,44 +145,32 @@ function leafParts(k,root,{w,h,barn,gate,screen,hinges,latch},hits){
   plank(.047,h/2,0,.086,h-.79,.063,paint);
   plank(w-.065,h/2,0,.123,h,.063,paint,0,wood,0,false,true);
   for(const y of [.086,.86,h-.067])plank(w/2,y,0,.131,w-.16,.068,paint,pi/2);
-  if(screen){
-    plank(w/2,.481,0,.052,w-.16,.06,paint,pi/2);
-    // The mesh screen tears away in sections along with its wooden rails.
-    for(let col=0;col<3;col++)for(let row=0;row<4;row++){
-      const x=.12+col*.256,y=.11+row*.496,start=metal.count;
-      for(let u=x+.018;u<x+.256;u+=.032)metal.quad([u,y,0],[u+.002,y,0],[u+.002,y+.496,0],[u,y+.496,0],0x665446);
-      for(let v=y+.023;v<y+.496;v+=.032)metal.quad([x,v,0],[x+.256,v,0],[x+.256,v+.002,0],[x,v+.002,0],0x665446);
-      for(let i=start;i<metal.count;i+=4)metal.idx.push(i+2,i+1,i,i+3,i+2,i);
-      piece(metal,start,x+.128,y+.248,0,.256,.496,.002);
-    }
-  }
+
   if(barn)for(const s of [-1,1]){
     plank(w/2,h/2+.025,.06*s,.082,Math.hypot(w-.188,h-.29),.082,paint,-Math.atan2(w-.188,h-.29));
     for(const y of [.18,h-.18])plank(.25,y,.05*s,.07,.49,.023,0x665446,pi/2,metal);
   }
-  if(!screen){
-    // Recessed panels are solid here: no backing quad to see through the
-    // punched-out strips. The second side of the barn also shares these holes.
-    for(const [lo,hi] of [[.137,.8],[.913,h-.11]]){
-      const cy=(lo+hi)/2,len=hi-lo,impactRow=lo>.9?h>1.5:h<1.5;
-      if(!barn)plank(w/2,cy,0,.067,len,.054,paint);
-      for(const s of [-1,1]){
-        const x=barn?w/2+s*(w-.24)*.25:w*(.5+s*.19),span=barn?(w-.24)*.5:w*.31;
-        const pierced=impactRow&&(!gate||s>0);
-        const slices=pierced?[0,.083,.18,.355,.61,.79,.907,1]:[0,.5,1];
-        const punches=(gate?hits[3].active:s<0)?[0,9,5,3,7,0,0]:[0,0,8,4,6,0,0];
-        for(let j=1;j<slices.length;j++){
-          const a=slices[j-1],b=slices[j],punch=pierced?punches[j-1]:0;
-          const cx=x+span*((a+b)*.5-.5);
-          if(punch){hits[punch].x=cx;hits[punch].width=span*(b-a);}
-          plank(cx,cy,0,span*(b-a),len,barn?.05:.044,barn?0xfbf4dc:paint,0,boards,punch);
-        }
-        if(!barn){
-          plank(x+s*w*.174,cy,0,.046,len,.032,0x705239);
-          for(const t of [-1,1]){
-            plank(x+t*w*.157,cy,0,.014,len,.059,0xb48457);
-            plank(x,cy+t*(len/2-.044),0,.016,span,.059,0xb48457,pi/2);
-          }
+  // Recessed panels are solid here: no backing quad to see through the
+  // punched-out strips. The second side of the barn also shares these holes.
+  for(const [lo,hi] of [[.137,.8],[.913,h-.11]]){
+    const cy=(lo+hi)/2,len=hi-lo,impactRow=lo>.9?h>1.5:h<1.5;
+    if(!barn)plank(w/2,cy,0,.067,len,.054,paint);
+    for(const s of [-1,1]){
+      const x=barn?w/2+s*(w-.24)*.25:w*(.5+s*.19),span=barn?(w-.24)*.5:w*.31;
+      const pierced=impactRow&&(!gate||s>0);
+      const slices=pierced?[0,.083,.18,.355,.61,.79,.907,1]:[0,.5,1];
+      const punches=(gate?hits[3].active:s<0)?[0,9,5,3,7,0,0]:[0,0,8,4,6,0,0];
+      for(let j=1;j<slices.length;j++){
+        const a=slices[j-1],b=slices[j],punch=pierced?punches[j-1]:0;
+        const cx=x+span*((a+b)*.5-.5);
+        if(punch){hits[punch].x=cx;hits[punch].width=span*(b-a);}
+        plank(cx,cy,0,span*(b-a),len,barn?.05:.044,barn?0xfbf4dc:paint,0,boards,punch);
+      }
+      if(!barn){
+        plank(x+s*w*.174,cy,0,.046,len,.032,0x705239);
+        for(const t of [-1,1]){
+          plank(x+t*w*.157,cy,0,.014,len,.059,0xb48457);
+          plank(x,cy+t*(len/2-.044),0,.016,span,.059,0xb48457,pi/2);
         }
       }
     }
@@ -190,7 +178,7 @@ function leafParts(k,root,{w,h,barn,gate,screen,hinges,latch},hits){
   // Append in impact order: one draw range reveals each successive burst.
   for(let hit=1;hit<=last;hit++){
     const final=hit===last,{x,y,radius,width}=hits[hit],z=barn?.025:.022;
-    if(hit<3&&!screen){
+    if(hit<3){
       const centre=hits[hit+2];
       if(hits[hit].active){
         for(const s of [-1,1])crack(stress,rand,centre.x,centre.y,s*.027,s*(centre.radius+.073),z,.015);
@@ -201,19 +189,17 @@ function leafParts(k,root,{w,h,barn,gate,screen,hinges,latch},hits){
       scars[hit]=cuts.idx.length;ends[hit]=chips.idx.length;continue;
     }
     if(!final){
-      if(!screen){
-        for(const s of [-1,1]){
-          const edge=s>0?(h<1.5?.756:h-.17):h<1.5?.178:.975;
-          const base=y+s*(radius+.08),dy=(edge-base)*(.62+rand()*.35);
-          crack(cuts,rand,x,base,(rand()-.5)*.046,dy,z,.01+rand()*.008);
-        }
+      for(const s of [-1,1]){
+        const edge=s>0?(h<1.5?.756:h-.17):h<1.5?.178:.975;
+        const base=y+s*(radius+.08),dy=(edge-base)*(.62+rand()*.35);
+        crack(cuts,rand,x,base,(rand()-.5)*.046,dy,z,.01+rand()*.008);
       }
-      if(screen||hit>=4){
+      if(hit>=4){
         const edge=(hit%2?w-.085:.034)+rand()*.036;
         crack(cuts,rand,edge,.805,.028,(h-.95)*(.33+rand()*.65),.032,.012+rand()*.009);
         crack(cuts,rand,.17+rand()*.19,.819+rand()*.052,w*.49,.017,.034,.013);
       }
-      if(hit>=7&&h>1.5&&!screen)crack(cuts,rand,x,.74,.049,-.49,z,.017);
+      if(hit>=7&&h>1.5)crack(cuts,rand,x,.74,.049,-.49,z,.017);
       scars[hit]=cuts.idx.length;
     }
     const n=final?104:hit<3?9:18;
@@ -227,7 +213,7 @@ function leafParts(k,root,{w,h,barn,gate,screen,hinges,latch},hits){
       fibre(chips,px,py-len/2,0,(rand()-.5)*len*.19,len,(rand()-.5)*r*2,r);
       piece(chips,start,px,py,0,2*r,len,2*r,0,hit);
     }
-    if(!screen&&hit>=3&&!final){
+    if(hit>=3&&!final){
       for(const s of [-1,1])for(const face of [-1,1])for(let i=0;i<6;i++){
         const px=x+(rand()-.5)*width,py=y+s*(radius+.083),len=.073+rand()*.162;
         const start=chips.count,r=.0018+rand()*.0046;
@@ -239,11 +225,11 @@ function leafParts(k,root,{w,h,barn,gate,screen,hinges,latch},hits){
   }
   const mat=k.mats[barn?'timber':'trim'];
   wood.mesh(frame,mat,w,h);if(barn)boards.mesh(frame,k.mats.barn,w,h);
-  if(metal.count)metal.mesh(frame,k.mats.iron,w,h);
+  if(barn)metal.mesh(frame,k.mats.iron,w,h);
   chips.mesh(root,k.mats.trim,w,h);cuts.mesh(root,mat,w,h,false);
-  if(!screen)stress.mesh(root,mat,w,h,false);
+  stress.mesh(root,mat,w,h,false);
   return {parts,frame,handle,show(hit){
-    if(!screen)stress.geometry.setDrawRange(hit===3?hairlines[1]:0,hit<3?hairlines[hit]:hit===3?hairlines[2]-hairlines[1]:0);
+    stress.geometry.setDrawRange(hit===3?hairlines[1]:0,hit<3?hairlines[hit]:hit===3?hairlines[2]-hairlines[1]:0);
     chips.geometry.setDrawRange(0,ends[hit]);cuts.geometry.setDrawRange(0,scars[hit]||0);
   }};
 }
@@ -410,7 +396,7 @@ function motion(k,root,parts,handle,origin,yaw){
 }
 
 export function woodfall({space,mats},{moving,side,initial},leaf){
-  const {w,h,screen,barn,gate}=leaf,root=new T.Group(),intact=moving.children.slice();
+  const {w,h,barn,gate}=leaf,root=new T.Group(),intact=moving.children.slice();
   if(side<0)root.rotation.y=pi;
   moving.add(root);
   const k=new Workshop(root,space,mats),rand=()=>k.rand();
@@ -418,16 +404,16 @@ export function woodfall({space,mats},{moving,side,initial},leaf){
   const yaw=initial+root.rotation.y,normal=Math.round(Math.sin(yaw)+Math.cos(yaw));
   const hits=[];
   for(let i=1;i<=last;i++){
-    const stall=h<1.5,x=screen?(i%2?w-.072:.06):w*(.5+(gate||!(i%2)?1:-1)*(barn?.25:.19));
+    const stall=h<1.5,x=w*(.5+(gate||!(i%2)?1:-1)*(barn?.25:.19));
     const radius=stall?.11:i===3?.289:i===4?.204:i===9?.11:.123+rand()*.083;
-    hits[i]={x:i===last?w/2:x,y:stall?.47:screen?.86:1.32+rand()*.275+(i%2?.064:0),
+    hits[i]={x:i===last?w/2:x,y:stall?.47:1.32+rand()*.275+(i%2?.064:0),
       active:!gate||i===last||(i%2?1:-1)===side,radius,width:i===last?w*.73:.084};
   }
   const {parts,handle,frame,show}=leafParts(k,root,leaf,hits);
   const plume=dust(root,mats,hits,rand),fall=motion(k,root,parts,handle,moving.position,yaw);
   return (door,amount)=>{
     const {brace,broken,impactSide,bystander}=door,hit=broken?last:brace?.blow||0;
-    const original=hit<3||screen&&!broken;
+    const original=hit<3;
     for(const mesh of intact)mesh.visible=original;
     root.visible=!!hit;frame.visible=!original;
     const time=broken?breach+(door.fall??(amount===1?2:.5*amount)):brace?.wear??blows[hit-1]+.3;

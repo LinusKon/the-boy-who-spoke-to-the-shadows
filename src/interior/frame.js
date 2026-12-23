@@ -132,17 +132,12 @@ function flight(k,s,rise) {
   k.space.rattles.push({x:a.x+w/2,y:a.y+step*2.5,z:a.z+d-run*2.5,radius:.57,kind:'board'});
 }
 
-function leaf(k,width,height,side,screen) {
-  const barn=k.house==='barn', color=barn?pine:screen?milk:0xb39970;
+function leaf(k,width,height,side) {
+  const barn=k.house==='barn', color=barn?pine:0xb39970;
   const mid=side*width/2, finish=barn?'oak':'trim';
   for(const i of [.065,width-.065]) k.box(finish,color,side*i,height/2,0,.123,height,.063);
   for(const y of [.086,.86,height-.067]) k.box(finish,color,mid,y,0,width-.16,.131,.068);
-  if (screen) {
-    k.panel('glass',0x677264,mid,height/2,0,width-.21,height-.21);
-    for(let i=.14;i<width-.12;i+=.032) k.box('iron',steel,side*i,height/2,0,.0015,height-.19,.0015);
-    for(let i=.14;i<height-.12;i+=.032) k.box('iron',steel,mid,i,0,width-.18,.0013,.0015);
-    k.box('trim',milk,mid,.481,0,width-.16,.052,.06);
-  } else if(barn) {
+  if(barn) {
     const boards=Math.round((width-.18)/.163),span=(width-.18)/boards;
     k.box('barn',0xbd9874,mid,height/2,0,width-.18,height-.15,.033);
     for(let i=0;i<boards;i++) {
@@ -229,11 +224,11 @@ function hinges(k,height,side) {
 
 function door(k,d,rise) {
   const barn=k.house==='barn', gate=d.width>=3, stall=d.a.startsWith('box');
-  const external=d.b.startsWith('@'), screen=external&&k.house==='farm'&&d.a==='kitchen';
+  const external=d.b.startsWith('@');
   const pivot=external||stall||['bath','linen','bed','child','net','wash'].includes(d.b)||d.a==='bath';
   const height=gate?rise-.18:stall?1.28:2.25;
-  const backDoor=external&&((k.house==='white'&&d.a==='kitchen')||d.a==='net');
-  const open=gate||screen||backDoor||d.b==='net'||d.a==='bath'||d.b==='bed'||d.a==='box1';
+  const backDoor=external&&(d.a==='kitchen'||d.a==='net');
+  const open=gate||backDoor||d.b==='net'||d.a==='bath'||d.b==='bed'||d.a==='box1';
   const id=`${k.house}.${d.a}.${d.b}`;
   const w=d.width, color=barn?pine:milk;
   for(const x of [-.047,w+.047]) {
@@ -278,12 +273,12 @@ function door(k,d,rise) {
   }
   k.box('oak',pine,w/2,.011,0,w,.022,.24);
   if(!pivot) return;
-  const box=k.block(w/2,height/2,0,w,height,.105,!screen);
+  const box=k.block(w/2,height/2,0,w,height,.105,true);
   const parts=[],width=w/(gate?2:1)-.008,h=height-.036;
   // Swing the master bedroom door away from the bedside lamp.
   for(const side of gate?[1,-1]:[d.a==='landing'?-1:1]) {
     k.at(side===1?0:w,.023,0,0,()=>{
-      const moving=k.cluster(id,gate?96:external?70:19,()=>leaf(k,width,h,side,screen),true);
+      const moving=k.cluster(id,gate?96:external?70:19,()=>leaf(k,width,h,side),true);
       parts.push({moving,side,initial:moving.rotation.y});
     });
   }
@@ -292,7 +287,7 @@ function door(k,d,rise) {
     const blow=this.brace?.blow||0, broken=this.broken;
     for(const part of parts) {
       part.moving.rotation.y=part.initial+(broken?0:swing*part.side*amount);
-      if(blow||broken) part.damage??=woodfall(k,part,{w:width,h,barn,screen,gate,hinges,latch:barn?ringPull:latch});
+      if(blow||broken) part.damage??=woodfall(k,part,{w:width,h,barn,gate,hinges,latch:barn?ringPull:latch});
       part.damage?.(this,amount);
     }
   }});
