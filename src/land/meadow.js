@@ -1,7 +1,8 @@
 import * as T from 'three';
 import {Batch,point,radial,random,tau,Sector} from './mesh.js';
 import {cleared,corn,waterY} from './terrain.js';
-import {understory,litter} from './understory.js';
+import {understory} from './understory.js';
+import {Leaves,kinds} from './canopy.js';
 import {Grass,trimGrass} from './grass.js';
 import {cattails,wildflowers} from './herbs.js';
 import {reeds} from './reed.js';
@@ -326,6 +327,19 @@ export function cover(group,space,field,mat) {
   }
   const banks=sedge.add();
   shore.add(banks);
+  // The drowned track through the slough is passable. Tall reeds gather
+  // on the shoulders of the two lobes, away from the crossing itself.
+  const marsh=sedges(group,field,mat,[]),heads=cattails(group,mat,field),rush=random(6255);
+  for(let i=0;i<380;i++) {
+    const x=rush(279,310),z=rush(72,115),y=field.height(x,z);
+    if(y<waterY-.26||y>waterY+.21||Math.abs(z-94-.23*(x-293))<3.7||Math.sin(x*.7+z*.27)<-.11)continue;
+    for(let j=0;j<10;j++){
+      const a=x+rush(-.78,.78),b=z+rush(-.86,.86),h=rush(.63,1.6),angle=rush(0,tau);
+      marsh.tuft(a,b,rush(.42,.82),h,angle,rush(.53,1.07));
+      if(j%4===0)heads.spike(a,b,.75,h,angle,.92);
+    }
+  }
+  banks.push(...marsh.add());heads.add(banks);
   // Picking alleys are empty all the way down. A few intact stretches of each row block
   // sight, but not movement; running across the row still rustles at the feet.
   const matrix=new T.Matrix4(),tint=new T.Color();
@@ -371,6 +385,13 @@ function shelterPaths(space,tiles,paths) {
     const body=space.obstacle(eye.x,eye.y-.03,eye.z,.02,.06);
     paths.push({body,entry,exit});
   }
+  // A brittle shell or bottle shard is a clue, not a blind die roll.
+  // Press down the grass at ground-level noise sites, not on other storeys.
+  for(const {underfoot,x,y,z,line} of space.rattles) {
+    if(!underfoot||Math.abs(y-space.ground(x,z))>.12)continue;
+    const a=.16+(line?Math.abs(line.x)*line.half:0),b=.16+(line?Math.abs(line.z)*line.half:0);
+    paths.push({body:{x0:x-a,x1:x+a,z0:z-b,z1:z+b},tread:true});
+  }
   for(const path of paths) {
     const {body}=path;
     for(const tile of tiles) {
@@ -382,9 +403,9 @@ function shelterPaths(space,tiles,paths) {
 }
 function worn(paths,x,z) {
   let d2=1;
-  for(const {body,entry,exit} of paths) {
+  for(const {body,entry,exit,tread} of paths) {
     const dx=Math.max(0,body.x0-x,x-body.x1),dz=Math.max(0,body.z0-z,z-body.z1);
-    d2=Math.min(d2,dx*dx+dz*dz);
+    d2=Math.min(d2,(dx*dx+dz*dz)*(tread?6.2:1));
     if(entry)d2=Math.min(d2,(x-entry.x)**2+(z-entry.z)**2-.15);
     if(exit)d2=Math.min(d2,(x-exit.x)**2+(z-exit.z)**2-.15);
   }
@@ -398,12 +419,12 @@ export function meadow(group,space,field,mat) {
     const x=r(14,244),z=r(10,165),y=field.height(x,z);
     if(y<waterY||cleared(x,z,2)||corn(x,z)||field.trail(x,z)>.16||field.woods(x,z)<r(.07,.68)) continue;
     const h=r(.57,1.77);
+    const wet=Math.sin(x*.071+2.1*Math.sin(z*.052))*Math.cos(z*.083-x*.021);
     for(let j=0;j<5;j++) {
       const height=h*r(.66,1.25),a=r(0,tau),size=r(.54,.94),lean=r(-.59,.59);
-      const dx=(j-2)*.12*h,X=x+dx*Math.cos(a),Z=z+dx*Math.sin(a);
-      const base=field.surface(X,Z)-.053;
-      if(j===2)mat.crown.add(point(X,base,Z),a,h*.58,height*.77,0,lean*.4);
-      else mat.crown.add(point(X,base,Z),a,h*size,height*.81,3,lean*.42);
+      const dx=(j-2)*.21*h,X=x+dx*Math.cos(a),Z=z+dx*Math.sin(a),at=point(X,field.surface(X,Z)-.03,Z);
+      if(j===2)mat.flora.add(h>1.1?`shrub${i%3}`:wet>0?'palmetto1':'fern0',at,a,.5+.52*height,lean*.2);
+      else if(j%2===0||h>1.3)mat.flora.add(wet>.2&&h>1.2&&j===0?`palmetto${i%3}`:`fern${j%3?0:1}`,at,a,size*(.7+.32*h),lean*.3);
     }
     field.shade(x,z,h,.47);
     if(h>1.26&&i%4===0)space.rattles.push({x,y,z,radius:.6,kind:'branch'});
@@ -425,6 +446,23 @@ export function meadow(group,space,field,mat) {
     }
   }
   stones.add(group,new T.MeshStandardMaterial({map:mat.mud,normalMap:mat.mudNormal,vertexColors:true,roughness:.76}),false);
+  // What the canopy has let go: curled leaves on their edges and tips, now
+  // and then a shed twig. Flat ones are part of the soil already.
+  const at=point(),along=point(),face=point();
+  function shed(floor,x,z,woods,r) {
+    if(r()<.05+.05*woods) {
+      const a=r(0,tau);
+      at.set(x,field.surface(x,z)+.018,z);along.set(Math.cos(a),r(-.02,.05),Math.sin(a));face.set(r(-.3,.3),1,r(-.3,.3));
+      floor.hold(at,kinds.herb).card(`twig${Math.floor(r(0,1.99))}`,at,along,face,r(.7,1.5),{cols:2,rows:2,light:r(.6,.95),
+        sheet:(u,v)=>.05*Math.sin(7*v+3*u)+.12*Math.abs(u)});
+      return;
+    }
+    for(let j=0,n=1+Math.floor(r(0,1.8+8*woods));j<n;j++) {
+      const a=r(0,tau),X=x+r(-.3,.3),Z=z+r(-.3,.3),curl=r(2,9),tilt=r(-.5,.5);
+      at.set(X,field.surface(X,Z)+.012+Math.abs(tilt)*.02,Z);along.set(Math.cos(a),tilt*.5,Math.sin(a));face.set(r(-.6,.6),1,r(-.6,.6));
+      floor.hold(at,kinds.herb).card(`fallen${Math.floor(r(0,3.99))}`,at,along,face,r(.6,1.05),{cols:1,rows:2,light:r(.7,1.35),sheet:(u,v)=>curl*v*v});
+    }
+  }
   const tiles=[],grass=new Grass(),color=new T.Color(),straw=new T.Color(0xaea079);
   const rush=new T.Color(0x5a7643),forest=new T.Color(0x62744c),pasture=new T.Color(0x6e8147);
   const dock=new T.Color(0x58713f),herbs=wildflowers(group,mat,field);
@@ -432,38 +470,45 @@ export function meadow(group,space,field,mat) {
   // blades fill the spaces between these clumps in smaller cells at our feet.
   for(const fine of [false,true]) {
     const side=fine?4:12;
-    for(let z=0;z<176;z+=side)for(let x=0;x<256;x+=side)tiles.push({x,z,side,fine,ready:false});
+    for(let z=0;z<176;z+=side)for(let x=0;x<space.limits.x1+16;x+=side)tiles.push({x,z,side,fine,ready:false});
+  }
+  // A close, short understory between the taller individual blades. Use
+  // its own seed: changing density never moves a stone, a plant or a clue.
+  function runners(tile) {
+    const r=random(39739+tile.x*797+tile.z),samples=866;
+    for(let i=0;i<samples;i++) {
+      const x=tile.x+r(0,tile.side),z=tile.z+r(0,tile.side);
+      const trail=field.trail(x,z),woods=field.woods(x,z);
+      if(trail>.465||cleared(x,z,.28)||corn(x,z))continue;
+      const y=field.surface(x,z);
+      if(y<waterY+.052)continue;
+      const green=Math.sin(x*1.81+.68*Math.cos(z*2.6))*Math.cos(z*1.77+.7*x);
+      if(r()<.07+.065*green+.79*woods+.91*trail)continue;
+      const cover=tile.paths?worn(tile.paths,x,z):1;
+      const height=cover*(.178-.14*trail+.037*green)*r(.69,1.39);
+      if(height<.055)continue;
+      color.copy(y<-.3?rush:woods>.45?forest:pasture).lerp(straw,.19-.13*green+.54*trail);
+      grass.add(x,y,z,-height,r(0,tau),r(.81,1.58),0,color,r(.64,1.11),3.35+5.91*(1-i/samples)**2);
+    }
+    return grass.mesh(group,mat.grass,false,false);
   }
   function seed(tile) {
     const {x:x0,z:z0,side,fine}=tile;
     const r=random((fine?61796:37261)+x0*371+z0);
-    const floor=fine?null:new Batch();
+    const floor=fine?null:new Leaves();
     if(!fine)tile.plants=herbs.seed(tile,worn);
     const samples=fine?282:432;
     for(let i=0;i<samples;i++) {
       const x=x0+r(0,side),z=z0+r(0,side),y=field.surface(x,z);
       if(y<waterY-.083||cleared(x,z,.2))continue;
       const trail=field.trail(x,z),woods=field.woods(x,z),maize=corn(x,z);
-      if(!fine&&!maize&&r()<.025+.13*woods+.12*trail) {
-        const a=r(0,tau),p=point(x,y+.006,z);
-        if(i%4===0) {
-          const l=r(.11,.44),end=radial(p,a,l,.015);
-          end.y=field.surface(end.x,end.z)+.006;
-          floor.twig([p,radial(p,a+.21,.57*l,.013),end],[.013,.008,.003],4,0xb8a375);
-        } else {
-          for(let j=0;j<3;j++){
-            const q=radial(p,r(0,tau),r(0,.21));
-            q.y=field.surface(q.x,q.z)+.005;
-            litter(floor,q,a+r(-1,1),r(.06,.157),j===1?0xffc374:0xda9556);
-          }
-        }
-      }
+      if(!fine&&!maize&&r()<.03+.62*woods+.1*trail)shed(floor,x,z,woods,r);
       if(r()<trail*1.16+woods*.34+(maize?.78:0))continue;
       // Warp two scales of growth together in world space, across cell edges.
       const patch=Math.sin(.41*x+1.62*Math.sin(.34*z))*Math.cos(.55*z+.33*Math.sin(x));
       const breakUp=Math.sin(2.18*z+Math.sin(1.46*x))*Math.cos(x*2.92+z*.56);
       const growth=.54+patch*.31+breakUp*.23;
-      const wet=y<-.31,light=r(.81,1.27)*(1.-woods*.26);
+      const wet=y<-.31,light=r(.76,1.28)*(1.-woods*.32)*(.96-.12*breakUp);
       // Dense tussocks shade out their neighbours. Let the shallow hollows
       // remain short but green and the exposed tops ripen all at once.
       const tillers=.5+.33*Math.sin(.93*x-.46*z+patch)+.17*breakUp;
@@ -472,11 +517,11 @@ export function meadow(group,space,field,mat) {
       const cover=tile.paths?worn(tile.paths,x,z):1;
       if(cover<.075)continue;
       const h=(maize?.28:.22+.69*growth*growth+.16*tillers)*(1.-.81*trail)*(wet?1.28:1.)*cover;
-      const a=r(0,tau),dry=wet?.05:.06+growth*growth*.47+trail*.26;
+      const a=r(0,tau),dry=wet?.05:.057+growth*growth*.36+trail*.43;
       const tint=wet?rush:woods>.53?forest:pasture;
       // Broad dock rosettes and seed spikes share the fine grass batch.
       // Favour damp, broken ground on verges, not the wheel tracks.
-      const rosette=fine&&!maize&&trail<.53&&(breakUp>.17||woods>.58||trail>.21)&&i%3===0;
+      const rosette=fine&&!maize&&trail<.53&&(breakUp>.17||woods>.58||trail>.21)&&i%4===0;
       const rank=1-i/samples;
       const range=fine?4.4+8.6*rank**3:15+24*rank;
       for(let j=0;j<count;j++) {
@@ -484,18 +529,23 @@ export function meadow(group,space,field,mat) {
         const X=x+d*Math.cos(angle),Z=z+d*Math.sin(angle);
         const seedHead=fine&&j===0&&growth>.42&&r()<.17;
         const lean=seedHead?-r(.08,.26):fine?r(.1,.68)+d*3.4:r(.12,.64)+d*1.4;
-        const width=seedHead?r(.004,.007):fine?r(.004,.011):r(.006,.013);
-        const height=seedHead?h*r(1.19,1.56):h*(fine?r(.39,1.13):r(.64,1.36));
+        const width=seedHead?r(.0035,.006):fine?r(.0025,.009):r(.006,.012);
+        const height=seedHead?h*r(1.16,1.78):h*(fine?r(.36,1.16):r(.6,1.32));
         color.copy(tint).lerp(straw,seedHead?1:r()<.1?r(.69,1):r(0,dry));
         const luminance=light*r(.77,1.22);
         if(rosette&&!seedHead) {
           color.lerp(dock,.81);
-          grass.add(X,field.surface(X,Z),Z,.68*height,angle,-width*5.2,.58+lean*.53,color,luminance,range);
+          grass.add(X,field.surface(X,Z),Z,.59*height,angle,-width*5.2,.58+lean*.53,color,luminance,range);
         } else grass.add(X,field.surface(X,Z),Z,height,angle,width,lean,color,luminance,range);
       }
     }
     tile.mesh=grass.mesh(group,mat.grass,fine,!fine);
-    tile.litter=floor?.add(group,mat.bark,false);
+    if(fine)tile.turf=runners(tile);
+    if(floor?.index.length) {
+      tile.litter=new T.Mesh(floor.geometry(),mat.leaf);
+      tile.litter.receiveShadow=true;tile.litter.renderOrder=1;tile.litter.matrixAutoUpdate=false;
+      group.add(tile.litter);
+    }
     tile.ready=true;
   }
   function release(mesh) {
@@ -527,12 +577,14 @@ export function meadow(group,space,field,mat) {
       }
       const d=Math.sqrt(d2)-.6;
       if(tile.mesh)trimGrass(tile.mesh,d/scale);
+      if(tile.turf)trimGrass(tile.turf,d/scale);
       if(tile.litter)tile.litter.visible=d<20*scale;
       if(tile.plants&&d<12)herbs.cells.push(tile.plants);
       if(tile.ready&&d>far+14) {
         release(tile.mesh);
         release(tile.litter);
-        tile.mesh=tile.litter=tile.plants=null;
+        release(tile.turf);
+        tile.mesh=tile.turf=tile.litter=tile.plants=null;
         tile.ready=false;
       }
     }

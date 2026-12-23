@@ -7,14 +7,7 @@ const hingeY=-29,hingeZ=-56;
 const heron={stock,latch,front,brackets,muzzle:-700,centre:110,bore:0,chamber:0};
 
 function stock({loft,box,disk,ring,wire,sweep}){
-  // Curved comb, narrow wrist, rounded pistol heel and layered recoil pad.
-  loft('walnut',[
-    [93,15,-36,8,0x643e30],[96,16,-36,8],[105,17,-38,8],[121,17,-42,5],
-    [137,17,-51,-1],[160,18,-72,-9],[173,18.5,-86,-13],[180,18,-88,-14],
-    [204,17,-82,-15],[212,17,-75,-15],[216,17,-62,-13],[225,17,-56,-8],
-    [240,18,-55,-4],[270,19,-61,-5],[315,20,-76,-10],[385,20,-103,-18],
-    [453,19,-131,-25],[458,18,-131,-26,0x936e58]
-  ],0xffffff,.78);
+  // Layered recoil pad and breech remain independent of the carved stock.
   loft('steel',[[456,18,-131,-26],[459,18,-132,-26,pewter],[461,18,-131,-26,pewter],
     [463,18,-131,-26],[476,18,-130,-27],[480,16,-128,-29],[480.3,0,-78,-78]],0x392a26,.77);
   loft('steel',[[89,17,-36,9],[104,17,-38,8],[105,17.3,-38,8,pewter],[107,17,-38,8]],blue,.56);
@@ -97,10 +90,28 @@ function cartridge({loft,ring,disk},spent=false){
   ring(0,0,-15,10.6,.39,pewter);ring(0,0,-2,11.6,.52,pewter);
   ring(0,0,-.1,9.8,.42,blue);disk(0,0,.25,3.9,.6,caseBlue);disk(0,0,.72,3.3,.35,pewter);
 }
-export function heirloom(mats,pattern=heron){
+// The walnut scans are in metres, front towards -X. Register the wrist
+// with the lock and the heel with the recoil pad before instancing a gun.
+function walnut(scans,single){
+  const name=single?'heron-wood':'fisher-wood';
+  const wood=scans.scans.object(name,scans),[width,height]=scans.scans.box(name);
+  const p=wood.geometry.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const t=p.getX(i)/width+.5;
+    const z=single?90+t*370:81+t*327;
+    const y=single?8-.72*(height-p.getY(i))*1000-12*t:9-.72*(height-p.getY(i))*1000-16*t;
+    const x=single?(.72+.149*t)*(p.getZ(i)*1000-2.3*t):.714*(p.getZ(i)*1000+1.1*t);
+    p.setXYZ(i,z*.001,y*.001,x*.001);
+  }
+  wood.geometry.computeBoundingSphere();wood.rotation.y=-Math.PI/2;
+  wood.castShadow=false;wood.scale.setScalar(1000);
+  return wood;
+}
+
+export function heirloom(mats,scans,pattern=heron){
   const {stock,latch,front,brackets,hammer,muzzle,centre,bore,chamber}=pattern;
   const model=new T.Group(),body=new T.Group(),barrel=new T.Group();
-  body.add(shapes(mats,stock));
+  body.add(shapes(mats,stock),walnut(scans,pattern===heron));
   const lever=shapes(mats,latch);lever.position.z=23;body.add(lever);
   const hammers=[];
   if(hammer){

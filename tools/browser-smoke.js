@@ -34,7 +34,12 @@ try{
   await page.keyboard.up('w');
   await page.keyboard.press('m');
   await page.locator('#atlas').waitFor();
-  assert.equal(await page.locator('button.recipe').count(),7);
+  await page.getByRole('button',{name:'Traps',exact:true}).click();
+  const other=page.locator('button.recipe[aria-pressed="false"]').first();
+  const name=await other.locator('span').innerText();
+  await other.click();
+  assert.equal(await page.locator('.journal .effect h3').innerText(),name);
+  assert.ok(await page.getByText('Make this at the stable workbench.').isVisible());
   await page.keyboard.press('m');
   await page.locator('#hud').waitFor();
   await page.keyboard.press('Escape');

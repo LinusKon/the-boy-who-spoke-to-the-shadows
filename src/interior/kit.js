@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { leafSurface } from './foliage.js';
+import { ScanBatch } from './scans.js';
 
 // Metres per repeat, relief gain and occlusion intensity. ORM is linear on the first UV set.
 const finish = {
@@ -159,7 +160,7 @@ function pile(shader,patina) {
       diffuseColor.rgb*=1.+.27*nap.x+.14*nap.y;`);
 }
 
-export async function materials(surface) {
+export async function materials(surface,scans) {
   const load=(name,srgb=true,channels=4)=>surface(`/interior/${name}.webp`,srgb,true,4,channels);
   const std = opts => new T.MeshStandardMaterial({vertexColors: true, ...opts});
   const basic = opts => new T.MeshBasicMaterial({vertexColors: true, ...opts});
@@ -173,8 +174,9 @@ export async function materials(surface) {
       side: ['linen','ticking','leather','straw'].includes(id) ? T.DoubleSide : T.FrontSide});
   });
   const extras={print:'keepsakes',album:'album',heirloom:'heirloom',reticella:'reticella'};
-  const [streaks,residue,chaff,patina,...maps]=await Promise.all([
-    load('streaks'),load('residue'),load('chaff'),wearMap,...Object.values(extras).map(name=>load(name)),...base
+  const [streaks,residue,chaff,bale,baleN,patina,...maps]=await Promise.all([
+    load('streaks'),load('residue'),load('chaff'),load('stable-bale'),load('stable-bale-n',false),
+    wearMap,...Object.values(extras).map(name=>load(name)),...base
   ]);
   // Same maps on lumber that never saw a brush, and paint that saw forty summers.
   const bare=(id,relief)=>{const m=mats[id].clone();m.normalScale.setScalar(relief);return m;};
@@ -198,6 +200,7 @@ export async function materials(surface) {
   };
   mats.foliage=leafSurface();
   mats.chaff=std({map:chaff,alphaTest:.4,side:T.DoubleSide,roughness:.82});
+  mats.bale=std({map:bale,normalMap:baleN,roughness:.87});
   mats.streaks=std({map:streaks, transparent:true, depthWrite:false, roughness:.76});
   mats.residue=std({map:residue, transparent:true,depthWrite:false,roughness:.87});
   mats.glass = std({transparent:true, opacity:.159, roughness:.13, side:T.DoubleSide, depthWrite:false,
@@ -222,7 +225,9 @@ export async function materials(surface) {
   fade.minFilter = T.LinearMipMapLinearFilter;
   fade.generateMipmaps = fade.needsUpdate = true;
   mats.shade = new T.MeshBasicMaterial({map:fade, transparent:true, depthWrite:false});
-  return mats;
+  Object.assign(mats,scans.materials(patina));
+  // Every workshop that is handed these finishes can set out the scans too.
+  return Object.defineProperty(mats,'scans',{value:scans});
 }
 
 const up = new T.Vector3(0,1,0), p = new T.Vector3(), n = new T.Vector3(), tint = new T.Color();
@@ -284,10 +289,11 @@ export class Workshop {
   lod = [];
   motion = [];
   seed = 2904;
-  constructor(scene, space, mats) {
+  constructor(scene, space, mats, scans=mats.scans) {
     this.scene=scene;
     this.space=space;
     this.mats=mats;
+    this.scans=scans;
   }
   rand() { this.seed=(Math.imul(1664525,this.seed)+1013904223)>>>0; return this.seed/4294967296; }
   // Extra joinery must never change the seeded layout of later hay stacks.
@@ -313,6 +319,17 @@ export class Workshop {
       case 'east':return this.at(room.w-inset,y,along,-Math.PI/2,make);
     }
   }
+  // A photographed thing stands on (x,y,z), its front along +Z, at its own
+  // size. `fit` stretches it into the room of an older piece: width, height, depth.
+  scan(name,x=0,y=0,z=0,yaw=0,{scale=1,fit,rx=0,rz=0,tint=0xffffff}={}) {
+    const id='scan.'+this.scans.size(name);
+    let b=this.batch.get(id);
+    if(!b) this.batch.set(id,b=new ScanBatch(this.scans));
+    if(fit) { const box=this.scans.box(name); n.set(fit[0]/box[0],fit[1]/box[1],fit[2]/box[2]); }
+    else n.setScalar(scale);
+    local.compose(p.set(x,y,z),rot.setFromEuler(euler.set(rx,yaw,rz,'YXZ')),n).premultiply(this.frame);
+    b.add(name,local,tint,this.base);
+  }
   point(x,y,z) { return new T.Vector3(x,y,z).applyMatrix4(this.frame); }
   block(x,y,z,w,h,d,opaque=true) {
     const bounds = new T.Box3(new T.Vector3(x-w/2,y-h/2,z-d/2),new T.Vector3(x+w/2,y+h/2,z+d/2)).applyMatrix4(this.frame);
@@ -331,8 +348,14 @@ export class Workshop {
       this.base=0;
     }
     build();
-    const near=[], outside=id.endsWith('.exterior');
+    const near=[], scanned=[], outside=id.endsWith('.exterior');
     for (const [name,batch] of this.batch) {
+      if(batch.parts) {
+        const pair=batch.meshes(this.mats[name]);
+        scanned.push(pair);
+        for(const mesh of pair) { if(this.house) mesh.renderOrder=-1; group.add(mesh); }
+        continue;
+      }
       const finish=name==='oak'&&(outside||this.house==='barn')?'timber':outside&&name==='trim'?'sash':name;
       const mesh=batch.mesh(this.mats[finish]);
       // Write opaque walls, then furniture, before the forest. Most of
@@ -345,7 +368,7 @@ export class Workshop {
       if (!range && ['ticking','linen','streaks','shade','enamel','reticella'].includes(name)) near.push(mesh);
     }
     this.scene.add(group);
-    if (range||near.length) {
+    if (range||near.length||scanned.length) {
       // Children are frozen meshes: propagate the hinge's world matrix before first cull.
       if (moving) group.updateMatrixWorld(true);
       const b = new T.Box3().setFromObject(group);
@@ -357,7 +380,7 @@ export class Workshop {
         b.min.x=x-reach; b.max.x=x+reach;
         b.min.z=z-reach; b.max.z=z+reach;
       }
-      this.lod.push({group,b,range,near});
+      this.lod.push({group,b,range,near,scanned});
     }
     this.batch=previous;
     this.frame=origin;
@@ -367,8 +390,9 @@ export class Workshop {
   update(dt,view) {
     const {eye,quality}=view;
     const scale=quality==='low'?.72:1;
-    for (const {group,b,range,near} of this.lod) {
+    for (const {group,b,range,near,scanned} of this.lod) {
       const distance = b.distanceToPoint(eye);
+      for(const [close,distant] of scanned) distant.visible=!(close.visible=distance<24*scale);
       if(range) group.visible = distance < range*scale;
       else for(const mesh of near) mesh.visible = distance < 43*scale;
     }

@@ -6,7 +6,10 @@ import {reflectRooms} from './interior/silver.js';
 import {surfaces} from './surfaces.js';
 import {assetURL} from './assets.js';
 import {makeLetter} from './letter.js';
+import {traces} from './land/pigment.js';
 import {makeRefuges} from './refuges.js';
+import {keepsakes} from './land/keepsakes.js';
+import {readShoes} from './land/shoes.js';
 import {makeLandscape} from './landscape.js';
 import {makeCreature} from './creature.js';
 import {makeSound} from './sound.js';
@@ -20,18 +23,25 @@ import {lightField} from './light-field.js';
 import {makeInterface} from './interface.js';
 import {makeInput} from './input.js';
 import {makeXR} from './xr.js';
-import {clamp,damp,deltaYaw,smooth} from './rules.js';
+import {clamp,damp,deltaYaw,levels,recipes,smooth} from './rules.js';
+import {recordRun} from './night.js';
 import {striking} from './traps.js';
 import {makeGun} from './gun-view.js';
 import {finishes} from './armory/finishes.js';
 import {makeRelics} from './relics.js';
+import {readScans} from './interior/scans.js';
 import {clues} from './heron.js';
 
 const stored='altwasser-v1';
 function loadSettings(){
   const defaults={quality:'auto',sensitivity:1,blur:!matchMedia('(prefers-reduced-motion: reduce)').matches,
-    volume:.82,music:.86,best:0,xrHigh:false,snap:30,stickOnly:false};
-  try{return Object.assign(defaults,JSON.parse(localStorage.getItem(stored)));}
+    volume:.82,music:.86,level:'normal',records:{},cues:true,xrHigh:false};
+  try{
+    const settings=Object.assign(defaults,JSON.parse(localStorage.getItem(stored)));
+    if(settings.best)settings.records['endless:normal']??={longest:settings.best};
+    delete settings.best;
+    return settings;
+  }
   catch{return defaults;}
 }
 function persist(settings){
@@ -55,47 +65,73 @@ async function boot(){
   scene.add(buildings,rig);rig.add(camera);camera.rotation.order='YXZ';
   const map=new Image();map.src=assetURL('/weiler.webp');
   const prints={};
-  for(const k of ['title','water','morning','threshold']){
+  for(const k of ['boy','title','water','morning','threshold','marks','rules','rake','corner','reach','wounds','paper']){
     const image=prints[k]=new Image();image.src=assetURL(`/ui/${k}.webp`);
-    if(k==='morning'||k==='threshold')document.body.style.setProperty(`--${k}`,`url("${image.src}")`);
+    document.body.style.setProperty(`--${k}`,`url("${image.src}")`);
   }
   stage.textContent='Loading the rooms and grounds…';
   const texture=surfaces(renderer,f=>{load.value=Math.max(load.value,.64*f);});
-  const [sound,land,houses,creature,sky,letter]=await Promise.all([
-    makeSound(space), makeLandscape(scene,space,texture), makeHouses(buildings,space,texture),
-    makeCreature(scene,texture), makeSky(scene,space), makeLetter(scene,space,texture), map.decode(),
+  const compact=navigator.deviceMemory<=4||/Quest|Android|Mobile/.test(navigator.userAgent);
+  const scanning=readScans(renderer,compact);
+  const [sound,land,houses,creature,sky,letter,stamp,shoes]=await Promise.all([
+    makeSound(space), makeLandscape(scene,space,texture), makeHouses(buildings,space,texture,scanning),
+    makeCreature(scene,texture), makeSky(scene,space), makeLetter(scene,space,texture),
+    texture('/interior/imprint.webp',false,false,8,2),readShoes(),map.decode(),
     ...Object.values(prints).map(image=>image.decode())
   ]);
   load.value=.69;stage.textContent='Lighting the farm…';
   const landmarks=skyline(scene,space,houses.mats);
   makeRefuges(scene,space,{...houses.mats,bark:land.bark,fruit:land.fruit});
+  const grounds=keepsakes(scene,space,houses.mats);
+  shoes(scene,houses.mats.paper.map);
+  space.sights.push({id:'shoes',x:50.303,y:.28,z:91.461,reach:2.6});
   const gear=finishes(houses.mats);
-  const gun=makeGun(scene,space,gear),relics=makeRelics(buildings,space,houses.mats,gun.model,gun.fisherModel,clues);
-  const hold=letter(gear);
-  const game=new Game(space,sound),equipment=makeEquipment(scene,space,gear);
-  const shade=makeShadows(scene,space,sky,creature.root,equipment.rope);
-  reflectRooms(scene,buildings,creature);
+  const gun=makeGun(scene,space,gear,houses.mats),relics=makeRelics(buildings,space,houses.mats,gun.model,gun.fisherModel,clues);
+  const hold=letter(gear),printsOnWood=traces(land.sawn,houses.mats,stamp);
+  const equipment=makeEquipment(scene,space,gear,houses.mats,creature.root),game=new Game(space,sound);
+  houses.mats.scans.releaseMeshes();
+  const shade=makeShadows(scene,space,sky,creature.root,equipment.rope,gear);
+  reflectRooms(scene,buildings);
   const field=lightField(scene,space,creature);
   field.capture(renderer,buildings);
+  const retry=document.getElementById('reconnect'),notice=recovery.querySelector('p'),waiting=notice.textContent;
   canvas.addEventListener('webglcontextlost',()=>{
-    offline=true;app.pause();recovery.hidden=false;
+    offline=true;app.pause();recovery.hidden=false;retry.hidden=true;notice.textContent=waiting;
     document.getElementById('menu').inert=true;
+    // Three installs new buffer caches on restore. Retire the old dispose
+    // listeners now, not when a grass tile or mirror leaves view in the new GL context.
+    scene.traverse(o=>{
+      o.geometry?.dispose();
+      if(o.isInstancedMesh)o.dispose();
+      o.getRenderTarget?.()?.dispose();
+    });
+    grade.dropDesktopTargets();
   });
-  canvas.addEventListener('webglcontextrestored',()=>{
-    field.capture(renderer,buildings);sky.key.shadow.needsUpdate=sky.torch.shadow.needsUpdate=true;previous=null;
-    offline=false;recovery.hidden=true;document.getElementById('menu').inert=false;
-  });
+  async function restore(){
+    retry.hidden=true;notice.textContent=waiting;
+    try{
+      await houses.mats.scans.restore();
+      field.capture(renderer,buildings);shade.prepare(renderer);await grade.prepare();
+      sky.key.shadow.needsUpdate=sky.torch.shadow.needsUpdate=true;previous=null;
+      offline=false;recovery.hidden=true;document.getElementById('menu').inert=false;
+    }catch(error){
+      console.warn(error);retry.hidden=false;
+      notice.textContent='The farm couldn’t be restored. Check your connection and try again to keep playing.';
+    }
+  }
+  canvas.addEventListener('webglcontextrestored',restore);retry.onclick=restore;
   const grade=makeGrade(renderer,scene,camera,sky,field.uniforms);
   renderer.xr.addEventListener('sessionstart',grade.dropDesktopTargets);
   const forward=new T.Vector3(),up=new T.Vector3(),aim=new T.Vector3(),origin=new T.Vector3(),tip=new T.Vector3(),q=new T.Quaternion();
   const sweep=new T.Vector2();const heading=new T.Euler(0,0,0,'YXZ');
-  const view={time:0,night:0,dawn:0,eye:new T.Vector3(),forward,up,buildings,sun:sky.sun,torch:sky.torch,quality:'high',xr:false,hide:null,speed:0};
+  const view={gear,time:0,night:0,dawn:0,eye:new T.Vector3(),forward,up,aim,buildings,sun:sky.sun,torch:sky.torch,quality:'high',xr:false,hide:null,speed:0};
   const dest=[],posture={space},ears={eye:view.eye,forward,up,game};
-  let front=true,shake=0,walking=0,autoLow=false,period=0,frames=0,slow=0,previous=null,menuTime=0;
+  let front=true,shake=0,walking=0,autoTier=compact?1:0,period=0,frames=0,slow=0,previous=null,menuTime=0;
 
-  const app={game,scene,renderer,creature,space,save,map,prints,sky,camera,view,page:'loading',inRun:false,immersive:false,
+  const app={game,scene,renderer,grade,creature,space,save,map,prints,sky,camera,view,page:'loading',inRun:false,immersive:false,
     show(page){
       const prior=this.page;this.page=page;
+      game.bench.open=page==='bench';
       if(page!=='play'){
         input.unlock();if(prior==='play')sound.pause();
       }else{
@@ -107,7 +143,7 @@ async function boot(){
     },
     begin(mode){
       front=false;this.inRun=true;creature.reset();equipment.reset();
-      walking=0;shake=0;sweep.set(0,0);this.show('play');game.begin(mode);xr.reset();
+      walking=0;shake=0;sweep.set(0,0);this.show('play');game.begin(mode,save.level);xr.reset();
     },
     desktop(){
       dest.length=0;
@@ -120,13 +156,30 @@ async function boot(){
       if(key==='volume')sound.volume(value);
       if(key==='music')sound.music(value);
       if(key==='volume'||key==='music')this.menuAudio.sync();
-      if(key==='quality'){autoLow=false;slow=0;resize();}
+      if(key==='quality'){autoTier=compact?1:0;frames=period=slow=0;resize();}
     },
     async command(cmd){
       if(offline)return;
       const page=this.page;
       if(cmd==='title'){
         front=true;this.inRun=false;game.reset('story');creature.reset();equipment.reset();xr.reset();dest.length=0;this.show('title');return;
+      }
+      if(cmd.startsWith('level:')){
+        const choices=Object.keys(levels);
+        this.change('level',cmd==='level:next'?choices[(choices.indexOf(save.level)+1)%choices.length]:cmd.slice(6));
+        this.show(page);return;
+      }
+      if(cmd==='bench'){
+        if(!game.bench.reachable)return;
+        dest.push(page);this.show('bench');
+        if(!game.readVerse){game.readVerse=true;this.menuAudio.verse();}
+        return;
+      }
+      if(cmd.startsWith('work:')){
+        if(page!=='bench')return;
+        if(cmd==='work:read'){this.menuAudio.verse();return;}
+        if(game.bench.command(cmd))this.menuAudio.pack();
+        this.show('bench');return;
       }
       if(cmd==='back'){
         if(page==='title')return;
@@ -146,8 +199,12 @@ async function boot(){
         game.tape=cmd==='nextTape'?tapes[(tapes.indexOf(game.tape)+1)%tapes.length]:cmd.slice(5);
         this.show('map');return;
       }
-      if(cmd.startsWith('make:')||cmd==='listen'||cmd==='record'||cmd==='gun'||cmd==='swap'||cmd==='reload'){
-        this.show('play');this.act(cmd.replace('make:',''));return;
+      if(cmd.startsWith('make:')){
+        const kind=cmd.slice(5);
+        this.show('play');if(kind!==game.building)this.act(kind);return;
+      }
+      if(cmd==='cell'||cmd==='listen'||cmd==='record'||cmd==='gun'||cmd==='swap'||cmd==='reload'){
+        this.show('play');this.act(cmd);return;
       }
       if(cmd==='fullscreen'){
         if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();
@@ -159,29 +216,26 @@ async function boot(){
         // User gesture on the desktop unlocks Web Audio before XR input takes over.
         sound.resume();
         try{await xr.enter();dest.length=0;}
-        catch(error){this.vrError=`Could not start VR (${error.name}). Allow WebXR in your browser and check your headset connection.`;this.show('vr');}
+        catch(error){console.warn(error);if(this.page===page){dest.push(page);this.show('vrError');}}
         finally{this.entering=false;if(this.page!=='play')sound.pause();}
         return;
       }
       if(cmd==='endVR'){dest.length=0;await xr.end();return;}
-      if(cmd==='vr'||cmd==='checkVR'){
-        if(cmd==='vr')dest.push(page);
-        this.show('vr');await xr.check();if(this.page==='vr')this.show('vr');return;
-      }
       if(cmd==='map'&&!['sunset','night','morning'].includes(game.phase))return;
       dest.push(page);this.show(cmd);
     },
     act(action,other){
       if(!['sunset','night','morning'].includes(game.phase))return;
+      if(recipes[action]){game.build(action);return;}
       switch(action){
-        case 'use':game.interact(other);break;
+        case 'use':if(game.interact(other)==='bench')this.command('bench');break;
         case 'light':game.changeLamp();break;
+        case 'cell':game.changeCell();break;
         case 'call':game.call();break;
-        case 'can':case 'flash':case 'snare':case 'flour':case 'brace':case 'drop':case 'lure':game.build(action);break;
         case 'gun':game.gun.toggle();break;
         case 'swap':game.gun.swap();break;
         case 'reload':game.gun.reload();break;
-        case 'fire':game.gun.fire();break;
+        case 'fire':game.gun.fire();nightEnd();break;
         case 'cancel':game.build(null);break;
         case 'listen':game.playTape();break;
         case 'record':game.playTape(true);break;
@@ -190,13 +244,17 @@ async function boot(){
   };
   app.menuAudio=makeMenuAudio(app);
   const xr=makeXR(app,renderer,scene,rig),ui=makeInterface(app),input=makeInput(app,canvas);
+  if(navigator.xr){
+    navigator.xr.addEventListener('devicechange',xr.check);
+    xr.check();
+  }
   sound.volume(save.volume);sound.music(save.music);
 
   function resize(){
     if(renderer.xr.isPresenting)return;
     const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
-    const low=save.quality==='low'||(save.quality==='auto'&&autoLow);
-    const cap=low?840000:save.quality==='auto'?1870000:3500000;
+    const low=save.quality==='low'||(save.quality==='auto'&&autoTier===2);
+    const cap=low?840000:save.quality==='high'?3500000:autoTier?1250000:1870000;
     const scale=Math.min(devicePixelRatio,Math.sqrt(cap/(w*h)),renderer.capabilities.maxTextureSize/Math.max(w,h));
     const W=Math.max(1,Math.round(w*scale)),H=Math.max(1,Math.round(h*scale));
     view.quality=low?'low':'high';
@@ -207,16 +265,24 @@ async function boot(){
   resize();window.addEventListener('resize',resize);
   // Do not drop the render tier on a single decoding/compilation hitch.
   function performanceTier(dt){
-    if(save.quality!=='auto'||autoLow||dt<=0||document.hidden)return;
+    if(save.quality!=='auto'||autoTier===2||dt<=0||document.hidden)return;
     period+=dt;frames++;
     if(period<1.5)return;
-    slow=frames/period<33?slow+1:0;
-    if(slow>=3){autoLow=true;resize();}
+    const rate=frames/period;
+    slow=rate<33?slow+1:0;
+    if(slow>=3){
+      // For a modest shortfall, keep the full canopy, mirrors and lights.
+      // Skip the intermediate step if it would have no effect.
+      autoTier=autoTier||rate<24||canvas.width*canvas.height<=1250000?2:1;
+      slow=0;resize();
+    }
     frames=period=0;
   }
   const fall=(point,limb,speed)=>{
     if(game.time<game.hunter.whiteUntil)equipment.mark(point,limb,game);
-    sound.emit('claw',point,{limb,speed,surface:space.surface(point.x,game.hunter.feet.y,point.z)});
+    if(limb==='HR'&&game.time<game.hunter.bellUntil)sound.emit('bell',point);
+    // It can be silent when it wants to be. That is when to look round.
+    if(!game.hunter.ambush)sound.emit('claw',point,{limb,speed,surface:space.surface(point.x,game.hunter.feet.y,point.z)});
   };
   function actor(dt){
     const h=game.hunter;
@@ -229,9 +295,13 @@ async function boot(){
     posture.caught=caught;posture.pry=h.pry;posture.refuge=posture.pry>=0?h.proof:h.blind;
     posture.trap=h.trap;posture.trapAge=game.time-h.trapAt;posture.trapSide=h.trapSide;
     posture.alert=posture.sniff>=0?.83:h.alert;posture.stunned=smooth(0,.6,h.stun);posture.attack=game.attack;
+    posture.transition=game.transition;
     posture.voice=sound.jaw();posture.low=h.low;posture.xr=view.xr;posture.eye=view.xr?xr.eye:game.eye;
-    posture.target=caught?posture.eye:search||h.mode==='watch'?h.stareAt:h.visible||h.proof?game.eye:null;
+    const lurking=h.mode==='lurk'&&h.ambush;
+    posture.target=caught?posture.eye:search||h.mode==='watch'?h.stareAt:h.visible||h.proof||lurking?game.eye:null;
     posture.watch=!caught&&(h.mode==='watch'||h.peering>0);
+    posture.upright=caught?0:h.upright;posture.lean=lurking&&lurking.amount>0?lurking:null;
+
     posture.door=h.door;posture.strike=striking(h);
     posture.hit=game.time-game.gun.hitAt;posture.death=h.mode==='dead'?posture.hit:-1;
     posture.range=game.eye.distanceTo(h.muzzle);
@@ -247,18 +317,20 @@ async function boot(){
         const active=game.phase==='caught';
         if(active){
           const to=tip.subVectors(creature.bite,game.eye);
-          const track=1-(1-smooth(.34,.65,game.transition))*Math.exp(-12*dt);
-          game.yaw+=track*deltaYaw(game.yaw,Math.atan2(-to.x,-to.z));
-          game.pitch+=track*(Math.atan2(to.y,Math.hypot(to.x,to.z))-game.pitch);
+          game.yaw=Math.atan2(-to.x,-to.z);
+          game.pitch=Math.atan2(to.y,Math.hypot(to.x,to.z));
         }
         walking=damp(walking,Math.min(1,game.speed/7.2),9,dt);
         shake=damp(shake,save.blur&&!game.hidden?walking:0,9,dt);
       }
       const bob=game.bob,ads=game.gun.ads,move=shake*(1-.92*ads);
-      const age=game.time-game.gun.fireAt;
-      const kick=age<.45?.072*smooth(0,.044,age)*Math.exp(-9*age):0;
+      const kick=(save.blur?.136:.102)*game.gun.recoil;
       camera.position.copy(game.eye);camera.position.y+=.042*move*Math.sin(2*bob);
-      camera.rotation.set(game.pitch+.008*move*Math.sin(bob*2)+kick,game.yaw+game.shoulder,Math.cos(bob)*move*.015-.21*kick);
+      const hit=game.phase==='caught'||game.phase==='lost';
+      const t=game.transition,snap=hit?-.12+.29*smooth(.24,.42,t)-.08*smooth(.57,.65,t):0;
+      const recoil=save.blur&&!hit?Math.exp(-5.7*(game.time-game.flinch))*Math.sin((game.time-game.flinch)*21):0;
+      camera.rotation.set(game.pitch+.008*move*Math.sin(bob*2)+kick+.089*recoil,game.yaw+game.shoulder,
+        Math.cos(bob)*move*.015-.21*kick+.073*recoil+snap);
       camera.fov=61+move*5-14*ads;
     }
     camera.updateProjectionMatrix();camera.updateMatrixWorld();
@@ -267,7 +339,7 @@ async function boot(){
 
   function handheld(dt){
     const torch=equipment.torch,armed=game.gun.out&&!game.gun.busy();
-    torch.visible=!armed&&!front&&!game.hidden&&game.phase!=='caught'&&game.phase!=='lost'&&(game.lamp||view.xr&&xr.hasHand);
+    torch.visible=game.hasLamp&&!armed&&!front&&!game.hidden&&game.phase!=='caught'&&game.phase!=='lost'&&(view.xr?xr.hasHand:game.lamp||game.cellTime>=0);
     gun.update(game,view,q,xr);
     if(armed){
       origin.copy(gun.barrelTip);
@@ -290,6 +362,8 @@ async function boot(){
       heading.set(Math.asin(clamp(aim.y,-1,1))+jog*.37+sweep.y*.62-limp*(.16+.048*Math.sin(game.bob)),targetYaw+limp*.055*Math.sin(game.bob),-.17);
       torch.quaternion.setFromEuler(heading);aim.set(0,0,-1).applyQuaternion(torch.quaternion);
     }
+    equipment.handle(game,view,q,xr);
+    if(game.cellTime>=0)aim.set(0,0,-1).applyQuaternion(torch.quaternion);
     origin.copy(torch.position).addScaledVector(aim,.195);
     const f=space.ray(view.eye,origin);
     // Pull the lamp back before it clips through a wall.
@@ -298,10 +372,11 @@ async function boot(){
     sky.update(dt,view,game,origin,aim);
   }
   function nightEnd(){
-    const lost=game.phase==='lost';
-    if(!lost&&game.phase!=='won')return;
-    if(game.mode==='endless'&&game.survived>save.best){save.best=game.survived;persist(save);}
-    app.inRun=false;app.show(lost?'loss':'win');
+    const p=game.phase,done=p==='lost'||p==='won';
+    if(!done&&p!=='slain'&&p!=='caught'&&p!=='dawn')return;
+    // The record is final even if the player leaves during the ending.
+    if(game.result===null){game.result=recordRun(save,game);if(game.result)persist(save);}
+    if(done){app.inRun=false;app.show(p==='lost'?'loss':'win');}
   }
   function renderFrame(now,frame){
     if(offline)return;
@@ -335,6 +410,7 @@ async function boot(){
     view.time=front?menuTime:frozen?game.impactAt:game.time;view.night=game.night;view.dawn=game.dawn;
     view.hide=game.hidden?.id||null;view.speed=game.speed;
     view.tube=game.tube;view.dip=game.dip;view.holding=game.holding;
+    view.flight=game.birdAt<0?0:Math.max(0,view.time-game.birdAt);
     view.hunter=creature.root.visible?game.hunter.feet:null;
     if(view.xr){
       view.eye.copy(xr.eye);q.copy(xr.head);
@@ -345,9 +421,9 @@ async function boot(){
       sweep.y=damp(sweep.y,clamp((game.pitch-oldPitch)*scale,-.027,.027),21,dt);
     }
     forward.set(0,0,-1).applyQuaternion(q); up.set(0,1,0).applyQuaternion(q);
-    view.aspect=camera.aspect;view.fov=camera.fov;
+    if(!view.xr){view.aspect=camera.aspect;view.fov=camera.fov;}
     const worldDt=front?dt:step;
-    equipment.update(game);handheld(worldDt);shade(game);
+    equipment.update(game,view.xr);handheld(worldDt);shade.update(game,view.xr);printsOnWood(game);
     hold(worldDt,view,q,game,view.xr?xr.reader:null);
     // The power fails with the last note. Oil lamps and the torch stay lit.
     const sec=game.evening;
@@ -355,7 +431,7 @@ async function boot(){
     houses.mats.glow.emissiveIntensity=2.8*circuit;
     field.update(view,sky,circuit);
     houses.mats.wick.color.setScalar(18*field.uniforms.lanternPower.value);
-    houses.update(worldDt,view);land.update(worldDt,view);landmarks(view,game);relics(game,view);
+    houses.update(worldDt,view);grounds.update(worldDt,view);land.update(worldDt,view);landmarks(view,game);relics(game,view);
     if(animate){
       const h=game.hunter;
       ears.night=game.night;ears.tension=game.tension;ears.holding=game.holding;ears.exertion=game.exertion;
@@ -368,7 +444,7 @@ async function boot(){
   }
   load.value=.78;stage.textContent='Preparing light and shadows…';
   if(renderer.getContext().isContextLost())throw Error('Graphics interrupted during startup');
-  await grade.prepare();
+  shade.prepare(renderer);await grade.prepare();
   load.value=.95;
   renderFrame(0);
   app.show('title');

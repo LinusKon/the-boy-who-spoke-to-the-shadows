@@ -376,19 +376,20 @@ function aerial(k) {
   });
 }
 
-// The lower clip has pulled out of the old post. The final elbow kicks
-// clear of the footing rather than discharging straight into the planks.
+// Cut off short over the rain barrel. The clip below the cut still holds a
+// stump of rust against the post.
 function rainPipe(k) {
   const grey=0x96816b, seam=0x504337;
   k.at(-2.67,0,4.867,0,()=>{
     k.cyl('iron',seam,-.412,2.437,0,.086,.157,1.36,10);
     k.line('iron',grey,[[-.412,2.45,0],[-.414,2.319,0],[-.315,2.194,0],[-.064,2.042,0],
-      [0,1.925,0],[0,.718,0],[-.053,.18,.065],[-.214,.036,.094],[-.444,-.019,.089]],.064);
-    for(const y of [1.807,1.391,.841]) {
+      [0,1.925,0],[0,1.22,0],[-.035,1.09,0],[-.16,.985,.004],[-.33,.92,.006]],.064);
+    for(const y of [1.807,1.391]) {
       k.cyl('iron',seam,0,y,0,.067,.036,1,8,true);
       k.box('iron',grey,.079,y,0,.093,.031,.135);
     }
-    k.cyl('iron',0x8a5633,-.049,.195,.063,.068,.073,1,8,true);
+    k.cyl('iron',0x8a5633,-.004,1.16,0,.069,.05,1,8,true);
+    k.box('iron',0x7b5236,.079,.79,0,.093,.031,.135);
   });
 }
 

@@ -1,36 +1,58 @@
 import {DoubleSide,Euler,Mesh,MeshStandardMaterial,PlaneGeometry,Quaternion,Vector3} from 'three';
 import {smooth} from './rules.js';
+import {lastLines} from './thoughts.js';
 import {paperHand} from './armory/hands.js';
 
-const leaf=new PlaneGeometry(.306,.394,32,42),p=leaf.attributes.position;
+const leaf=new PlaneGeometry(.3,.4,32,42),p=leaf.attributes.position;
 for(let i=0;i<p.count;i++){
   // The two sharp ridges coincide with the broken fibres in the pigment.
-  const u=p.getX(i)/.153,v=p.getY(i)/.197;
+  const u=p.getX(i)/.15,v=p.getY(i)/.2;
   p.setZ(i,.0025*(Math.abs(u-.047)+Math.abs(v)) + .0023*Math.cos(4*u+v)
     + .002*Math.sin(6*v-u)*u + .009*(u*v)**6);
 }
 leaf.computeVertexNormals();
 
 export async function makeLetter(scene,space,load){
-  const [map,grain]=await Promise.all([load('/interior/letter.webp',true,false,8),load('/interior/letter-grain.webp',false,false,4,2)]);
+  const [map,grain,strip]=await Promise.all([load('/interior/letter.webp',true,false,8),
+    load('/interior/letter-grain.webp',false,false,4,2),load('/interior/letter-bleed.webp',true,false,8)]);
   const page=new MeshStandardMaterial({map,roughnessMap:grain,bumpMap:grain,bumpScale:.00021,
-    side:DoubleSide,alphaTest:.43,emissiveMap:map,emissive:0xffe2be,emissiveIntensity:0});
+    side:DoubleSide,alphaTest:.43,emissive:0xffe2be,emissiveIntensity:0});
   // A little pigment soaks through, rather than a second full-strength
   // copy of the warning printed backwards on the underside.
-  const bend={value:0},spill={value:0};
+  const bend={value:0},spill={value:0},nib={value:0};
   page.onBeforeCompile=shader=>{
     shader.uniforms.bend=bend;shader.uniforms.spill=spill;
+    shader.uniforms.nib=nib;shader.uniforms.strip={value:strip};
     shader.vertexShader='uniform float bend;\n'+shader.vertexShader
       .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
         vec2 freeEdge=position.xy+vec2(.125,.113);
         objectNormal.xy-=2.*bend*freeEdge*vec2(.41,-.22);`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         transformed.z+=bend*dot(freeEdge*freeEdge,vec2(.41,-.22));`);
-    shader.fragmentShader='uniform float spill;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-      if(!gl_FrontFacing)diffuseColor.rgb=mix(vec3(.68,.57,.41),diffuseColor.rgb,.23);`)
+    shader.fragmentShader='uniform float spill,nib;uniform sampler2D strip;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',`#include <map_fragment>
+        vec2 lineUV=(vMapUv*vec2(1200.,1600.)-vec2(96.,16.))/vec2(1024.,320.);
+        float paper=0.,wet=0.;
+        if(all(lessThan(abs(lineUV-.5),vec2(.5)))&&nib<6.){
+          vec4 blank=texture2D(strip,lineUV);
+          float dt=nib-blank.a;
+          paper=1.-smoothstep(-.011,.012,dt);
+          wet=saturate(blank.g-diffuseColor.g)*(1.-paper)*(1.-smoothstep(.46,4.6,dt));
+          diffuseColor.rgb=mix(diffuseColor.rgb,blank.rgb,paper)+vec3(.134,.0004,.001)*wet;
+        }
+        if(!gl_FrontFacing)diffuseColor.rgb=mix(vec3(.68,.57,.41),diffuseColor.rgb,.23);`)
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        normal=normalize(mix(normal,nonPerturbedNormal,paper));
+        roughnessFactor=max(.495,mix(roughnessFactor,.92,paper)-wet*.153);`)
+      // A fresh stroke has a skin of water, not a layer of polished glass.
+      // Avoid a flat white glint that makes the warning vanish as it tilts.
+      .replace('#include <aomap_fragment>',`#include <aomap_fragment>
+        reflectedLight.directSpecular*=.251;
+        reflectedLight.indirectSpecular*=.39;`)
       // The lamp in the other hand grazes the near edge of the sheet.
-      .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-      vec2 beside=vEmissiveMapUv-vec2(1.08,.21);
+      .replace('#include <emissivemap_fragment>',`
+      totalEmissiveRadiance*=diffuseColor.rgb;
+      vec2 beside=vMapUv-vec2(1.08,.21);
       totalEmissiveRadiance+=spill*vec3(1.,.95,.86)*diffuseColor.rgb*exp(-.94*dot(beside,beside));`);
   };
   const note=new Mesh(leaf,page);
@@ -45,14 +67,16 @@ export async function makeLetter(scene,space,load){
   const wrist=new Quaternion(),bias=new Vector3(),corner=new Vector3();
   let lift=0,grip,calibrated=false;
   function hold(dt,view,rotation,g,reader){
+    nib.value=g.writeAt<0?0:(g.time-g.writeAt)/lastLines[1];
     if(!g.reading||!reader||reader.rebase)calibrated=false;
     if(!lift&&!g.reading)return;
     if(g.reading)lift=Math.min(1,lift+dt*1.64);
     else lift=g.readAt<0?0:Math.max(0,lift-dt*2.8);
     const t=smooth(0,1,lift),breath=Math.cos(view.time*2.73);
     const age=g.time-g.readAt;
-    const examine=view.xr?0:smooth(8.9,10.4,age)*smooth(13.9,13.07,age);
-    const startle=view.xr?0:smooth(11.02,11.25,age)*smooth(12.92,11.35,age);
+    // He jerks back as the wet line runs on by itself, then holds it to the light.
+    const examine=view.xr?0:smooth(19.6,20.9,age)*smooth(23.6,22.7,age);
+    const startle=view.xr?0:smooth(15.7,15.95,age)*smooth(17.9,16.2,age);
     if(reader?.grip&&g.reading){
       const {position,orientation}=reader.grip;
       if(!calibrated){

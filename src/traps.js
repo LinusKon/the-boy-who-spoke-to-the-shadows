@@ -8,7 +8,7 @@ const breach=6.36;
 // Use the same clock for both forearms, the leaf and the impact sound.
 export function striking(h){
   const d=h.door,t=d?.brace;
-  if(!d)return 0;
+  if(!d||t?.wear<0)return 0;
   if(!t){
     if(d.broken)return smooth(.27,0,d.fall);
     return h.locked>0?smooth(.165,0,h.locked):smooth(.26,0,-h.locked);
@@ -47,14 +47,22 @@ export function threshold(g,t){
 // the real hinged mesh without opening the collision/sight barrier.
 export function heldShut(g,d,dt){
   const t=d.brace;
-  if(!t)return false;
+  // A boy standing behind the hinge cannot pin the hunter outside forever.
+  if(!t&&(d.open||g.hunter.locked>0||!g.blocksLeaf(d)))return false;
   const b=d.box,p=g.hunter.feet;
   d.bystander=g.player;
   d.impactSide=(b.x1-b.x0<b.z1-b.z0?p.x<d.x:p.z<d.z)?1:-1;
-  t.wear+=dt;
-  if(t.wear>=breach){
+  // The first shut door it can't open, it asks.
+  if(t&&!t.wear&&!g.thoughts.said.has('asked')&&flat(g.player,d)<12&&!g.hunter.visible){
+    g.thoughts.said.add('asked');t.wear=-3.4;
+    g.emit('mimic',{x:d.x,y:d.y+1.3,z:d.z},{line:'inside'});
+    g.note('“Let me in. It’s only me.”',3);g.replyUntil=g.messageUntil;
+  }
+  if(t)t.wear+=dt;
+  if(!t||t.wear>=breach){
     d.broken=d.impactSide;d.fall=0;d.open=true;
-    g.removeTrap(t,true);g.emit('splinter',d);
+    if(t)g.removeTrap(t,true);
+    g.emit('splinter',d);
     g.note('It broke through.',1.85);return false;
   }
   if(t.wear>=blows[t.blow]){

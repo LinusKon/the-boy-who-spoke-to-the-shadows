@@ -1,13 +1,24 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {recordings, smooth, station, songTime} from './rules.js';
+import {smooth,trapKeys} from './rules.js';
+import {settingTins} from './setting-tins.js';
+import {underfoot} from './underfoot.js';
 import {fieldcraft, snag} from './fieldcraft.js';
 import {contactHeight, powder} from './flour.js';
 import {land, strikes} from './tins.js';
 import {mechanisms} from './ambush-art.js';
 import {paint} from './armory/finishes.js';
-import {torchHand} from './armory/hands.js';
+import {makeTorch} from './armory/torch.js';
+import {matter} from './analog/matter.js';
+import {laid} from './analog/cord.js';
+import {whittled} from './analog/timber.js';
+
+import {spoolBand,tin} from './analog/sundries.js';
+import {prints,tapes} from './analog/prints.js';
+import {makeWireless} from './analog/wireless.js';
+import {keepsake} from './analog/cassette.js';
+import {makeRecorder} from './analog/recorder.js';
 
 const HALF=Math.PI/2, TAU=Math.PI*2;
 function sheet(width,height,draw){
@@ -18,8 +29,7 @@ function sheet(width,height,draw){
 }
 
 // One sheet for everything that isn't metal, so that wood, cord and enamel
-// still share a draw. Timber above, scuffed paint, then three-ply twine that
-// wraps along its length.
+// still share a draw. Timber above, scuffed paint, then jute.
 const bay=.9;
 function stock(ctx,rand,oak){
   ctx.drawImage(oak,210,130,966,483,0,0,1024,512);
@@ -28,22 +38,14 @@ function stock(ctx,rand,oak){
     ctx.fillStyle=i%2?'#615b521e':'#fffffe44';
     ctx.fillRect(1024*rand(),512+255*rand(),rand()**10*31+1,1.3);
   }
-  ctx.save();ctx.beginPath();ctx.rect(0,768,1024,256);ctx.clip();
-  ctx.fillStyle='#d6d0c4';ctx.fillRect(0,768,1024,256);
-  const lay=1024/48;
-  function strand(x,y,length,color,width){
-    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
-    ctx.moveTo(x+(y-768)/4,y);ctx.lineTo(x+(y+length-768)/4,y+length);ctx.stroke();
-  }
-  for(let i=-4;i<50;i++)for(const [color,width,shift] of [['#6b5b4766',13,0],['#33271cd9',5,0],['#fffaf09c',4,-9]])
-    strand(i*lay+shift,768,256,color,width);
-  for(let i=0;i<5200;i++)strand(rand()*1100-70,768+rand()*250,12+rand()*50,i%3?'#5a472f3d':'#fffbee6e',.8);
-  ctx.restore();
+  // Plain jute. The lay and its fibres are resolved in the shader.
+  ctx.fillStyle='#d8cdb6';ctx.fillRect(0,768,1024,256);
+  for(let i=0;i<5200;i++){ctx.fillStyle=i%3?'#7d684a22':'#fffbee3a';ctx.fillRect(rand()*1024,768+rand()*256,2+rand()*9,1);}
 }
-function toolbox(finishes){
+function toolbox(finishes,micro){
   const sheet=paint(1024,1024,(ctx,rand)=>stock(ctx,rand,finishes.oak.map.image));
   sheet.wrapS=T.RepeatWrapping;
-  const m=[new T.MeshStandardMaterial({map:sheet,bumpMap:sheet,bumpScale:.0011,vertexColors:true,roughness:.79}),finishes.scrap];
+  const m=[laid(new T.MeshStandardMaterial({map:sheet,bumpMap:sheet,bumpScale:.0011,vertexColors:true,roughness:.79}),micro),finishes.scrap];
   const size=new T.Vector3(),tint=new T.Color(),bright=new T.Color(0xbdb8ab);
   let piece=0;
   // Grain follows the longest side of each stick and closes across the ends.
@@ -97,133 +99,40 @@ function toolbox(finishes){
     const group=new T.Group(); draw({put,box,turn,ring,wire});
     parts.forEach((list,i)=>{
       if(!list.length)return;
-      const mesh=new T.Mesh(mergeGeometries(list),draw===flashlight?finishes.housing:m[i]);
-      mesh.receiveShadow=true;mesh.castShadow=draw!==flashlight;group.add(mesh);
+      const mesh=new T.Mesh(mergeGeometries(list),m[i]);
+      mesh.receiveShadow=true;mesh.castShadow=true;group.add(mesh);
     });
     return group;
   };
 }
 
-const ink=0x282721, steel=0xa9ab9d, brass=0xa38140, linen=0xd0bc8a;
-function tape({box,turn,put}){
-  box(0,.011,0,.193,.022,.128,.006,0x2b2b25);
-  box(0,.022,-.008,.167,.002,.086,0,0x824531);
-  box(0,.023,.003,.113,.002,.032,0,ink);
-  box(0,.024,.045,.127,.005,.031,.003,0x302f2d);
-  for(let side of [-1,1]){
-    const x=side*.043;
-    put(new T.TorusGeometry(.012,.002,5,28),x,.025,.002,linen,0,HALF);
-    turn(x,.025,.002,.009,.009,.003,0x1a1615,1);
-    for(let j=0;j<6;j++)box(x+Math.sin(j*TAU/6)*.009,.027,.002+Math.cos(j*TAU/6)*.009,.003,.001,.003,0,linen);
-    for(let z of [-.053,.053])turn(side*.084,.023,z,.003,.003,.001,steel,1);
+const linen=0xd0bc8a;
+// The ball of twine is a scan. Only its unravelling end and paper band are separate.
+function spool({wire}){
+  const end=TAU*23.1,r=.0722,x=r*Math.sin(end),z=r*Math.cos(end);
+  wire([[x-.012,.0408,z+.0004],[x,.0403,z],[x+.029,.034,z-.001],[.079,.021,.052],[.0885,.0085,.074],[.083,.0031,.098],[.047,.003,.108],[.006,.003,.101],[-.031,.0031,.108],[-.058,.003,.098]],.0028,linen);
+  // Unlaid at the cut, one ply shorter than the others.
+  for(const [dx,dz,dy] of [[-.021,-.006,.004],[-.017,.006,.001],[-.012,-.001,.009]])
+    wire([[-.056,.003,.0985],[-.056+dx*.45,.003+dy*.3,.098+dz*.35],[-.056+dx,.0022+dy,.098+dz]],.0012,0xe0cd9f);
+  for(let i=0;i<9;i++){
+    const a=i*2.4,l=.006+.005*Math.sin(i*5)**2;
+    wire([[-.066,.004,.099],[-.069-l*.5,.005+l*.2*Math.sin(a),.099+l*.3*Math.cos(a)],[-.071-l,.0045+l*.5*Math.abs(Math.sin(a)),.099+l*.7*Math.cos(a)]],.00016,0xd9c597);
   }
-}
-function label(name){
-  const tex=sheet(384,68,ctx=>{
-    ctx.fillStyle='#dac591';ctx.fillRect(0,0,384,68);ctx.fillStyle='#715537';ctx.fillRect(0,56,384,2);
-    ctx.fillStyle='#31291e';ctx.font='italic 40px Georgia,serif';ctx.translate(18,45);ctx.rotate(-.02);ctx.fillText(name,0,0,352);
-  });
-  const sticker=new T.Mesh(new T.PlaneGeometry(.159,.028),new T.MeshStandardMaterial({map:tex}));
-  sticker.rotation.x=-HALF; sticker.position.set(0,.024,-.035);
-  return sticker;
-}
-function deck({box,turn}){
-  box(0,.029,0,.24,.058,.285,.012,0x24211f);
-  box(0,.057,0,.233,.006,.266,.005,0x8e8879,1);
-  box(0,.063,.014,.202,.014,.130,.006,0x323a3c,1);
-  box(0,.07,.009,.16,.002,.056,.003,0x191819);
-  for(const x of [-.048,.048])turn(x,.072,.009,.018,.018,.006,0x7e724e,1);
-  for(let i=0;i<14;i++)box(0,.0603,-.118+i*.004,.141,.001,.002,0,ink);
-  for(let i=-2;i<=2;i++)box(i*.039,.068,.11,.036,i?.019:.006,.034,.002,i===-2?0x94301c:0xdacba6);
-}
-function shortwave(scene,build){
-  const set=build(({box,turn,ring,put})=>{
-    box(0,.097,0,.318,.194,.091,.009,0x392822);
-    box(0,.099,.038,.307,.180,.024,.003,steel,1);
-    box(0,.101,.051,.294,.165,.008,.002,ink);
-    for(const x of [-.118,.118]){
-      box(x,.212,-.006,.011,.055,.012,.002,steel,1);
-    }
-    box(0,.238,-.006,.247,.013,.02,.003,ink);
-    for(const [y,r] of [[.105,.031],[.046,.018]]){
-      turn(.103,y,.060,r,r,.018,ink,0,HALF);
-      ring(.103,y,.067,r,.0017,brass,1,0);
-      turn(.103,y,.07,.86*r,.86*r,.004,steel,1,HALF);
-      box(.104,y+r*.6,.073,.002,r*.37,.001,0,ink);
-    }
-    for(let i=0;i<3;i++){
-      const r=.00364-i*.00089,a=.38,t=.055+i*.11;
-      put(new T.CylinderGeometry(r,r,.113,10),.141+Math.sin(a)*t,.189+Math.cos(a)*t,-.026,steel,1,0,0,-a);
-    }
-  });
-  const grille=sheet(512,320,ctx=>{
-    ctx.fillStyle='#978b75';ctx.fillRect(0,0,512,320);
-    for(let cy=8;cy<314;cy+=8)for(let cx=7+cy%16/2;cx<506;cx+=9){
-      const rim=Math.hypot(cx-256,cy-160)/150;
-      ctx.fillStyle=rim>1?'#463e34':rim>.79?'#2b231b':'#120f0f';
-      ctx.beginPath();ctx.arc(cx,cy,3.55,0,TAU);ctx.fill();
-    }
-  });
-  const label=sheet(864,104,ctx=>{
-    ctx.fillStyle='#443c31';ctx.fillRect(0,0,864,104);
-    ctx.fillStyle='#fff2bb';ctx.font='23px sans-serif';ctx.fillText('FM',22,31);ctx.fillText('MHz',790,31);
-    ctx.fillStyle='#ebdbaa';
-    for(let i=0;i<=100;i++){
-      const x=i*6.5+94;
-      ctx.fillRect(x,39,2,i%10?7:15);
-      if(i%10===0)ctx.fillText(88+i/5,x-15,31);
-    }
-    ctx.fillStyle='#e5a35c';ctx.font='18px sans-serif';ctx.fillText('MW',24,86);
-    for(let i=0;i<10;i++)ctx.fillText(540+120*i,83+i*72,86);
-  });
-  const speaker=new T.Mesh(new T.PlaneGeometry(.194,.115),new T.MeshStandardMaterial({map:grille,bumpMap:grille,bumpScale:.0009,roughness:.53,metalness:.34}));
-  const dial=new T.Mesh(new T.PlaneGeometry(.278,.033),new T.MeshStandardMaterial({map:label,emissiveMap:label,emissive:0xffbc54,roughness:.22}));
-  const cursor=new T.Mesh(new T.PlaneGeometry(.0026,.029),new T.MeshStandardMaterial({color:0xb81d13,emissive:0xff371c}));
-  speaker.position.set(-.043,.082,.056);dial.position.set(0,.161,.056);cursor.position.set(0,.161,.0565);
-  set.add(speaker,dial,cursor);set.position.copy(station);set.rotation.y=1.42;scene.add(set);
-  return game=>{
-    set.visible=game.eye.distanceToSquared(set.position)<37**2;
-    if(!set.visible)return;
-    const t=songTime(game),drift=smooth(station.lost,station.off,t);
-    cursor.position.x=-.037+.129*drift+.006*drift*(1-drift)*Math.sin(63*t);
-    dial.material.emissiveIntensity=cursor.material.emissiveIntensity=(1-drift)*1.9;
-  };
-}
-function spool({turn,ring,wire}){
-  turn(0,.069,0,.069,.066,.114,linen);
-  for(const y of [.009,.124]){
-    turn(0,y,0,.079,.079,.013,0xb0906e,2);
-  }
-  for(let i=0;i<18;i++)ring(0,.019+i*.0053,0,.067+i*.00013,.0028,i%3?0xbe9d65:linen,0,HALF+Math.cos(i)*.027);
-  turn(0,.13,0,.026,.026,.015,0x8e7356,2);turn(0,.139,0,.01,.01,.001,ink);
-  wire([[.068,.063,.018],[.087,.03,.065],[.09,.004,.102],[.039,.003,.105],[-.065,.003,.080]],.0028,linen);
-}
-function tin({put,turn,ring},s,half){
-  // Hollow drawn steel; the ridges are pressed into a slightly dented shell.
-  const top=2*half,skin=[new T.Vector2(.049,.003)];
-  for(let h=.039;h<.102;h+=.013){
-    skin.push(new T.Vector2(.049,h-.002),new T.Vector2(.051,h),new T.Vector2(.049,h+.002));
-  }
-  skin.push(new T.Vector2(.049,top));
-  const outer=new T.LatheGeometry(skin,36),p=outer.attributes.position;
-  for(let i=0;i<p.count;i++){
-    const a=Math.atan2(p.getX(i),p.getZ(i));
-    const dent=1-.047*Math.sin(Math.PI*p.getY(i)/top)*Math.max(0,Math.sin(a+.47*s))**19;
-    p.setXYZ(i,p.getX(i)*dent,p.getY(i),p.getZ(i)*dent);
-  }
-  outer.computeVertexNormals();put(outer,0,-half,0,s>0?0xe4dfd6:0xc9bda8,1);
-  put(new T.LatheGeometry([new T.Vector2(.047,top),new T.Vector2(.045,.006)],36),0,-half,0,0x75664b,1);
-  turn(0,.003-half,0,.047,.047,.005,0x4c4031,1);
-  for(const k of [.004,top])ring(0,k-half,0,.048,.0026,steel,1);
 }
 
-function tinPair(build){
+
+function tinPair(build,finish,art){
   const loose=new T.Group();
-  const pair=[-1,1].map(s=>{
+  const pair=[-1,1].map((s,i)=>{
     const half=s<0?.062:.07,height=s<0?.07:.1;
-    const shell=build(draw=>tin(draw,s,half));
+    const shell=tin(finish,art,i,half);
     shell.position.set(s*.051,half,s*.024);loose.add(shell);
-    const tie=build(({wire})=>wire([[0,0,0],[.007,-.02,s*.02],[0,height+half-.201,s*.024+.048]],.002,linen));
+    // Through the nail hole, twice round and finished with a stopper knot.
+    const tie=build(({wire})=>{
+      const y=height+half-.2125,z=s*.024+.0486;
+      wire([[0,0,0],[.007,-.02,s*.02],[.002,y+.026,z+.004],[0,y+.004,z+.0052],[0,y-.0015,z-.004]],.002,linen);
+      wire([[-.0045,y+.015,z+.003],[.001,y+.0185,z+.0085],[.005,y+.014,z+.004],[.0005,y+.0105,z+.0085],[-.0045,y+.013,z+.0045],[.004,y+.0195,z+.0065]],.0019,linen);
+    });
     return {shell,tie,s,half,height};
   });
   function hang(body){
@@ -282,39 +191,25 @@ function spill(space,model,t,time){
   }
   model.settled=age>=.81;
 }
-function flash({box,turn,put}){
-  box(0,.027,0,.145,.052,.092,.008,0x97402f);
-  box(0,.056,0,.103,.029,.094,.009,0x332f27);
-  box(0,.109,0,.086,.095,.086,.009,0xbaab87,1);
-  for(let i=0;i<4;i++){
-    const a=i*HALF;
-    put(new T.CylinderGeometry(.033,.033,.002,24),.043*Math.sin(a),.114,.043*Math.cos(a),0x535968,1,HALF,a);
-    const bulb=new T.IcosahedronGeometry(.018,1);bulb.scale(.81,1.32,.39);
-    put(bulb,.045*Math.sin(a),.114,.045*Math.cos(a),0xe5e1cc,1,0,a);
-  }
-  turn(0,.155,0,.024,.024,.01,steel,1);
+
+
+function spike({put,box,ring,wire,turn}){
+  whittled(put,0,.13,0,.0135,.247,0xbda384);
+  // Foot, its wedge and the two nails that keep it from splitting.
+  box(0,.011,0,.082,.022,.056,.003,0x9b7f60,2);
+  put(new T.BoxGeometry(.006,.018,.021),.0135,.026,0,0xd8bd98,2,0,0,-.13);
+  for(const s of [-1,1])turn(s*.031,.0223,s*.012,.0031,.0034,.0011,0x8c877c,1,0,12);
+  for(let i=0;i<3;i++)ring(0,.1905+i*.0054,0,.0148,.0029,linen,3,HALF+.05*Math.cos(i*2));
+  wire([[.012,.199,.009],[.0165,.2035,.001],[.0135,.1965,-.0105],[-.002,.1885,-.0165],[-.011,.1765,-.0215],[-.0125,.161,-.0205]],.0026,linen);
 }
 
-function flashlight({box,ring,turn}){
-  const barrel=0x3b3d3b, collar=0xb5b0a4,fine=64;
-  turn(0,0,0,.028,.029,.235,barrel,1,HALF,fine);
-  turn(0,0,-.108,.03,.048,.073,barrel,1,HALF,fine);
-  turn(0,0,-.161,.047,.048,.043,0x343737,1,HALF,fine);
-  turn(0,0,-.184,.042,.042,.003,0xd7dbd2,1,HALF,fine);
-  for(let i=0;i<6;i++)ring(0,0,-.143-i*.0076,.047,.0019,i===0||i===5?collar:barrel,1,0,fine);
-  for(const z of [.105,.115,-.074,-.080])ring(0,0,z,.030,.0023,collar,1,0,fine);
-  for(let i=0;i<24;i++){
-    const a=TAU*i/24;
-    turn(Math.sin(a)*.027,Math.cos(a)*.027,.026,.002,.002,.15,barrel,1,HALF,8);
-  }
-  box(0,.029,-.050,.028,.008,.042,.003,0x918874,1);
-  box(0,.034,-.048,.016,.005,.026,.002,0x302d26,1);
-  for(let k=0;k<6;k++)box(0,.037,-.058+k*.004,.014,.001,.001,0,collar,1);
-}
-
-function spike({put,ring}){
-  put(new T.CylinderGeometry(.0125,.016,.25,7),0,.128,0,0xb39c80,2);
-  for(let i=0;i<3;i++)ring(0,.19+i*.006,0,.016,.003,linen);
+// The cord is knotted round the shutter and runs out to the trip line.
+function boxCamera(build,mats){
+  const camera=build(({wire})=>{
+    wire([[.036,.061,.0405],[.041,.058,.0445],[.037,.054,.0455],[.032,.057,.0445],[.036,.061,.0405]],.0012,linen);
+    wire([[.037,.054,.045],[.04,.041,.048],[.046,.018,.05],[.056,.0018,.046],[.074,.0016,.029],[.093,.0016,.006]],.0012,linen);
+  });
+  return camera.add(mats.scans.object('flashcamera',mats));
 }
 
 function glintMap(){
@@ -327,24 +222,59 @@ function glintMap(){
   });
 }
 
-export function makeEquipment(scene,space,finishes){
-  const build=toolbox(finishes),tune=shortwave(scene,build);
-  const gear=fieldcraft(build,sheet),drag=snag(scene,space,build);
+// The catchlight belongs on something: a tin rim, the cube, the lid of a case.
+const glint={flashlight:[0,.058,-.151],cell:[0,.065,0],tape:[.052,.022,-.055],cord:[.05,.135,.05],can:[.051,.144,.07],flash:[-.011,.116,.013],flour:[0,.24,0],wedge:[0,.105,0]};
+export function makeEquipment(scene,space,finishes,mats,creature){
+  const art=prints(),finish=matter(art.map),build=toolbox(finishes,finish.micro),tune=makeWireless(scene,finish,art);
+  const gear=fieldcraft(build,sheet,mats),drag=snag(scene,space,build);
   const flour=powder(scene,space,sheet);
-  const pair=tinPair(build),mounted=mechanisms(build);
-  const prop={cord:build(spool),can:pair.loose,flash:build(flash),cassette:build(tape),flour:gear.flour,wedge:gear.wedge};
+  const pair=tinPair(build,finish,art),mounted=mechanisms(build,mats);
+  const ball=mats.scans.object('spool',mats);ball.scale.setScalar(1.386);
+  const cord=build(spool).add(ball,spoolBand(finish,art));
+  // Pick up a bundle. Two loose tins come out of it when the wire is tied.
+  const can=mats.scans.object('tin',mats);can.scale.setScalar(1.2);
+  const cell=mats.scans.object('cell',mats),dims=mats.scans.box('cell');
+  cell.scale.set(.034/dims[0],.0615/dims[1],.034/dims[2]);
+  const prop={cord,can,cell,flash:boxCamera(build,mats),flour:gear.flour,wedge:gear.wedge};
   const spikeMesh=build(spike),tiedWire=build(({put})=>put(new T.TubeGeometry(new T.LineCurve3(new T.Vector3(-.5,.201,0),new T.Vector3(.5,.201,0)),1,.0032,6),0,0,0,0xe8d9b4,3));
-  const recorder=build(deck),torch=build(flashlight);
-  torch.add(torchHand(finishes));
+  const tying=settingTins(finishes,build),debris=underfoot(scene,space,build,pair.loose);
+  const bell=mats.scans.object('bell',mats),mouse=mats.scans.object('mouse',mats);
+  mouse.rotation.y=-HALF;
+  const ankle=creature.getObjectByName('Fessel.R'),tag=build(({ring})=>{
+    for(const y of [.001,-.003])ring(0,y,0,.045,.003,linen);
+  });
+  const clapper=bell.clone();clapper.position.set(.057,-.064,0);tag.add(clapper);scene.add(tag);
+  const arrow=build(({wire})=>wire([[-.074,.018,-.334],[0,.018,-.456],[.074,.018,-.334]],.011,linen));
+  const board=new T.Group(),slots=Array(4).fill(null);
+  board.name='workboard';board.position.copy(space.bench);scene.add(board);
+  function layOut(bench){
+    board.visible=bench.open;
+    if(!bench.open)return;
+    for(let i=0;i<4;i++){
+      const kind=bench.cells[i],old=slots[i];
+      if(kind===old?.name)continue;
+      if(old)board.remove(old);
+      slots[i]=null;
+      if(!kind)continue;
+      const part=(kind==='can'?pair.loose:prop[kind]).clone();slots[i]=part;part.name=kind;
+      part.position.set(i%2?.142:-.142,0,i>=2?.142:-.142);
+      if(kind==='flour')part.scale.setScalar(.59);
+      board.add(part);
+    }
+  }
+  const recorder=makeRecorder(finish,art),{torch,resting,update:handle}=makeTorch(finishes,cell);
   const matte=new T.MeshBasicMaterial({transparent:true,opacity:.63,depthWrite:false});
   const glow=glintMap();
-  scene.add(recorder,torch);
-  const spots=[...space.tapes,...space.loot].map((item,i)=>{
-    const mesh=(prop[item.kind]||prop.cassette).clone();
-    if(!item.kind)mesh.add(label(recordings[item.id].no+' / '+recordings[item.id].title));
+  scene.add(recorder.root,torch);
+  const tape=mats.scans.object('cassette',mats);
+  for(const [x,z] of [[269.75,47.55],[317.85,123.5]])
+    space.cells.push({kind:'cell',x,z,y:space.ground(x,z)+.69,yaw:-1.44});
+  const spots=[...space.tapes,...space.loot,...space.cells,space.flashlight].map((item,i)=>{
+    const model=item===space.flashlight?resting:item.kind?prop[item.kind].clone():keepsake(finish,art,tape,item.id,tapes.indexOf(item.id));
+    const mesh=new T.Group().add(model);
     mesh.position.copy(item);mesh.rotation.y=item.yaw||0;
     const spark=new T.Sprite(new T.SpriteMaterial({map:glow,transparent:true,blending:T.AdditiveBlending,depthWrite:false,color:0xffe1a6}));
-    spark.position.y=item.kind==='flour'?.347:item.kind==='wedge'?.105:item.kind?.16:.039;
+    spark.position.set(...glint[item.kind||'tape']);
     spark.scale.setScalar(.125);mesh.add(spark);scene.add(mesh);
     return {mesh,item,spark,phase:i*3.612};
   });
@@ -353,12 +283,17 @@ export function makeEquipment(scene,space,finishes){
     const body=new T.Group(),model={body};
     if(mounted[kind])model.animate=mounted[kind](body);
     else{
-      const brace=kind==='brace',snare=kind==='snare';
+      const brace=kind==='brace',snare=kind==='snare'||kind==='bell';
       const post=brace?gear.brace:snare?gear.pin:spikeMesh;
       model.near=post.clone();model.far=(kind==='flour'?gear.upright:post).clone();
       body.add(model.near,model.far);
       if(!brace){model.span=(snare?gear.loop:tiedWire).clone();body.add(model.span);}
-      if(kind==='can')model.tins=pair.hang(body);
+      if(kind==='can'){model.tins=pair.hang(body);if(!ghost)tying.fit(model);}
+      if(kind==='bell'){const cup=bell.clone();cup.position.z=.12;body.add(cup);}
+      if(kind==='mouse'){
+        model.mouse=mouse.clone();body.add(model.mouse);
+        if(ghost)body.add(arrow.clone());
+      }
       if(kind==='flash')body.add(prop.flash.clone());
     }
     if(ghost)body.traverse(o=>{if(o.isMesh){o.material=matte;o.castShadow=false;}});
@@ -381,7 +316,7 @@ export function makeEquipment(scene,space,finishes){
       far.position.set(.44*r,.022,.145);return;
     }
     span.scale.x=r*2;near.position.x=-r;far.position.x=r;
-    if((t.kind==='snare'||t.kind==='flour')&&t.valid){
+    if((t.kind==='snare'||t.kind==='bell'||t.kind==='flour')&&t.valid){
       const dx=r*Math.cos(t.yaw),dz=-r*Math.sin(t.yaw);
       const left=contactHeight(space,t.x-dx,t.z-dz,space.level(t.x-dx,t.z-dz,t.y));
       const right=contactHeight(space,t.x+dx,t.z+dz,space.level(t.x+dx,t.z+dz,t.y));
@@ -391,9 +326,9 @@ export function makeEquipment(scene,space,finishes){
       }
     }
   }
-  for(const kind of ['can','flash','flour','snare','brace','drop','lure'])previews[kind]=setup(kind,true);
+  for(const kind of trapKeys)previews[kind]=setup(kind,true);
   let preview;
-  return {torch,rope:drag.rope,mark:flour.mark,
+  return {torch,handle,rope:drag.rope,mark:flour.mark,
     reset(){
       flour.reset();
       if(preview)preview.body.visible=false;
@@ -401,20 +336,28 @@ export function makeEquipment(scene,space,finishes){
       for(const {model} of fallen)scene.remove(model.body);
       fallen.length=0;laid.clear();
     },
-    update(game){
-      tune(game);flour.update(game);drag.update(game);
+    update(game,xr){
+      tune(game);flour.update(game);drag.update(game);debris(game);layOut(game.bench);
+      const h=game.hunter;
+      tag.visible=creature.visible&&h.bellUntil>game.time;
+      if(tag.visible){
+        ankle.parent.localToWorld(tag.position.copy(ankle.position).multiplyScalar(.74));
+        tag.rotation.set(0,h.yaw,0);
+        clapper.rotation.x=Math.sin(game.time*12.5)*Math.min(.45,h.speed*.21);
+      }
       for(const {mesh,item,spark,phase} of spots){
         const dist=game.eye.distanceToSquared(item);
-        mesh.visible=dist<460&&!(item.kind?game.taken.has(item):game.found.has(item.id));
+        mesh.visible=dist<460&&!(item===space.flashlight?game.hasLamp:item.kind?game.taken.has(item):game.found.has(item.id));
         if(!mesh.visible)continue;
         const light=(.07+smooth(.84,1,Math.sin(game.time*2.9+phase)))*smooth(144,4,dist);
         spark.visible=light>.055;spark.material.opacity=light;
         spark.scale.setScalar(.09+Math.sqrt(dist)*.013);
       }
-      recorder.visible=!!game.recorder;
-      if(game.recorder){recorder.position.copy(game.recorder);recorder.rotation.y=game.recorder.yaw;}
+      recorder.update(game);
       for(const [t,model] of laid)if(!game.traps.includes(t)){
-        if((model.tins||model.animate)&&t.fallen!==undefined){
+        if(model.tins)tying.clear(model);
+        if((model.tins||model.animate||model.mouse)&&t.fallen!==undefined){
+          if(model.mouse)model.span.visible=model.near.visible=model.far.visible=false;
           fallen.push({model,t});
           if(fallen.length>8)scene.remove(fallen.shift().model.body);
         }else scene.remove(model.body);
@@ -423,7 +366,11 @@ export function makeEquipment(scene,space,finishes){
       for(let i=fallen.length-1;i>=0;i--){
         const {model,t}=fallen[i];
         if(model.tins)spill(space,model,t,game.time);
-        else if(!model.settled&&model.animate(t,game.time)){
+        else if(model.mouse){
+          model.body.position.copy(t);
+          const rolling=!t.stopped&&game.time-t.fallen<5;
+          model.body.rotation.z=rolling?.045*Math.sin(34*game.time):0;
+        }else if(!model.settled&&model.animate(t,game.time)){
           model.settled=true;
           if(t.kind==='lure'){scene.remove(model.body);fallen.splice(i,1);}
         }
@@ -438,7 +385,7 @@ export function makeEquipment(scene,space,finishes){
           }
           model=setup(t.kind);rig(model,t);laid.set(t,model);
         }
-        if(model.tins)swing(model,t,game.time);
+        if(model.tins){swing(model,t,game.time);tying.set(model,t,game,xr);}
         else if(model.animate)model.animate(t,game.time);
       }
       if(preview)preview.body.visible=false;

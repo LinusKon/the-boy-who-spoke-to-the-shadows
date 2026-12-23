@@ -1,6 +1,7 @@
 import * as T from 'three';
 
-// One rooted ribbon per instance. The centreline and bent normal are evaluated in
+// Tall blades use one rooted ribbon per instance. Short runners share a tuft.
+// Centrelines and bent normals are evaluated in
 // world space, including for the shadow cameras; neither edge faces the viewer.
 const pose=`
   attribute vec4 root, blade, pigment;
@@ -42,6 +43,30 @@ const pose=`
       vec3 paw=contact(other,hunterWake)*(1.-smoothstep(.55,1.1,abs(hunter.y-root.y)));
       if(paw.z>push.z)push=paw;
     }
+    // A negative height packs a whole group of short, three-dimensional
+    // shoots into the same instance format. They subside into the thatch
+    // before the group is culled, and share the tall blades' footprints.
+    if(h<0.) {
+      vec2 off=dir*position.x+edge*position.z;
+      n=normalize(vec3(off.x,.31+.44*t+push.z,off.y));
+      fibre=vec3(position.x,t,0.);
+      grassColor=pigment.rgb*(.29+.91*t)*mix(vec3(.58,.96,.56),vec3(.995,1.09,.76),t);
+      off=off*blade.z + t*t*(.38*bend+push.xy*.61);
+      float rise=t*(1.-.74*push.z)*keep;
+      return root.xyz-h*vec3(off.x*keep,rise,off.y*keep);
+    }
+    // Past the fine-blade tier a lone reed reveals too much bare earth.
+    // A pair of shorter lateral shoots carries each tussock to mid range.
+    if(position.z<0.) {
+      float side=position.z < -1.5 ? 1. : -1.;
+      vec2 flank=dir*.43+side*edge*.903;
+      edge=vec2(-flank.y,flank.x);
+      float size=.68+.19*side*dir.x;
+      h*=size;
+      lean*=.77+.21*side*dir.y;
+      dir=flank;
+      u*=.81;
+    }
     bend+=dir*lean;
     bend=mix(bend,vec2(0.),push.z*.83)+push.xy*.88;
     // Blades stand erect at the collar and curl over at the tip. The
@@ -56,7 +81,7 @@ const pose=`
     // A slim spike, widest just above its foot.
     if(ear)taper=t<.69?.24:.86-3.*max(0.,t-.76);
     if(dock)taper=.09+3.95*t*(1.-t);
-    float width=abs(blade.z)*taper*keep*(1.+smoothstep(2.,16.,distanceXZ)*1.28);
+    float width=abs(blade.z)*taper*keep*(1.+smoothstep(2.,16.,distanceXZ)*1.78);
     #ifdef GRASS_SHADOW
       // Only the denser midrib is opaque to the low flashlight. Otherwise
       // the silhouette of one broad blade cuts a black bar across the soil.
@@ -70,8 +95,8 @@ const pose=`
     float lengthScale=h*(.48+.52*keep);
     vec2 slope=dir*(.93-1.61*t*lean)-bend*.38+across*(u*.71+roll*.32);
     n=normalize(vec3(slope.x,.35+.83*t+push.z,slope.y));
-    grassColor=pigment.rgb*(.48+.78*t)*(1.+u*.16);
-    grassColor*=mix(vec3(.76,.89,.76),vec3(1.24,1.08,.84),t*t);
+    grassColor=pigment.rgb*(.31+.98*t)*(1.+u*.21);
+    grassColor*=mix(vec3(.61,.96,.68),vec3(1.27,1.105,.81),t*t);
     float kind=dock?2.:ear?-1.:1.-smoothstep(-.56,-.15,root.y);
     fibre=vec3(u,t,kind);
     return root.xyz+vec3(centre.x,rise,centre.y)*lengthScale+vec3(offset.x,lip,offset.y);
@@ -91,8 +116,8 @@ const lighting=`
     float through=pow(saturate(-dot(v,light.direction)),4.);
     float wrap=.16+.67*max(0.,nl)+.34*max(0.,-nl);
     float sheen=saturate(dot(reflect(-light.direction,n),v));
-    float dew=pow(sheen,22.)*(.005+.014*saturate(fibre.z))*fibre.y;
-    vec3 scatter=vec3(1.,.85,.49)*through*(.13+.31*fibre.y);
+    float dew=pow(sheen,31.)*(.009+.017*saturate(fibre.z))*fibre.y;
+    vec3 scatter=vec3(1.,.9,.53)*through*(.075+.57*fibre.y);
     // A head-on torch sees the waxy face, not the transmitted golden rim.
     float glare=saturate(dot(v,light.direction));
     float peak=max(light.color.r,max(light.color.g,light.color.b));
@@ -129,6 +154,8 @@ export function grassMaterials(weather) {
         float seam=smoothstep(.83,1.,u);
         float broad=step(1.5,fibre.z);
         vec3 green=grassColor*(1.+detail*(1.-.75*broad)*(.34*rib+.19*seam+.07*sin(32.*u+t)));
+        float cured=smoothstep(.72,1.08,t+.19*seam+.12*grassColor.r);
+        green*=1.+vec3(.27,.022,-.086)*cured;
         if(broad>0.) {
           // Blistered between the veins: the leaf is quilted, not ruled.
           float vein=cos(41.*t-u*(5.+u*6.)+.3*sign(fibre.x));
@@ -172,6 +199,53 @@ export function grassMaterials(weather) {
   }};
 }
 
+// Short runners grow sideways out of the litter, then put up independent
+// blades. A single near-field instance spans about 20 cm. Ten cut tips and
+// three arching blades, never a camera-facing or alpha-tested patch.
+function runners() {
+  const pos=[],idx=[];
+  for(let i=0;i<13;i++) {
+    const a=i*2.39996,tip=a+2.81*Math.sin(i*17.6),r=.49*Math.sqrt(i/13);
+    const x=Math.cos(a)*r,z=Math.sin(a)*r,dx=Math.cos(tip),dz=Math.sin(tip);
+    const h=.42+.58*(i*.371%1),w=.021+.013*(i*.457%1),lean=.21+.41*(i*.707%1);
+    let b=pos.length/3;
+    pos.push(x+w*dz,0,z-w*dx,x-w*dz,0,z+w*dx);
+    if(i%5===1) {
+      const u=x+.28*lean*dx,v=z+.28*lean*dz;
+      pos.push(u+w*.73*dz,h*.74,v-w*.73*dx,u-w*.73*dz,h*.74,v+w*.73*dx);
+      idx.push(b,b+2,b+1,b+1,b+2,b+3);
+      b+=2;
+    }
+    pos.push(x+lean*dx,h,z+lean*dz);
+    idx.push(b,b+2,b+1);
+  }
+  return {pos:new Float32Array(pos),idx:new Uint16Array(idx)};
+}
+const turf=runners();
+
+function ribbon(g,detailed,cast) {
+  // Only the broad bank sedges need a full row down the keel. In the
+  // pasture the changing edge normals carry the fold past arm's reach.
+  const pos=[],index=[],cols=detailed&&cast?3:2;
+  const rows=cols===3?[0,.38,.68,.87]:detailed?[0,.39,.68,.86]:[0,.54];
+  const stalk=[0,.68,.76,.94];
+  for(let row=0;row<rows.length;row++)for(let j=0;j<cols;j++) {
+    const t=rows[row],i=pos.length/3;
+    pos.push(2*j/(cols-1)-1,t,stalk[row]);
+    if(j&&t)index.push(i-cols-1,i-cols,i-1,i-cols,i,i-1);
+  }
+  const tip=pos.length/3;
+  pos.push(0,1,1);
+  for(let i=tip-cols;i<tip-1;i++)index.push(i,i+1,tip);
+  if(!detailed)for(const side of [-1,-2]) {
+    const i=pos.length/3;
+    pos.push(-1,0,side,1,0,side,0,1,side);
+    index.push(i,i+1,i+2);
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setIndex(index);
+}
+
 // Ranges are in descending order. A cell only submits the prefix that can still
 // be visible; per-root width falls to zero before an instance leaves that prefix.
 const stride=12;
@@ -195,21 +269,11 @@ export class Grass {
   mesh(group,grass,detailed,cast) {
     if(!this.used)return;
     const g=new T.InstancedBufferGeometry();
-    // Only the broad bank sedges need a full row down the keel. In the
-    // pasture the changing edge normals carry the fold past arm's reach.
-    const pos=[],index=[],cols=detailed&&cast?3:2;
-    const rows=cols===3?[0,.38,.68,.87]:detailed?[0,.39,.68,.86]:[0,.54];
-    const stalk=[0,.68,.76,.94];
-    for(let row=0;row<rows.length;row++)for(let j=0;j<cols;j++) {
-      const t=rows[row],i=pos.length/3;
-      pos.push(2*j/(cols-1)-1,t,stalk[row]);
-      if(j&&t)index.push(i-cols-1,i-cols,i-1,i-cols,i,i-1);
-    }
-    const tip=pos.length/3;
-    pos.push(0,1,1);
-    for(let i=tip-cols;i<tip-1;i++)index.push(i,i+1,tip);
-    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-    g.setIndex(index);
+    const short=this.data[3]<0;
+    if(short) {
+      g.setAttribute('position',new T.BufferAttribute(turf.pos,3));
+      g.setIndex(new T.BufferAttribute(turf.idx,1));
+    } else ribbon(g,detailed,cast);
     const batch=new T.InstancedInterleavedBuffer(this.data.slice(0,this.used),stride);
     this.used=0;
     g.setAttribute('root',new T.InterleavedBufferAttribute(batch,4,0));
@@ -218,9 +282,9 @@ export class Grass {
     g.instanceCount=batch.count;
     const bounds=new T.Box3().setFromBufferAttribute(g.attributes.root);
     const bank=cast&&detailed;
-    bounds.max.y+=bank?2.7:1.6;
+    bounds.max.y+=bank?2.7:short?.39:1.6;
     g.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
-    g.boundingSphere.radius+=bank?2.6:1.4;
+    g.boundingSphere.radius+=bank?2.6:short?.7:1.4;
     const mesh=new T.Mesh(g,grass.material);
     mesh.matrixAutoUpdate=false;
     mesh.receiveShadow=true;mesh.castShadow=cast;

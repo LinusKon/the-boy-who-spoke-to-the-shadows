@@ -4,26 +4,12 @@ import {clamp,smooth} from './rules.js';
 const pi=Math.PI,half=pi/2,hemp=0xd9bd8b,iron=0x6a6761,steel=0xc4c2b8,brass=0xc99a58,oak=0xd3b592,red=0x8f4132;
 const sides=[-1,1];
 
-function hammer({put,box,wire,turn}){
-  // Two hewn cheeks clamped into a single iron-bound maul. The straps
-  // overhang the timber; their lower edges take the weight when it lands.
-  for(const s of sides){
-    box(0,s*.054,0,.846,.11,.204,.014,s>0?oak:0xb59a7a,2);
-    const x=s*.324;
-    box(x,0,0,.092,.237,.223,.012,iron,1);
-    for(const a of sides){
-      box(x+.038*a,0,0,.01,.24,.227,.005,0x91816c,1);
-      for(const f of sides)turn(x,a*.073,f*.112,.014,.014,.016,brass,1,half);
-    }
-    for(let i=-1;i<=1;i++){
-      const u=s*.219+i*.014;
-      wire([[u,.1,-.058],[u,.11,.072],[u,.092,.104],[u,-.091,.104],[u,-.11,.074],
-        [u,-.11,-.074],[u,-.091,-.104],[u,.091,-.104],[u,.11,-.047]],.0078,i?hemp:0xb39a6c);
-    }
-    for(const y of [-.05,.053])put(new T.BoxGeometry(.024,.115,.208),s*(.068-y*.42),y,0,red,0,0,0,s*.4);
-  }
-  box(0,-.104,0,.357,.024,.178,.005,iron,1);
-  for(let i=-2;i<=2;i++)box(i*.069,-.115,0,.039,.014,.139,.003,0x877d6d,1);
+// A sleeper sawn in two and roped together again, its weight centred on the
+// origin. The rope is part of the scan; the jaws below bite under it.
+function maul(mats){
+  const beam=mats.scans.object('deadfall',mats),timber=new T.Group().add(beam);
+  beam.rotation.y=half;beam.scale.set(.74,.667,.769);beam.position.y=-.119;
+  return timber;
 }
 
 function catchPlate({box,turn}){
@@ -71,8 +57,8 @@ function splinters(build){
   };
 }
 
-function deadfall(build){
-  const timber=build(hammer),fixed=build(catchPlate),jaw=build(fork),spray=splinters(build);
+function deadfall(build,mats){
+  const timber=maul(mats),fixed=build(catchPlate),jaw=build(fork),spray=splinters(build);
   return body=>{
     const maul=timber.clone(),catcher=fixed.clone();
     const hooks=sides.map(s=>{
@@ -90,8 +76,8 @@ function deadfall(build){
       const rest=.122;
       const rise=land<0?(.93-rest)*(1-clamp(hit/.29,0,1)**2):.119*Math.abs(Math.sin(23*bounce))*Math.exp(-8*bounce);
       const roll=.26*Math.sin(pi*fall)+.38*Math.sin(pi*slide);
-      // The near end lands first. Follow its corner down before both iron
-      // straps settle, instead of sinking half the timber through the floor.
+      // The near end lands first. Follow its corner down before the whole
+      // of it settles, instead of sinking half the timber through the floor.
       const y=(t.height-.93)*(1-fall*fall)+rest+rise+.41*Math.sin(roll)*smooth(.07,.29,hit);
       maul.position.set(t.side*.61*slide,y-t.height,.102*fall+.55*Math.sin(tip));
       maul.rotation.set(-.56*Math.sin(pi*fall),t.side*tip,-t.side*roll,'YXZ');
@@ -178,6 +164,6 @@ function knocker(build){
   };
 }
 
-export function mechanisms(build){
-  return {drop:deadfall(build),lure:knocker(build)};
+export function mechanisms(build,mats){
+  return {drop:deadfall(build,mats),lure:knocker(build)};
 }

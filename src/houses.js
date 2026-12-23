@@ -10,6 +10,8 @@ import { clock, shelf, train, harness, porchLife } from './interior/accents.js';
 import { porchLamps, refugeLamps } from './interior/lanterns.js';
 import { livedIn } from './interior/belongings.js';
 import { dispenser } from './interior/baths.js';
+import { roomSight } from './interior/sight.js';
+import { settled } from './interior/sweep.js';
 
 const pi=Math.PI;
 function furnish(k,r,kind,x,z,index) {
@@ -82,7 +84,8 @@ function character(k,r,rise) {
   if(id==='kitchen') {
     pendant(k,k.house==='farm'?2.49:w*.566,2.137,k.house==='farm'?3.89:d*.463,rise,11.4,true);
     portrait(k,r,'east',k.house==='farm'?6.412:d-.994,1.594,2,.725);
-    if(k.house==='farm') k.wall(r,'north',2.654,1.42,()=>shelf(k,true));
+    // The hutch stands there now. The hay was laid out after the shelf that hung in its place.
+    if(k.house==='farm') settled(k,61,()=>{});
     else if(k.house==='white') k.wall(r,'north',5.434,1.469,()=>shelf(k,true));
     else k.wall(r,'south',3.317,1.408,()=>shelf(k,true));
   } else if(id==='stairs') {
@@ -128,10 +131,11 @@ function character(k,r,rise) {
   }
 }
 
-export async function makeHouses(scene,space,load) {
-  const k=new Workshop(scene,space,await materials(load));
+export async function makeHouses(scene,space,load,scanning) {
+  const scans=await scanning;
+  const k=new Workshop(scene,space,await materials(load,scans));
   for(const [id,levels] of Object.entries(plans)) {
-    const place=places[id], barn=id==='barn';
+    const place=places[id], barn=id==='barn', furniture=new Map();
     const base=barn?.041:.297, rise=barn?3.435:2.983;
     k.house=id;
     k.base=base;
@@ -148,17 +152,27 @@ export async function makeHouses(scene,space,load) {
           frame(k,plan,place,upper,rise);
           for(const r of plan.rooms) k.at(r.x,0,r.z,0,()=>refugeLamps(k,r.id));
         });
-        k.cluster(`${id}.${upper}.furniture`,19,()=>{
-          for(const r of plan.rooms) k.at(r.x,0,r.z,0,()=>{
+        function arrange(r){
+          k.at(r.x,0,r.z,0,()=>{
             r.items.split(';').forEach((item,index)=>{
               const [kind,x,z]=item.split(' ');
               furnish(k,r,kind,+x,+z,index);
             });
             character(k,r,rise);
           });
-        });
+        }
+        const name=`${id}.${upper}.furniture`;
+        if(barn)k.cluster(name,19,()=>plan.rooms.forEach(arrange));
+        else for(const r of plan.rooms){
+          const first=scene.children.length,meshes=[];
+          k.cluster(name+'.'+r.id,19,()=>arrange(r));
+          for(let j=first;j<scene.children.length;j++)
+            scene.children[j].traverse(o=>{if(o.isMesh)meshes.push(o);});
+          furniture.set(id+'.'+r.id,meshes);
+        }
       }));
     });
+    if(!barn)k.motion.push(roomSight(place,levels,space,furniture));
   }
   return {mats:k.mats,update:(dt,view)=>k.update(dt,view)};
 }

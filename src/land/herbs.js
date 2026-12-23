@@ -96,13 +96,13 @@ function fleabane() {
   for(let j=0;j<3;j++) {
     const q=j?radial(knee,j*2.4,.136,.23-.055*j):tip;
     if(j)b.twig([knee,q],[.003,.002],3,0x859444);
-    const head=radial(q,1.57,.004,.014);
-    b.twig([q,head,radial(head,0,0,.008)],[.005,.013,.001],6,j===2?0xaf9353:0xffb542);
+    const head=radial(q,1.57,.003,.008);
+    b.twig([q,head,radial(head,0,0,.004)],[.003,.0062,.001],6,j===2?0xaf9353:0xffb542);
     const petals=j===2?7:16;
     for(let i=0;i<petals;i++) {
       const a=i*tau/petals+.034*Math.sin(i*7)+.19*j;
       const open=j!==2;
-      petal(b,head,a,open?.026+.004*Math.cos(5*a):.016,.0047,
+      petal(b,head,a,open?.0125+.002*Math.cos(5*a):.009,.0024,
         open?.008*Math.cos(a+j)-.003+.004*Math.sin(i*3.61):.017,open?0xfff4dc:0xd8bc87);
     }
   }
@@ -189,14 +189,14 @@ export function wildflowers(group,mat,field) {
         const x=tile.x+1.5*(i%8+r()),z=tile.z+1.5*((i>>3)+r());
         const woods=field.woods(x,z),trail=field.trail(x,z);
         const colony=.5+.32*Math.sin(.94*x+.8*Math.sin(z))+.18*Math.cos(.63*z-x*.44);
-        if(r()>colony+.12+trail*.7)continue;
-        const species=woods>.37||field.surface(x,z)<-.28?0:colony>.56&&r()<.7?1:2;
+        if(r()>colony+.164+trail*.7)continue;
+        const species=woods>.37||field.surface(x,z)<-.28?0:colony>.56&&r()<.64?1:2;
         const count=1+Math.floor(r(0,species===0?1.7:2.99));
         for(let j=0;j<count;j++) {
           const X=x+r(-.41,.41),Z=z+r(-.41,.41),y=field.surface(X,Z);
           if(y<-.54||cleared(X,Z,.43)||corn(X,Z)||field.trail(X,Z)>.45)continue;
           if(tile.paths&&worn(tile.paths,X,Z)<.83)continue;
-          const size=r(.73,1.36)*(1-.14*j);
+          const size=(species===2?r(.84,1.52):r(.66,1.31))*(1-.14*j);
           plants.push(species,X,y,Z,r(0,tau),size,r(.8,1.21),r(.84,1.32)*(1-.31*woods));
         }
       }

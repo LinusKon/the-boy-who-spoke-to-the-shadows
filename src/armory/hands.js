@@ -1,3 +1,4 @@
+import * as T from 'three';
 import {shapes} from './shapes.js';
 import {glove,pivot,sleeve,thumb} from './tailor.js';
 
@@ -47,18 +48,66 @@ function loading({put}){
 // of the 58 mm case and the thumb pad settles onto the ridged rocker.
 export function torchHand(mats){
   const grip=shapes(mats,({put})=>{
-    const axis=[0,0,-1],wrist=sleeve(put,[55,-47,55],[.14,-.78,.61],axis,110);
+    const axis=[0,0,-1],wrist=sleeve(put,[55,-47,55],[.48,-.87,.15],axis,370,3.45);
     const fingers=[];
     for(let i=0;i<4;i++){
       const z=40-19*i,r=[8.8,9.6,10.1,9.8][i],rise=[-6,2,6,3][i];
       fingers.push([[13,-39,z,r,11.8],[-8,-38,z-1,r,10.3],[-28,-27,z-2,r*.96,9.6],
         [-38,-8+rise*.34,z-4,r*.9,9.1],[-36,9+rise,z-6,r*.88,8.6]]);
     }
-    const palm=glove(put,wrist,axis,[[49,-37,39,32,21],[37,-34,25,36,18],[26,-36,16,39,15],[16,-39,11,38,13]],fingers);
-    thumb(put,[[55,-44,51,15,14],[48,-26,34,23,20],[44,-5,15,24,18],[38,17,-3,19,16],
-      [27,33,-18,14.8,13.4],[12,43,-32,12.8,12],[1,47,-46,11.4,10.9]],[0,1,1],-.53,palm);
+    const palm=glove(put,wrist,axis,[[49,-32,39,32,23],[39,-28,23,38,23],[28,-32,16,39,17],[16,-39,11,38,13]],fingers);
+    thumb(put,[[51,-43,48,13,12],[46,-29,33,21,20],[46,-6,18,27,19],[43,16,1,20,16],
+      [31,34,-18,14.8,13.4],[15,45,-34,12.8,12],[1,47,-46,11.4,10.9]],[0,1,1],.59,palm);
   });
+  // Roll the thumb off the switch without opening the fist. A relative
+  // target keeps the folded seam welded to the palm at the saddle.
+  const skin=grip.children[1],geo=skin.geometry,p=geo.attributes.position;
+  const lift=new T.BufferAttribute(new Float32Array(p.count*3),3);
+  for(let i=0;i<p.count;i++){
+    if(p.getX(i)<-20)continue;
+    const u=T.MathUtils.smoothstep(p.getY(i),10,45);
+    lift.setXYZ(i,5*u,9*u,12*u);
+  }
+  geo.morphTargetsRelative=true;geo.morphAttributes.position=[lift];
+  skin.updateMorphTargets();
   grip.scale.setScalar(.001);return grip;
+}
+
+// Left hand over the tail, +X towards the player. Keep the same cutting
+// pattern as the fingers close from the fluted cap onto the narrower cell.
+// For the last push the pads clear the rim and the thumb rolls onto the base.
+export function changingHand(mats){
+  let wrist;
+  function pose(radius,press){
+    return shapes(mats,({put})=>{
+      const axis=[-1,0,0],r=radius,z=press*24;
+      wrist??=sleeve(put,[16,-42,93],[-.28,-.7,.65],axis,370,-1.45);
+      // Pinch the end, not the whole barrel. The index bears on the crown
+      // while the little finger and ring finger fold behind the cap.
+      const fingers=[
+        [[24,20,48,10.3,13],[21,r+5,33,10.4,11.7],[15,r+10,16+z*.4,9.8,10.2],
+          [10,r+8,2+z*.8,9.2,9.5],[6,r+7,-8+z,8.8,8.6]],
+        [[5,22,49,10.4,12],[0,r+6,33,10.3,11],[-7,r+9,14+z*.45,9.7,10.4],
+          [-11,r+6,2+z*.82,9.4,9.5],[-13,r+4,-8+z,8.7,8.7]],
+        [[-14,19,51,9.8,11],[-20,28,35,9.8,10.6],[-26,28,18,9.4,9.6],
+          [-31,21,7,8.8,9.3],[-36,12,2,8.2,8.5]],
+        [[-31,12,54,8.8,10],[-37,19,38,8.9,9.6],[-41,16,23,8.6,9.2],
+          [-43,7,15,8.2,8.4],[-42,-3,13,7.7,7.9]]
+      ];
+      const palm=glove(put,wrist,axis,[[11,-29,80,33,24],[8,-15,68,37,23],
+        [3,0,58,39,20],[-1,12,53,39,15]],fingers);
+      thumb(put,[[18,-39,89,14,14],[25,-26,73,22,21],[29,-15,57,24,19],
+        [28,-16,40,18,16],[22,-r*.62-7,24,14,13],[14,press?-15:-r-5,press?14:10,12.5,12],
+        [6,press?-3:-r-8,press?11:-6,11.5,10.6]],[0,1,0],.61,palm);
+    });
+  }
+  const grip=pose(31,0),poses=[pose(17,0),pose(17,1),pose(40,0)];
+  const skin=grip.children[1],morph=skin.geometry.morphAttributes;
+  for(const name of ['position','normal']){
+    morph[name]=poses.map(hand=>hand.children[0].geometry.attributes[name]);
+  }
+  skin.updateMorphTargets();
+  return {grip,bend:skin.morphTargetInfluences};
 }
 
 // The sheet lies in local XY. The thumb flattens on its front face by the

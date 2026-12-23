@@ -154,7 +154,32 @@ const bright=`
     vec2 other=pixel*vec2(-1.,1.);
     gl_FragColor=vec4(.25*(lightAt(tc+pixel)+lightAt(tc-pixel)+lightAt(tc+other)+lightAt(tc-other)),1.);
   }`;
+// The eye takes its time to open in a room and to close on the porch. Meter
+// the picture through the haze in stops, weighted towards the middle, and let
+// the smallest mip average it. No readback: the result lives in one texel.
+const meter=`
+  varying vec2 tc;
+  uniform sampler2D source, haze;
+  void main(){
+    vec2 rel=tc*2.-1.;
+    vec4 air=texture2D(haze,tc);
+    vec3 c=texture2D(source,tc).rgb*air.w+air.rgb;
+    float w=1.-.62*smoothstep(.1,1.5,dot(rel,rel));
+    gl_FragColor=vec4(w*log2(max(.0011,dot(min(c,vec3(3.)),vec3(.2126,.7152,.0722)))),w,0.,1.);
+  }`;
+const adapt=`
+  uniform sampler2D stops, before;
+  uniform float night, ease;
+  void main(){
+    vec2 m=textureLod(stops,vec2(.5),12.).rg;
+    float level=m.x/m.y;
+    // Half of the way to a normal print, no further. Night stays night.
+    float wanted=clamp(.52*(mix(-3.1,-5.2,night)-level),mix(-.34,-.2,night),mix(1.5,.75,night));
+    float was=texture2D(before,vec2(.5)).r;
+    gl_FragColor=vec4(mix(was,wanted,ease*(wanted<was?1.9:1.)),level,0.,1.);
+  }`;
 const grade=`${common}
+uniform sampler2D iris_;
 uniform sampler2D source, haze, glare;
 uniform float octave;
 uniform vec2 coarse, sweep;
@@ -219,6 +244,7 @@ void main(){
   col+=night*.0008*vec3(.26,.59,.8);
   float edge=smoothstep(.16,2.0,radial);
   col*=exp(-edge*(.58+.37*stress+1.2*grip+.78*wet));
+  col*=exp2(texture2D(iris_,vec2(.5)).r);
   gl_FragColor=vec4(max(col,vec3(0.)),1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -240,7 +266,12 @@ export function makeGrade(renderer,scene,camera,sky,field){
   const air=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
   const glare=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,
     generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+  const stops=new T.WebGLRenderTarget(64,36,{type:T.HalfFloatType,format:T.RGFormat,depthBuffer:false,
+    generateMipmaps:true,minFilter:T.LinearMipmapNearestFilter});
+  const eyes=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGFormat,depthBuffer:false}));
+  const seen=new T.Vector3(1e6,0,0);let clock=0;
   const u={
+    stops:{value:stops.texture},before:{value:null},iris_:{value:null},ease:{value:1},
     ...field,mist:{value:mistVolume()},
     depth:{value:target.depthTexture}, clip:{value:new T.Vector2(camera.near,camera.far)},
     pixel:{value:new T.Vector2()},coarse:{value:new T.Vector2()}, fov:{value:new T.Vector2()},sweep:{value:new T.Vector2()},
@@ -251,13 +282,16 @@ export function makeGrade(renderer,scene,camera,sky,field){
     torch:{value:0},light:{value:0},night:{value:0},clock:{value:0},rush:{value:0},wet:{value:0},stress:{value:0},grip:{value:0},black:{value:0}
   };
   const pass=fragmentShader=>new FullScreenQuad(new T.ShaderMaterial({uniforms:u,vertexShader,fragmentShader,depthWrite:false, depthTest:false}));
-  const atmosphere=pass(volume),light=pass(bright),film=pass(grade);
+  const atmosphere=pass(volume),light=pass(bright),metering=pass(meter),pupil=pass(adapt),film=pass(grade);
   let quality;
   return {
+    eyes,
     dropDesktopTargets(){
       // Stereo renders straight to WebXR. Don't keep a second MSAA colour,
       // depth and haze buffer alive in the headset. Allocated again on use.
-      target.dispose();air.dispose();glare.dispose();
+      target.dispose();air.dispose();glare.dispose();stops.dispose();
+      for(const eye of eyes)eye.dispose();
+      clock=-Infinity;
     },
     async prepare(){
       // Warm the same HDR program variants as draw(), including the rig,
@@ -295,6 +329,14 @@ export function makeGrade(renderer,scene,camera,sky,field){
       u.black.value=g.phase==='lost'?1:smooth(.0,.22,g.cut);
       renderer.setRenderTarget(air);atmosphere.render(renderer);
       renderer.setRenderTarget(glare);light.render(renderer);
+      renderer.setRenderTarget(stops);metering.render(renderer);
+      // A cut or a new game starts with the pupil already open.
+      const dt=v.time-clock,jump=seen.distanceToSquared(v.eye)>9||dt<0||dt>.6;
+      clock=v.time;seen.copy(v.eye);
+      u.ease.value=jump?1:1-Math.exp(-1.35*dt);
+      u.before.value=eyes[1].texture;
+      renderer.setRenderTarget(eyes[0]);pupil.render(renderer);
+      u.iris_.value=eyes[0].texture;eyes.reverse();
       renderer.setRenderTarget(null);film.render(renderer);
     }
   };

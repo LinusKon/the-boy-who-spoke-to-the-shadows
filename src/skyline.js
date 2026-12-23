@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {Batch, point, tau} from './land/mesh.js';
+import {watchWater} from './land/wader.js';
 import {smooth} from './rules.js';
 
 // The bottom of the tower is open. Its braces start above head height so the
@@ -204,6 +205,6 @@ function egrets(scene){
 }
 
 export function skyline(scene,space,mats){
-  const wheel=windpump(scene,space,mats),marsh=egrets(scene),crows=fishCrows(scene);
-  return (view,game)=>{wheel(view.time,game);marsh(view);crows(game)};
+  const wheel=windpump(scene,space,mats),marsh=egrets(scene),crows=fishCrows(scene),wader=watchWater(scene);
+  return (view,game)=>{wheel(view.time,game);marsh(view);crows(game);wader(view);};
 }

@@ -1,9 +1,12 @@
 import {decorate} from './heirlooms.js';
-import {creases,drift,gather,shell} from './form.js';
+import {creases,crumple,drift,gather} from './form.js';
+import {hang,hook} from './garments.js';
+import {closeup} from './sculpt.js';
+import {ring,settled,wire as bent} from './sweep.js';
 import {smooth} from '../rules.js';
 
 // Small, non-interactive traces. Positions are local to the room or work surface.
-const pi=Math.PI, brass=0xbc904d, wire=0x40342b, faded=0xe8dbc0;
+const pi=Math.PI, brass=0xbc904d, walnut=0x785032, wire=0x40342b, faded=0xe8dbc0;
 
 export function mark(k,tile,x,y,z,w,d=w,yaw=0) {
   k.panel('residue',0xffffff,x,y,z,w,d,yaw,-pi/2,tile);
@@ -126,7 +129,8 @@ export function bedside(k) {
   mark(k,2,.122,.634,.501,.192);
   if(k.house==='farm') {
     keys(k,.487,.634,.387);
-    tin(k,.528,.631,.145,.061,.163,0x50644a,10);
+    k.shade(.535,.15,.17,.17,.632);k.scan('tonic',.535,.63,.15,-.4,{scale:.86});
+    k.scan('alarm-clock',.085,.63,.4,-1.1);
   } else if(k.house==='white') mending(k,.354,.631,.086);
   else {
     tin(k,.541,.631,.102,.077,.072,0x645429);
@@ -142,19 +146,12 @@ export function onBench(k,room) {
   switch(room) {
     case 'hall':
       keys(k,1.193,.501,.286);
-      k.at(1.71,0,.49,pi,()=>rag(k,.716,.497,.497,.317,.341,.306,0xc1aa82,'ticking'));
+      k.at(1.71,0,.49,pi,()=>rag(k,.716,.497,.6,.317,.341,.306,0xc1aa82,'ticking'));
       break;
     case 'upper':
       mending(k,.823,.499,.152);
       folded(k,1.395,.499,.263,.462,.298,0xbeb197);
-      k.at(1.397,.567,.268,.3,()=>{
-        k.drape(0xcba569,20,4,(u,v)=>{
-          const a=u*2*pi;
-          return [(.084+.086*v)*Math.sin(a),.023+.026*Math.cos(2*a)*v-.012*v,(.109+.092*v)*Math.cos(a)];
-        },'straw',1,.113);
-        shell(k,'straw',0xc79f62,0,0,0,[[.014,.096,.12],[.086,.087,.111],[.115,.072,.092],[.123,.052,.073],[.105,0,0]],1,20);
-        shell(k,'linen',0x654539,0,0,0,[[.026,.095,.121],[.054,.093,.118]],1,20);
-      });
+      k.scan('straw-hat',1.397,.562,.268,.3);
       break;
     case 'bed':
       folded(k,1.184,.499,.252,.57,.377,0x977257);
@@ -163,18 +160,15 @@ export function onBench(k,room) {
   }
 }
 
-function pegRail(k,r,face,along,colors,pitch=.312) {
-  k.wall(r,face,along,0,()=>{
-    k.box('oak',0x835434,2*pitch,1.931,0,4*pitch+.129,.128,.064);
-    for(let i=0;i<5;i++) {
-      const a=i*pitch;
-      k.line('iron',wire,[[a,1.927,.026],[a,1.896,.118],[a,1.968,.153]],.014);
-      k.ball('iron',brass,a,1.967,.155,.034);
-      if(colors[i]==null)continue;
-      const h=1.026+.26*Math.cos(i*1.78),c=colors[i];
-      k.drape(c,23,14,(u,v)=>[a+(u-.5)*(.037+Math.pow(v,.42)*.391)+.064*Math.sin(v*3),1.93-v*h-.107*v*Math.cos(7*u),.141+.041*Math.sin(29*u+v*4)+.022*Math.sin(14*u-v)+.036*v],i===0?'ticking':'linen',.46,h);
-    }
-  },.032);
+function pegRail(k,r,face,along,clothes,pitch=.312) {
+  k.wall(r,face,along,0,()=>settled(k,1,()=>closeup(k,()=>{
+    k.eased('oak',0x835434,2*pitch,1.931,.002,4*pitch+.129,.128,.032,.007);
+    clothes.forEach((entry,i)=>{
+      const [kind,color]=[entry].flat();
+      if(kind) hang(k,kind,i*pitch,1.936,{color,turn:.16*Math.sin(i*2.7+along)});
+      else hook(k,i*pitch,1.936);
+    });
+  })),.032);
 }
 
 function dominoes(k) {
@@ -197,8 +191,8 @@ function dominoes(k) {
   });
 }
 
-function notices(k,r,face,along) {
-  k.wall(r,face,along,1.527,()=>{
+function notices(k,r,face,along,y=1.527) {
+  k.wall(r,face,along,y,()=>{
     k.box('oak',0x986f43,0,0,0,1.218,.723,.029);
     for(const s of [-1,1]) k.box('oak',0x75462a,0,s*.346,.016,1.227,.031,.052);
     for(const [i,a,b,r,w] of [[5,-.327,.011,.102,.399],[4,.239,.042,-.082,.352],[1,-.117,.039,.166,.211],[6,.433,-.092,.102,.226],[0,.031,-.165,-.083,.201]]) {
@@ -248,22 +242,16 @@ function schoolSlate(k,r) {
     }
     k.panel('print',faded,.621,.226,.042,.297,.364,0,0,2);
     k.ball('iron',0xb23c2c,.651,.379,.049,.027);
+    // The chalk still hangs on its string from the frame.
+    k.ball('iron',brass,-.86,.5,.034,.014);
+    k.scan('slate',-.852,.03,.075,.2,{scale:1.47});
   },.025);
 }
 
-function umbrella(k,x,z) {
-  k.at(x,0,z,.129,()=>{
-    k.shade(0,0,.44,.412);
-    k.beam('iron',wire,0,.018,0,0,1.154,0,.012);
-    k.cyl('linen',0x444945,0,.544,0,.019,.856,4.7,13);
-    k.cyl('leather',wire,0,.719,0,.063,.054,1,12,true);
-    k.ball('iron',brass,0,.721,.064,.021);
-    k.line('oak',0x986639,[[0,1.133,0],[0,1.22,0],[.034,1.254,0],[.089,1.258,0],[.133,1.219,0],[.137,1.166,0]],.019);
-    for(let i=0;i<9;i++) {
-      const a=2*pi*i/9;
-      k.beam('linen',0x222a28,0,.061,0,.089*Math.sin(a),.979,.089*Math.cos(a),.005);
-    }
-  },-.083,.061);
+// Stood in the corner to dry: its point on the boards, the crook at the wall.
+function umbrella(k,x,z,yaw) {
+  k.shade(x,z,.3,.28);
+  k.at(x,.004,z,yaw,()=>k.scan('umbrella',0,0,0,.4,{rx:-.19,scale:1.04}));
 }
 
 function soapRack(k,r) {
@@ -302,103 +290,102 @@ function telephone(k) {
 }
 
 // The toy wheels clear the player even when the plane banks over the boy's desk.
-const fuselage=[[0,-.328],[.019,-.344],[.034,-.299],[.063,-.084],[.074,.087],[.065,.184],[.062,.216],[0,.216]];
 function biplane(k) {
-  const red=0x9a3926,yellow=0xe1ae55;
-  k.at(2.022,2.133,5.862,-2.26,()=>{
-    for(const s of [-1,1]) k.beam('linen',wire,s*.224,.105+s*.048,.072,0,.845,.013,.002);
-    k.ball('iron',brass,0,.834,.013,.027);
-    k.at(0,0,0,0,()=>{
-      k.at(0,0,0,0,()=>k.turned('varnish',red,0,0,0,fuselage,1,1,14),pi/2);
-      for(const h of [-.052,.105]) {
-        k.eased('varnish',yellow,0,h,.064,.846,.027,.154,.013);
-        for(const x of [-.351,.351]) k.box('varnish',red,x,h,.064,.023,.029,.151);
-      }
-      for(const s of [-1,1]) {
-        for(const z of [.016,.119]) k.beam('varnish',walnut,s*.266,-.052,z,s*.289,.105,z,.008);
-        k.beam('iron',wire,s*.266,-.052,.016,s*.289,.105,.119,.003);
-        k.beam('varnish',walnut,s*.109,-.139,.137,s*.048,-.035,.064,.009);
-        k.at(s*.112,-.144,.138,0,()=>{
-          k.cyl('iron',wire,0,0,0,.049,.029,1,14);
-          k.cyl('iron',brass,0,0,0,.022,.034,1,10);
-        },0,pi/2);
-      }
-      k.eased('varnish',yellow,0,.014,-.271,.299,.022,.081,.011);
-      k.ball('varnish',red,0,.041,-.287,.024,.142,.101);
-      k.at(0,0,.198,0,()=>{
-        k.cyl('iron',wire,0,0,0,.066,.053,1,16);
-        k.cyl('iron',brass,0,.027,0,.063,.009,1,16);
-      },pi/2);
-      k.at(0,0,.234,0,()=>{
-        for(const s of [-1,1]) k.ball('varnish',0x744329,0,s*.072,0,.041,.172,.016);
-        k.ball('iron',brass,0,0,.006,.044,.044,.038);
-      },0,-.668);
-    },.063,.21);
+  k.at(2.022,2.02,5.862,-2.26,()=>{
+    for(const s of [-1,1]) k.beam('linen',wire,s*.17,.2+s*.036,.05,0,.958,.013,.0014);
+    k.ball('iron',brass,0,.947,.013,.021);
+    k.scan('biplane',0,0,0,0,{scale:1.72,rx:.063,rz:.21});
   });
 }
-const walnut=0x785032;
-const earpiece=[[.016,0],[.027,.018],[.045,.037],[.053,.041],[.055,.052],[.045,.057],[0,.057]];
 function wallPhone(k,r) {
   k.wall(r,'east',4.112,1.479,()=>{
-    k.panel('shade',0,0,-.022,.003,.531,.721);
-    k.eased('varnish',walnut,0,0,.031,.314,.457,.054,.022);
-    k.eased('enamel',0x95a588,0,.019,.079,.254,.371,.113,.052);
-    k.at(.012,.028,.139,0,()=>{
-      k.cyl('iron',wire,0,0,0,.105,.016,1,24);
-      k.cyl('enamel',0xb8af89,0,.018,0,.093,.024,1,24);
-      k.cyl('iron',brass,0,.033,0,.051,.01,1,20);
-      k.cyl('linen',faded,0,.039,0,.041,.004,1,16);
-      for(let i=0;i<10;i++) {
-        const a=i*.527-.25;
-        k.cyl('enamel',wire,.072*Math.cos(a),.031,.072*Math.sin(a),.013,.006,1,8);
-      }
-      k.box('iron',wire,-.029,.043,.065,.019,.016,.068,0,-.821);
-    },pi/2);
-    k.box('iron',wire,-.124,.12,.133,.097,.024,.062);
-    k.at(-.138,.02,.172,-.174,()=>{
-      k.eased('enamel',wire,0,0,0,.055,.296,.051,.021);
-      for(const s of [-1,1]) k.at(0,s*.134,0,0,()=>{
-        k.turned('enamel',wire,0,0,0,earpiece,1,1,16);
-        k.cyl('iron',0x685847,0,.049,0,.055,.006,1,16,true);
-      },1.571+.341*s);
-    });
-    const cord=[];
-    for(let i=0;i<=80;i++) {
-      const t=i/80,a=t*32*pi;
-      cord.push([-.133+.163*t+.014*Math.cos(a),-.13-.497*Math.sin(t*pi)-t*.046,.171-.094*t+.014*Math.sin(a)]);
-    }
-    k.line('linen',wire,cord,.005);
+    k.panel('shade',0,-.01,-.01,.003,.6,.8);
+    k.scan('wall-phone',.03,-.33,.158,0,{scale:1.03});
   });
 }
 
 function sewingSamples(k,r) {
-  // Pine rail with a small half-finished dress, its opposite hem still pinned.
+  // The dress nobody came to fetch, and the tapes it was measured with.
   k.wall(r,'west',5.317,1.984,()=>{
     k.eased('varnish',walnut,0,0,.043,1.528,.127,.066,.009);
     for(const x of [-.577,-.116,.535]) {
       k.beam('varnish',walnut,x,0,.058,x,.018,.163,.019);
       k.ball('varnish',0xab7755,x,.018,.163,.054);
     }
-    k.line('iron',brass,[[-.158,-.024,.131],[-.158,.019,.131],[-.116,.047,.131],[-.079,.016,.131],[-.081,-.026,.131],
-      [-.116,-.075,.131],[-.386,-.195,.131],[.155,-.195,.131],[-.116,-.075,.131]],.006);
-    const pattern=(u,v)=>{
-      const a=2*u-1,skirt=Math.max(0,(v-.376)*1.603),fold=Math.sin(28*u+v*3);
-      const width=.173+.071*Math.max(0,1-4*v)+.243*skirt;
-      return [-.116+width*a+.02*Math.sin(v*5),-.121-1.142*v-.077*Math.abs(a)+.11*a*skirt+.038*skirt*fold,
-        .167+.028*fold+.049*skirt*Math.sin(u*19-v)+.01*skirt];
-    };
-    k.drape(0x8a4140,32,18,pattern,'linen',.73,1.16);
-    for(const t of [.37,.943]) k.drape(0xe3c594,32,2,(u,v)=>{
-      const p=pattern(u,t+.039*v);p[2]+=.007;return p;
-    },'linen',.573,.049);
-    for(const s of [-1,1]) {
-      k.drape(0xd7bb91,7,6,(u,v)=>[-.116+s*(.142*u+.036*v),-.142-.149*v+.051*u,.217+.024*Math.sin(4*u+v)],'reticella',.136,.159);
-      k.drape(0x8a4140,6,6,(u,v)=>[-.116+s*(.166+.136*u+.082*v),-.184-.229*v-.089*u,.174+.027*Math.cos(9*u+v)],'linen',.152,.251);
-    }
-    for(let i=0;i<4;i++) k.ball('enamel',faded,-.096,-.317-i*.058,.207,.017);
+    k.scan('dress',-.116,-1.113,.142,.09,{scale:1.04});
     for(const s of [-1,1]) k.drape(0xc8a875,4,15,(u,v)=>[.54+.032*u+s*(.022+.06*v)+.034*Math.sin(v*5),
       .021-v*(s<0?.793:.583),.158+.031*Math.cos(v*6+u*.3)],'linen',.039,.741);
   });
+}
+
+// It has not been wound since. Its hands disagree with the clock beside it.
+function tallClock(k) {
+  k.shade(.27,4.62,.62,1);k.shade(.27,4.62,.44,.68,.006);
+  k.block(.27,1.05,4.62,.38,2.1,.6);
+  k.scan('grandfather-clock',.268,0,4.62,pi/2);
+}
+// Between the lamp and the wall she throws the shadow of somebody standing there.
+function dressForm(k) {
+  k.shade(4.08,6.1,.72,.72);
+  k.block(4.08,.76,6.1,.36,1.52,.34);
+  k.scan('dress-form',4.08,0,6.1,pi+.42);
+}
+// Under the window, hood towards the stairs. The sheet has hung over it for
+// eleven years and still keeps the shape of what stands below.
+function pram(k) {
+  k.shade(.92,4.33,1.5,.98);k.shade(.92,4.33,1.1,.66,.006);
+  k.block(.92,.5,4.33,1.06,1,.6,false);
+  k.at(.92,0,4.33,.13,()=>{
+    for(const x of [-.33,.33]) {
+      for(const z of [-.235,.235]) {
+        ring(k,0x2b2724,x,.2,z,.19,.0085,{turns:22});ring(k,0x6d665c,x,.2,z,.179,.0042,{turns:22,sides:3});
+        for(let i=0;i<10;i++) {const a=i*pi/5+x;k.beam('iron',0x7c746a,x,.2,z,x+.178*Math.cos(a),.2+.178*Math.sin(a),z,.0016);}
+        k.ball('iron',brass,x,.2,z*1.03,.032);
+        bent(k,'iron',0x35302c,[[x,.2,z*.94],[x*.94,.33,z*.94],[x*.6,.43,z*.92],[x*.25,.45,z*.92]],.0075,{step:.03});
+      }
+      k.beam('iron',0x35302c,x,.2,-.235,x,.2,.235,.007);
+    }
+    k.box('leather',0x201c1a,0,.52,0,.86,.24,.4);
+    for(const z of [-.2,.2]) bent(k,'iron',0x5e564d,[[-.38,.62,z],[-.56,.84,z],[-.72,.93,z],[-.77,.93,z]],.0085,{step:.03});
+    k.at(-.77,.93,0,0,()=>k.cyl('varnish',walnut,0,0,0,.0155,.43,1,12),pi/2);
+    // Half lengths of the thing below, then what is left of the cloth falls.
+    const L=.51,W=.265;
+    k.drape(0xb9ae98,40,30,(u,v)=>{
+      const s=.95*(2*u-1),t=.78*(2*v-1),x=Math.max(-L,Math.min(L,s)),z=Math.max(-W,Math.min(W,t));
+      const dx=s-x,dz=t-z,out=Math.hypot(dx,dz),nx=out?dx/out:0,nz=out?dz/out:0;
+      // Taut over the ribs of the hood, slack from there down to the foot end.
+      const h=(x+.13)/(x<-.13?.41:.67),hood=h<0?Math.sqrt(1-h*h):(1-h)**1.7;
+      const y=.72+.33*hood*(1-.42*(z/W)**2)-.035*Math.sin(pi*Math.max(0,h))*(1-(z/W)**2)+.014*crumple(s*3.1,t*3.4,7);
+      // Folds start at the edge and open towards the hem.
+      const round=smooth(0,.09,out),along=Math.abs(nx)>Math.abs(nz)?z*3.4+nx:x*3.4+2*nz,pleat=gather(along*1.15+.5*out,5+Math.sign(nx+2*nz));
+      const reach=.034*round+(.02+.085*out)*(.5+pleat)*round;
+      return [x+nx*reach,y-out*.93+.03*round+.012*drift(s*4,t*4),z+nz*reach*.72,1-.42*Math.max(0,-pleat)*round];
+    },'linen',1.9,1.56);
+  });
+}
+// Closed since the funeral. Somebody has wiped three of the keys.
+function piano(k) {
+  k.shade(4.58,1.98,1.2,2.1);k.shade(4.58,1.98,.76,1.6,.006);
+  k.block(4.59,.63,1.98,.66,1.26,1.5);
+  k.scan('piano',4.585,0,1.98,-pi/2);
+  k.scan('daisy-vase',4.72,1.258,1.42,.9);
+  k.scan('clock',4.73,1.258,2.05,-pi/2+.06);
+  k.scan('ashtray',4.7,1.258,2.5,.2,{scale:.8});
+}
+// She has been turned round. She used to look at the bed. The rabbit was put
+// to its lessons, the bear holds the other end of the line.
+function dolls(k) {
+  k.shade(1.9,.48,1.1,1.2);
+  k.block(1.9,.37,.48,.66,.74,.73,false);
+  k.scan('drawing-desk',1.9,0,.48,-pi/2);
+  k.scan('rabbit',1.88,.36,.7,pi,{scale:.92});
+  k.shade(.86,6.02,1.35,.75);
+  k.block(.86,.33,6.02,1,.66,.5,false);
+  k.scan('rocking-horse',.86,0,6.02,pi-.42);
+  k.scan('bear',3.12,.02,3.62,.9,{scale:.85});
+  k.shade(4.63,3.42,.5,.52);
+  k.block(4.67,.2,3.42,.34,.4,.36,false);
+  k.scan('doll',4.64,0,3.42,-pi/2+.05,{scale:1.06});
 }
 
 export function livedIn(k,r) {
@@ -407,30 +394,30 @@ export function livedIn(k,r) {
     case 'kitchen':
       if(k.house==='farm') {
         notices(k,r,'west',1.037);
-        umbrella(k,.224,1.312);
+        umbrella(k,.27,1.312,pi/2);
         steps(k,.364,2.461,-pi/2,4);
         mark(k,14,.78,.006,2.511,1.65,1.269);
         k.at(.197,0,.296,.219,()=>{
           for(let i=0;i<5;i++) k.panel('print',faded,.271+i*.038,.009+i*.001,.281+.043*i,.322,.492,.197*i,-pi/2,i%2?4:5);
           tin(k,.251,.02,.281,.112,.21,0x435950,9);
         });
-        pegRail(k,r,'east',4.778,[0x9c7e55,null,0x819486],.265);
+        pegRail(k,r,'east',4.778,['apron',null,'towel',null,null],.265);
       } else if(k.house==='mill') {
         steps(k,.441,2.523,-1.426,4);
         notices(k,r,'north',4.224);
       } else {
         steps(k,3.458,4.679,.196,4);
-        pegRail(k,r,'east',.371,[0x677974,null,0xb8815a]);
+        pegRail(k,r,'east',.371,[['shirt',0x8a8f86],null,'apron',null,null]);
       }
       break;
     case 'living':
       dominoes(k);
-      notices(k,r,'east',1.898);
-      umbrella(k,4.726,1.406);
+      notices(k,r,'east',1.98,1.79);
+      k.detail(()=>piano(k));
       steps(k,4.673,3.413,pi/2,3);
       k.at(3.336,0,5.876,.219,()=>{
         for(let i=0;i<4;i++) k.panel('print',faded,0,.009+i*.002,i*.074,.341,.429,.112*i,-pi/2,i%2?6:4);
-        tin(k,0,.02,.214,.094,.137,0x4f3524,9);
+        k.scan('mug',.03,.018,.2,2.1);
       });
       break;
     case 'dining':
@@ -438,12 +425,11 @@ export function livedIn(k,r) {
       mark(k,12,2.973,.006,5.783,2.764,.939);
       k.at(3.46,0,.684,.279,()=>{
         k.panel('print',faded,0,.01,0,.312,.413,.528,-pi/2,4);
-        tin(k,0,.012,0,.098,.271,0x804221,8);
-        tin(k,.208,.012,.058,.065,.117,0x4b594a,11);
+        k.shade(0,0,.46,.46,.013);k.scan('crock',0,.012,0,.6,{scale:.88});
       });
       break;
     case 'wash':
-      pegRail(k,r,'south',5.528,[0xd3b284,0x89896f,null,0xd7c9b7,0x8f5644]);
+      pegRail(k,r,'south',5.528,['overalls',['towel',0xc9c3a9],null,['shirt',0xc2bca8],['towel',0xb39a86]]);
       soapRack(k,r);
       mark(k,13,1.34,.006,1.416,2.26,.937);
       steps(k,3.546,.331,pi,4);
@@ -453,16 +439,25 @@ export function livedIn(k,r) {
         k.at(5.882,0,2.904,-pi/2,()=>fishingRods(k));
         k.panel('print',faded,4.337,.007,1.241,.304,.211,.447,-pi/2,5);
       } else if(k.house==='white') {
-        pegRail(k,r,'south',5.71,[0x756954,null,0xd0d7c1],.226);
+        pegRail(k,r,'south',5.71,['dress',null,['towel',0xc3c9b6],null,null],.226);
       } else {
-        pegRail(k,r,'east',4.619,[0xbea472,null,0x786450]);
+        pegRail(k,r,'east',4.619,['overalls',null,['shirt',0x9a8a76],null,null]);
       }
       break;
-    case 'net':steps(k,4.665,2.418,pi/2,4);break;
+    case 'net':
+      // The wet bundle between the rope coils and the pail.
+      k.scan('net',3.13,.002,.63,.28,{scale:.93});
+      steps(k,4.665,2.418,pi/2,4);
+      k.detail(()=>{
+        k.at(.42,.01,.2,.35,()=>k.scan('oar',0,0,0,0,{rx:-.05,rz:.13}));
+        k.wall(r,'north',1.13,1.29,()=>{k.panel('shade',0,0,.28,.004,.62,.8);k.scan('deer-trophy',0,0,.209,0);});
+      });
+      break;
     case 'hall':
       steps(k,2.453,.361,pi,5);
-      k.detail(()=>wallPhone(k,r));
+      k.detail(()=>{wallPhone(k,r);tallClock(k);umbrella(k,1.31,.27,0);});
       break;
+    case 'landing':k.detail(()=>pram(k));break;
     case 'bath': {
       const north=k.house==='farm';
       const x=north?3.87:2.092,z=north?1.55:3.438;
@@ -470,9 +465,9 @@ export function livedIn(k,r) {
       k.detail(()=>steps(k,x-.14,z,north?-.16:pi-.157,3));
       break;
     }
-    case 'sew':k.detail(()=>sewingSamples(k,r));break;
+    case 'sew':k.detail(()=>{sewingSamples(k,r);dressForm(k);});break;
     case 'child':
-      k.detail(()=>biplane(k));
+      k.detail(()=>{biplane(k);dolls(k);});
       telephone(k);
       schoolSlate(k,r);
       notices(k,r,'south',2.107);
@@ -484,10 +479,12 @@ export function livedIn(k,r) {
           k.drape([0x975234,0xb68436,0x476057][i%3],5,3,(u,v)=>[a+(u-.5)*.278*(1-v),y-v*.372,.013+.026*Math.sin(v*4+u*6)],'linen',.28,.37);
         }
       },.02);
-      for(let i=0;i<8;i++) {
-        const x=3.802+k.rand()*.417,z=3.908+k.rand()*.841;
-        k.box('trim',[0x90513b,0x426a6b,0xd0a344][i%3],x,.059,z,.081,.097,.092,0,pi*k.rand());
-      }
+      // His blocks are back in their box. He did not put them there.
+      settled(k,32,()=>{
+        k.shade(4.46,6.42,1.2,1.3);k.shade(4.46,6.42,.86,.94,.006);
+        k.block(4.46,.225,6.42,.8,.45,.88,false);
+        k.scan('toy-chest',4.46,0,6.42,-.2);
+      });
       break;
   }
 }

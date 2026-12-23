@@ -35,6 +35,9 @@ export class Space {
   porches = [];
   tapes = [];
   loot = [];
+  cells = [];
+  // Things that make him say something when he first looks at them.
+  sights = [];
   rayId = 0;
   rooms = [];
   limits = {x0: 14, z0: 10, x1: 244, z1: 165};
@@ -120,7 +123,9 @@ export class Space {
   obstacle(x,y,z,r,h,passDoors=false) {
     for(const o of this.boxes.get(key(cell(x),cell(z)))||empty) {
       if(!o.solid||passDoors&&o.door)continue;
-      if((o.enabled||passDoors&&o.parked&&!o.parked.broken)&&touches(o,x,y,z,r,h))return o;
+      // Reserve the open leaf as soon as it moves. Sight still follows the
+      // hinge, but a runner cannot step into the leaf before it settles.
+      if((o.enabled||o.parked&&!o.parked.broken&&(passDoors||o.parked.open))&&touches(o,x,y,z,r,h))return o;
     }
     return null;
   }

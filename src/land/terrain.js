@@ -73,6 +73,7 @@ export async function fields() {
 
 export function terrain(group,field,mat) {
   const {height,data,shadow}=field;
+  const width=shadow.width/6;
   // Reuse the height buffer. Its spare channel holds contact occlusion;
   // separate maps here would exceed WebGL2's sixteen fragment samplers.
   const ao=shadow.getContext('2d').getImageData(0,0,shadow.width,shadow.height).data;
@@ -89,7 +90,7 @@ export function terrain(group,field,mat) {
       uniform float night;\n`+shader.fragmentShader
       .replace('#include <map_fragment>',`
         vec2 plot=vMapUv*vec2(2.9,-2.9);
-        vec2 st=vec2((plot.x+.08333)/256.,(plot.y+8.08333)/192.);
+        vec2 st=vec2((plot.x+.08333)/${width}.,(plot.y+8.08333)/192.);
         vec4 field=texture2D(wearMap,st);
         // Clods and turf stand a centimetre or two proud of their hollows.
         // Shift along the world-space eye ray, only while a pixel resolves it.
@@ -137,7 +138,7 @@ export function terrain(group,field,mat) {
         float dirt=smoothstep(.08,.71,max(max(bank,wear),sown*(.58+.23*row))+field.b*.52);
         // Between the tussocks the wet ground shows through its thin sward.
         float scalp=smoothstep(.02,.115,.545-mudGrain.b*.62-swale.b*.38+(1.-thatch)*.036);
-        dirt=max(dirt,.83*scalp);
+        dirt=max(dirt,.7*scalp);
         float pressed=smoothstep(.35,.9,wear);
         // Bare pebbles break the surface of compacted tyre tracks. The
         // shoulder picks up windblown leaf fragments, not a feathered line.
@@ -158,7 +159,10 @@ export function terrain(group,field,mat) {
         float slick=1.-smoothstep(.0,.085,tide);
         float water=max(max(wet*.84,slick),pressed*pooled);
         float standing=smoothstep(.62,.93,pressed*pooled);
-        vec3 dryColor=grass*vec3(.63,.78,.47)*(1.-.38*field.b)*thatch;
+        // The low runners disappear into a matching, uneven mat. Keep
+        // standing water, wheel tracks and leaf litter out of its tint.
+        float growth=clamp(.48+3.1*low-2.*(mudGrain.b-.53),0.,1.);
+        vec3 dryColor=grass*mix(vec3(.71,.77,.41),vec3(.39,.67,.32),growth)*(1.-.38*field.b)*thatch;
         vec3 mudColor=mix(earth*vec3(1.32,1.27,1.21),peat*vec3(1.16,1.06,.96),silty);
         vec3 loam=mix(mix(dryColor,mudColor,dirt),debris*vec3(1.48,1.37,1.32),litter);
         loam=mix(loam,vec3(.031,.026,.017),standing*.8);
@@ -187,7 +191,10 @@ export function terrain(group,field,mat) {
   };
   // Crack-free grid; coarser outside the playable rectangle. Slope normals are shared
   // across chunks by sampling the same continuous field on both sides of a seam.
-  const xs=[-60,0,48,96,144,192,240,256,316], zs=[-68,-8,40,88,136,184,244];
+  const xs=[-60,0,48,96,144,192,240,288,336,width,width+60], zs=[-68,-8,40,88,136,184,244];
+  const east=new T.Group();
+  east.matrixAutoUpdate=false;
+  group.add(east);
   const axis=(start,end)=>Math.round((end-start)*(end-start>48?.2:1));
   for(let i=1;i<xs.length;i++) for(let j=1;j<zs.length;j++) {
     const x0=xs[i-1],z0=zs[j-1],w=xs[i]-x0,d=zs[j]-z0,n=axis(x0,xs[i]),m=axis(z0,zs[j]);
@@ -207,6 +214,7 @@ export function terrain(group,field,mat) {
     geom.setAttribute('color',new T.BufferAttribute(rgb,3));
     const mesh=new T.Mesh(geom,mat.ground);
     mesh.receiveShadow=true;
-    group.add(mesh);
+    (x0>=240?east:group).add(mesh);
   }
+  return eye=>{east.visible=eye.x>125;};
 }

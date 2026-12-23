@@ -12,17 +12,12 @@ function unpack(path) {
 
 export function assetURL(path) {
   if (import.meta.env.MODE === 'portable') return URL.createObjectURL(unpack(path));
-  // The cuts and their PCM offsets change together between releases. Keep
-  // the untouched landscape, music and textures in the browser cache.
-  const updated=path==='/sounds/cuts.json'||path==='/sounds/voice.mp3'||
-    path==='/interior/keepsakes.webp'||path==='/interior/residue.webp'||
-    path==='/interior/linen.webp'||path==='/interior/ticking.webp'||
-    path==='/land/maize.webp'||path==='/land/folia.webp';
-  return '.' + path + (updated?'?v='+version:'');
+  // Meshes, textures and sound banks change together between releases.
+  return '.' + path + '?v=' + version;
 }
 
 export function fetchAsset(path) {
   // No object URL to pin the compressed textures, audio or rig after loading.
-  if (import.meta.env.MODE === 'portable') return new Response(unpack(path));
+  if (import.meta.env.MODE === 'portable') return Promise.resolve(new Response(unpack(path)));
   return fetch(assetURL(path));
 }

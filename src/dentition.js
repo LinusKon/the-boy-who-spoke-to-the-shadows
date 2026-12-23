@@ -105,9 +105,9 @@ export function dentition(head, jaw) {
           const wet = t === 0 ? .27 : .64 + .13*flute
           colour.setXYZ(vertex, .118*wet,.026*wet,.033*wet)
         } else {
-          const stain = smoothstep(h+.052*flute,.04,.55+.12*Math.sin(seed))
+          const stain = smoothstep(h+.079*flute,.035,.69+.16*Math.sin(seed))
           const edgeLight = .085*wear - .23*wear*notch
-          const shade = (.86+.14*Math.sin(seed)+.084*flute)*(.5+.5*stain)
+          const shade = (.79+.168*Math.sin(seed)+.124*flute)*(.45+.55*stain)
           colour.setXYZ(vertex, shade*(lerp(.31,.79,stain)+edgeLight),
             shade*(lerp(.099,.64,stain)+edgeLight),shade*(lerp(.033,.402,stain)+edgeLight*1.53))
         }

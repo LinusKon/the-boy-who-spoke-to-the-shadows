@@ -6,13 +6,19 @@ At sunset you find a warning in your own handwriting. Set traps around Backwater
 
 Play with headphones. Graphic horror, sudden loud sounds and flashes. The desktop game needs WebGL 2, a mouse and a keyboard. Press **E** to interact, **M** for your map and inventory, or **Esc** for controls and settings. In a WebXR browser, open the HTTPS game link and choose **Play in VR** with two tracked controllers. For offline desktop play, unzip the download and open `Backwater.html`.
 
-Seven kinds of trap, 22 places to hide and two locked guns. If it pries the door open, wait for the pull and press **E** to shove it back. **G** draws or slings a gun, **H** swaps guns and **R** reloads. Two close hits end the hunt. You can also make it through the night without a gun.
+Build nine kinds of trap at the workbench by the stable stairs. Arrange two supplies side by side or one below the other; twine and tins can make a tripwire or a bell. Pack a trap, choose it with **1–9** or from your inventory, then aim and press **E** to set it.
+
+Sprint with **Shift**, break its line of sight and crouch with **C** to change course quietly. Step around loose stones, sticks, tins, glass, chains and lifted floorboards. Crouching softens a misstep but doesn't silence it. Ripples show how loud you are, not whether it heard you. An open eye means you are in view. Three lashes mean it has spotted you. Hard removes the early warning at the edge of its sight. You can turn off both cues in Settings.
+
+Pick up the flashlight and a spare D cell beside the letter on the farmhouse kitchen table. The old cell is almost flat. Press **F** to switch the light on or off. Holding the left mouse button to focus the beam drains the battery twice as fast. When the beam starts to flicker, press **B** to fit a spare. The light goes out while you unscrew the cap. You'll find more cells in the buildings and along the forest trails. In Endless Night you start with the flashlight.
+
+There are 22 places to hide. If it pries the door open, wait for the pull and press **E** to shove it back. **G** draws or slings a gun, **H** swaps guns and **R** reloads. Two close hits end the hunt. There are only four shells on the farm, but you can reach dawn without firing a shot. Personal bests keep your longest night and fastest kill in this browser for each mode and difficulty. The clock starts at nightfall and stops while paused.
 
 If your browser blocks the title music, choose **Enable sound**. Settings has separate music and master volume controls.
 
 ## Local build
 
-Use Node 24. The [release](https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases) matching `package.json` contains the farm pack. The archive includes `public/` and its material and font credits. From the repository root:
+Use Node 24. For a published version, get its farm pack from the [release](https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases) matching `package.json`. The archive contains `public/`, including material and font credits. If you already have the matching `public/` directory, start at `npm ci`. Run these commands from the repository root:
 
 ```sh
 tag="v$(node -p 'require("./package.json").version')"

@@ -4,6 +4,8 @@ import {bodyFit} from './clearance.js'
 import {prowl} from './prowl.js'
 import {dentition, gumRidge} from './dentition.js'
 import {dressHands} from './claws.js'
+import {groom} from './forelock.js'
+import {pelt} from './pelt.js'
 
 const { clamp, lerp, smoothstep, damp } = THREE.MathUtils
 
@@ -51,12 +53,12 @@ const flesh = `
 `
 
 async function materials(load) {
-  const channels={relief:2,film:1,pores:2,nap:1}
+  const channels={relief:2,creases:2,film:1,pores:2,nap:1}
   const texture=(name,albedo=false,repeat=false,gain=4)=>load(path+name+'.webp',albedo,repeat,gain,channels[name])
-  const [map, relief, film, hide, pores, horn, locks, nap, iris] = await Promise.all([
+  const [map, relief, film, hide, pores, horn, locks, nap, iris, creases] = await Promise.all([
     texture('mask',true),texture('relief'),texture('film'),texture('hide',true,true,1),
     texture('pores',false,true,1),texture('horn',false,true,1),texture('locks',true),
-    texture('nap',false,true),texture('iris',false,false,1)
+    texture('nap',false,true),texture('iris',false,false,1),texture('creases')
   ])
   const skin = options => new THREE.MeshStandardMaterial(options)
   const wet = options => new THREE.MeshPhysicalMaterial(options)
@@ -64,16 +66,17 @@ async function materials(load) {
   fleece.onBeforeCompile = shader => {
     // Nap is a single-channel R8 height map. Modulate all three channels.
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-      diffuseColor.rgb *= .47 + 1.35 * texture2D(map, vMapUv).r;
+      float fur = texture2D(map,vMapUv).r;
+      diffuseColor.rgb *= vec3(.71,.59,.42)*(.12+fur*fur*1.79);
     `).replace('#include <aomap_fragment>', `
       #include <aomap_fragment>
-      reflectedLight.directSpecular *= .21;
-      reflectedLight.indirectSpecular *= .21;
-      reflectedLight.indirectDiffuse *= 1.12;
+      reflectedLight.directSpecular *= .125;
+      reflectedLight.indirectSpecular *= .105;
+      reflectedLight.indirectDiffuse *= .92;
     `)
   }
   const teeth = wet({vertexColors:true, map:horn, bumpMap:horn, bumpScale:.13,
-    roughness:.36, ior:1.48, clearcoat:.24, clearcoatRoughness:.27})
+    roughness:.43, ior:1.43, clearcoat:.13, clearcoatRoughness:.3})
   teeth.onBeforeCompile = shader => {
     const varying = 'varying vec2 vFissure;\n'
     shader.vertexShader = varying + 'attribute vec2 fissure;\n' + shader.vertexShader
@@ -84,25 +87,28 @@ async function materials(load) {
       float line = abs(vFissure.x + .047*grain + .026*sin(39.*along));
       float footprint = max(.012,fwidth(vFissure.x));
       float crack = smoothstep(.47,.88,along)*(1.-smoothstep(0.,footprint,line))*.012/footprint;
-      diffuseColor.rgb *= (1. + .58*grain)*(1.-.83*crack);
+      diffuseColor.rgb *= (1. + .81*grain)*(1.-.83*crack);
     `).replace('#include <lights_physical_fragment>', `
       roughnessFactor += .3*grain;
       #include <lights_physical_fragment>
     `).replace('#include <aomap_fragment>', `
       #include <aomap_fragment>
-      reflectedLight.indirectDiffuse *= 2.25;
-      vec3 direct = reflectedLight.directDiffuse;
-      reflectedLight.directDiffuse /= 1. + .63*max(direct.r,max(direct.g,direct.b));
+      reflectedLight.indirectDiffuse *= 1.48;
+      vec3 received = reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.03));
+      reflectedLight.directDiffuse /= 1. + .9*max(received.r,max(received.g,received.b));
     `)
   }
   const mask = wet({map, emissiveMap:map, emissive:0xb9d9ec, emissiveIntensity:0,
     bumpMap: relief, bumpScale: .19, roughnessMap: relief, ior: 1.37,
-    clearcoatMap: film, clearcoat: .32, clearcoatRoughness: .34})
+    clearcoatMap: film, clearcoat: .27, clearcoatRoughness: .4})
+  const effort = {value:new THREE.Vector4()}
   mask.onBeforeCompile = shader => {
     // The face atlas is split into hundreds of UV islands. Lay continuous
     // fine relief across those cuts in the undeformed sculpt instead.
     shader.uniforms.dermis = {value:pores}
-    const varying = 'varying vec3 vMouth; varying vec4 vSnout, vCheek;\n'
+    shader.uniforms.crease = {value:creases}
+    shader.uniforms.effort = effort
+    const varying = 'uniform vec4 effort; varying vec3 vMouth; varying vec4 vSnout, vCheek;\n'
     shader.vertexShader = varying + 'attribute vec4 grinNormal;\n' + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `
         #include <beginnormal_vertex>
@@ -128,8 +134,27 @@ async function materials(load) {
         vSnout = vec4(snout,hinge*smoothstep(.15,.94,morphTargetInfluences[0]));
         float socket = distance(vec3(abs(position.x),position.yz),vec3(.11381,1.22378,-1.0354));
         vCheek = vec4(normal,1.-smoothstep(.0465,.0515,socket));
+      `).replace('#include <morphtarget_vertex>', `
+        #include <morphtarget_vertex>
+        // Independently tense the two superficial muscles. Grin still
+        // carries the whole dental arch; neither a socket nor its tooth
+        // stretches to lift the corner of the lip. Work in the bind pose
+        // so UV twins stay welded when the jaw rotates underneath.
+        vec3 p = vec3(abs(position.x),position.y,-position.z);
+        float side = smoothstep(-.044,.044,position.x)*2.-1.;
+        float lift = mix(effort.x,effort.y,.5+.5*side);
+        float fold = (1.-smoothstep(.026,.093,abs(p.x-.097)))
+          * (1.-smoothstep(.023,.104,abs(p.y-1.024))) * smoothstep(1.07,1.15,p.z);
+        float lipLift = fold*lift;
+        transformed.xy += vec2(.008*side,.022)*lipLift;
+        float ala = (1.-smoothstep(.006,.034,abs(p.x-.044)))
+          * (1.-smoothstep(.012,.053,abs(p.y-1.024-.57*p.x))) * smoothstep(1.212,1.258,p.z);
+        transformed.xy += vec2(.008*side,.005)*ala*(effort.w+.44*lift);
+        float knot = (1.-smoothstep(.008,.063,abs(p.y-1.244-.32*p.x)))
+          * (1.-smoothstep(.043,.087,abs(p.x-.091))) * smoothstep(1.035,1.091,p.z);
+        transformed += vec3(-.009*side,-.011,-.008)*knot*(effort.z+.19*lift);
       `)
-    shader.fragmentShader = varying + 'uniform sampler2D dermis;\n' + shader.fragmentShader
+    shader.fragmentShader = varying + 'uniform sampler2D dermis, crease;\n' + shader.fragmentShader
     .replace('#include <clearcoat_pars_fragment>', '#include <clearcoat_pars_fragment>' + flesh)
     .replace('#include <normal_fragment_maps>', `
       // The baked relief is a difference per pixel. Hold its slope as the
@@ -155,17 +180,32 @@ async function materials(load) {
       // Combed lines, turned across the bridge and softened to dry folds.
       float line = texture2D(dermis, vec2(2.9*skinUv.y+.3*fleck.r, .66+.7*skinUv.x), 2.6).r - .5;
       float dry = (1.-tissue)*(1.-enamel)*smoothstep(.02,.15,diffuseColor.r);
-      float skinHeight = dry*(.00038*fine - .00017*pit + .0003*line);
+      vec2 aged = texture2D(crease,.5+vSnout.xy/vec2(.5,.7)).rg-vec2(.575,.135);
+      // Foreshorten the folds off the temples. A camera-space texture
+      // would slip off the jaw the moment either corner of the lip lifts.
+      aged*=dry*smoothstep(.157,.277,-vSnout.z)*smoothstep(.055,.446,-vCheek.z);
+      // The folds deepen over the nose and between the eyes on exertion.
+      float strain = effort.z * (1.-smoothstep(.08,.176,abs(vSnout.x)));
+      float skinHeight = dry*(.00045*fine - .00024*pit + .00032*line)+(.0033+.0016*strain)*aged.r;
       normal = perturbNormalArb(-vViewPosition,normal, (.32+.25*tissue)*vec2(dFdx(relief),dFdy(relief)),faceDirection);
       normal = tactile(normal,skinHeight,faceDirection);
     `).replace('#include <lights_physical_fragment>', `
-      diffuseColor.rgb *= mix(vec3(.95,.897,.87),vec3(1.26,1.09,.82),enamel);
+      diffuseColor.rgb *= mix(vec3(.88,.85,.81),vec3(.87,.72,.46),enamel);
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.056,.012,.015),smoothstep(.03,.8,socket));
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.082,.02,.024) + .18*diffuseColor.rgb,vSnout.w);
       float groove = 1.-smoothstep(.001,.006,abs(vSnout.x-.008 + .004*fleck.r));
       diffuseColor.rgb += gum * vec3(.047,.009,.015) + tongue * (1.-.37*groove)*vec3(.17,.035,.05);
       diffuseColor.rgb *= 1. + vec3(.27,.40,.43)*fleck.g + (.41+.27*tissue)*relief;
-      diffuseColor.rgb *= 1. - dry*(vec3(.09,.12,.135)*pit - .15*line - .26*fine);
+      diffuseColor.rgb *= 1. - dry*(vec3(.17,.216,.23)*pit - .19*line - .28*fine);
+      diffuseColor.rgb *= 1. + (1.+.34*strain)*aged.x;
+      diffuseColor.rgb *= 1. - aged.y*vec3(.39,.92,.83);
+      // A cold hollow below the orbit and warm, damp tissue along each
+      // nostril. Retain the pale, dusty bridge in a head-on torch beam.
+      float hollow = 1.-smoothstep(.043,.123,distance(vec3(abs(vSnout.x),vSnout.yz),vec3(.117,.006,-.333)));
+      float nostril = 1.-smoothstep(.011,.061,distance(vec3(abs(vSnout.x),vSnout.yz),vec3(.035,-.141,-.542)));
+      diffuseColor.rgb *= 1.-hollow*vec3(.36,.5,.44) - nostril*vec3(.072,.229,.253);
+      roughnessFactor = mix(roughnessFactor,.31+.18*fleck.r,nostril*.83);
+      roughnessFactor -= .147*aged.y;
       // The painted eye left its black pigment on the lid that now moves in
       // front of a real one. Bruised, lightly creased skin tells them apart.
       float lid = vCheek.w*(1.-smoothstep(.02,.1,sampledDiffuseColor.r));
@@ -173,6 +213,7 @@ async function materials(load) {
       roughnessFactor = mix(roughnessFactor,.37,enamel);
       roughnessFactor = mix(roughnessFactor,.315,tissue) + .21*pore.g;
       roughnessFactor = mix(roughnessFactor,.5,lid);
+      roughnessFactor = max(roughnessFactor, .62*dry*(1.-nostril));
       #include <lights_physical_fragment>
       material.clearcoat = max(material.clearcoat,.34*enamel + .44*tissue);
       material.clearcoatRoughness = mix(material.clearcoatRoughness,.255+.22*pore.g,tissue);
@@ -184,12 +225,18 @@ async function materials(load) {
       // Roll off the light, not the lit colour: stains, folds and pores keep
       // their contrast when the torch is an arm's length away.
       vec3 received = direct/max(diffuseColor.rgb,vec3(.03));
-      reflectedLight.directDiffuse /= 1. + .62*max(received.r,max(received.g,received.b));
+      reflectedLight.directDiffuse /= 1. + .73*max(received.r,max(received.g,received.b));
+      reflectedLight.directSpecular *= mix(1.,.62,dry*(1.-nostril));
     `).replace('#include <opaque_fragment>', `
       // The vault blocks the torch and the broad sky reflection on the
       // inside of the hinge. Include the saliva coat in this occlusion.
       float inside = vSnout.w * (1.-smoothstep(.028,.13,sampledDiffuseColor.r));
       outgoingLight *= mix(vec3(1.),vec3(.17,.048,.054),max(inside,vMouth.z));
+      // The black mantle casts a soft penumbra on the brow and temples;
+      // individual strands are narrower than a shadow-map texel.
+      float hairline = max(smoothstep(.15,.29,vSnout.y),
+        smoothstep(.113,.198,abs(vSnout.x))*smoothstep(-.23,-.122,vSnout.y));
+      outgoingLight *= 1.-.77*hairline;
       #include <opaque_fragment>
     `)
   }
@@ -197,18 +244,19 @@ async function materials(load) {
   // bleaching out the iris when the player points the torch at it.
   const eyes = skin({vertexColors: true, map: iris, roughness: .43, color: new THREE.Color(4.2, 3.25, 2.91)})
   eyes.onBeforeCompile = shader => {
-    // Measure from the optical axis before the eyeball turns. The 21 mm
+    // Measure from the optical axis before the eyeball turns. The 24 mm
     // iris has a clear rim; beyond that the sclera recedes into a red socket.
-    const eye = 'varying vec2 vEye;\n'
+    const eye = 'varying vec2 vEye; varying float pallor;\n'
     shader.vertexShader = eye + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       vec3 sphere = vec3(abs(position.x),position.yz) - vec3(.11381,1.22378,-1.0354);
-      vEye = sphere.xy + sphere.z*vec2(.063,.119);
+      vEye = .856*(sphere.xy + sphere.z*vec2(.063,.119));
+      pallor = position.x>0.?.21:.71;
     `)
     shader.fragmentShader = eye + shader.fragmentShader.replace('#include <aomap_fragment>', `
       #include <aomap_fragment>
       vec3 rim = mix(vec3(1.),vec3(.29,.135,.11),smoothstep(.0205,.0355,length(vEye)));
-      reflectedLight.indirectDiffuse *= 3.2*rim;
+      reflectedLight.indirectDiffuse *= 2.53*rim;
       reflectedLight.directDiffuse *= rim/(1. + .85*reflectedLight.directDiffuse);
       // The hole behind the iris returns nothing, not even its own gloss.
       float open = smoothstep(.0104,.0117,length(vEye));
@@ -221,7 +269,10 @@ async function materials(load) {
       float radius = length(vEye), turn = atan(vEye.y,vEye.x);
       float limbus = smoothstep(.0188,.0214,radius);
       vec3 iris = mix(vec3(.0165,.0082,.0056),vec3(.098,.056,.039),smoothstep(.0106,.0128,radius)*(1.-smoothstep(.0176,.0208,radius)));
-      vec3 white = vec3(.094,.074,.078);
+      // One lens has clouded. Keep the centre black and a narrow, darker
+      // limbus rather than a glowing or uniformly coloured disc.
+      iris = mix(iris,vec3(.107,.119,.143),pallor*smoothstep(.0121,.0153,radius)*(1.-smoothstep(.0178,.0205,radius)));
+      vec3 white = vec3(.039,.041,.035);
       float reach = (radius-.0205)*420.;
       float vessel = 0., bed = 0.;
       for (int i = 0; i < 3; i++) {
@@ -237,7 +288,7 @@ async function materials(load) {
       diffuseColor.rgb *= mix(iris,white,limbus)*(1.-.72*limbus*(1.-smoothstep(.0205,.0238,radius)));
     `)
   }
-  const body = wet({vertexColors: true, map: hide, bumpMap: pores, bumpScale: .002, roughnessMap: pores, ior: 1.36})
+  const body = wet({vertexColors: true, map: hide, bumpMap: pores, ior: 1.36})
   body.onBeforeCompile = shader => {
     // One finger spans barely 200 texels of the hide. Lay skin over the bare
     // hands in bind space, and crease every knuckle at its own hinge.
@@ -256,15 +307,30 @@ async function materials(load) {
         groove *= groove*groove*(.35+.65*own);
         return mix(groove,.17,smoothstep(.3,.9,footprint))*exp(-d*d/(width*width));
       }
-    `).replace('#include <color_fragment>', `
+      // Cylindrical UVs wind around the tips of the original ellipsoids.
+      // Comb the short coat down the length of each limb in bind space
+      // instead. Three overlapping planes also cover a bent shoulder.
+      float nap(vec2 p,vec2 dx,vec2 dy){
+        p.x+=.016*sin(16.*p.y+2.*sin(28.*p.x));
+        vec2 st=vec2(p.x*3.3,.47+.48*abs(fract(p.y*2.7)*2.-1.));
+        return textureGrad(bumpMap,st,dx*3.3,dy*3.3).r-.39;
+      }
+    `).replace('#include <map_fragment>', '').replace('#include <color_fragment>', `
       #include <color_fragment>
       vec3 bx = dFdx(vBind), by = dFdy(vBind);
       vec2 reach = .25*vDigit.xy, reachPx = .25*fwidth(vDigit.xy);
       float finger = length(vDigit.zw);
       float bare = max(smoothstep(.36,.74,-vBind.z)*(1.-smoothstep(.27,.63,vBind.y)),smoothstep(.1,.7,finger));
-      float skinHeight = 0., crease = 0., moist = 0.;
-      if (bare > .01) {
-        vec3 w = vFacing*vFacing; w *= w; w /= w.x+w.y+w.z+1e-4;
+      float skinHeight = 0., crease = 0., down = 0., gloss = 0.;
+      vec3 w = vFacing*vFacing; w *= w; w /= w.x+w.y+w.z+1e-4;
+      vec3 pigment = vec3(1.);
+      if (bare < 1.) {
+        down = w.x*nap(vBind.zy,bx.zy,by.zy) + w.y*nap(vBind.xz,bx.xz,by.xz) + w.z*nap(vBind.xy,bx.xy,by.xy);
+        float napMottle=grit(bumpMap,vBind.xy+.53*vBind.z,bx.xy+.53*bx.z,by.xy+.53*by.z,.38).r;
+        pigment = vec3(1.15,1.09,.96)*max(.16,.88+1.43*down+.52*napMottle);
+        skinHeight = .00163*down*(1.-bare);
+      }
+      if (bare > .0) {
         vec2 coarse = w.x*grit(bumpMap,vBind.yz,bx.yz,by.yz,4.6) + w.y*grit(bumpMap,vBind.xz,bx.xz,by.xz,4.6)
           + w.z*grit(bumpMap,vBind.xy,bx.xy,by.xy,4.6);
         vec2 fine = w.x*grit(bumpMap,vBind.zy,bx.zy,by.zy,11.3) + w.y*grit(bumpMap,vBind.zx,bx.zx,by.zx,11.3)
@@ -279,23 +345,25 @@ async function materials(load) {
         float weave = folds(.0,reachPx.x,290.,1.,290.*reach.x + 1.4*fine.r + 2.*bend) - .17;
         float pit = smoothstep(.05,.26,-fine.r);
         crease = clamp(crease + .2*finger*weave,0.,1.);
-        skinHeight = bare*(.00062*coarse.r + .00016*fine.r - .00014*pit - .0009*crease);
+        skinHeight += bare*(.00062*coarse.r + .00016*fine.r - .00014*pit - .0009*crease);
         float raw = finger*top*(exp(-reach.x*reach.x/.00032)+.5*exp(-reach.y*reach.y/.0002));
         diffuseColor.rgb *= 1. + bare*(vec3(.62,.72,.7)*coarse.r + .3*fine.r - .16*pit);
         diffuseColor.rgb *= mix(vec3(1.),vec3(1.06,.91,.89),raw*bare);
         diffuseColor.rgb *= 1. - bare*crease*vec3(.42,.54,.54);
-        // The hide map shows combed fur stretched over the palm. Keep its
-        // broad stains there and drop the strokes.
-        diffuseColor.rgb *= mix(vec3(1.),textureLod(map,vMapUv,4.6).rgb/max(sampledDiffuseColor.rgb,vec3(.06)),.58*bare);
-        moist = bare;
+        vec3 stains = mix(texture2D(map,vMapUv).rgb,textureLod(map,vMapUv,4.6).rgb,.69);
+        pigment = mix(pigment,vec3(.93,.827,.71)*stains,bare);
+        gloss = coarse.g;
         crease *= bare;
       }
+      diffuseColor.rgb *= pigment;
     `).replace('#include <roughnessmap_fragment>', `
-      #include <roughnessmap_fragment>
-      roughnessFactor = mix(roughnessFactor,clamp(.52+.4*(roughnessFactor-.5)+.3*crease,.44,.86),moist);
+      float roughnessFactor = mix(.83-.21*down,clamp(.51+.4*gloss+.3*crease,.44,.86),bare);
     `).replace('#include <normal_fragment_maps>', `
-      #include <normal_fragment_maps>
       normal = tactile(normal,skinHeight,faceDirection);
+    `).replace('#include <aomap_fragment>', `
+      #include <aomap_fragment>
+      reflectedLight.directSpecular *= mix(.25,.82,bare);
+      reflectedLight.indirectSpecular *= mix(.22,.78,bare);
     `)
   }
   const claw = wet({vertexColors: true, map: horn, roughness: .5, ior: 1.54, clearcoat: .12, clearcoatRoughness: .33})
@@ -346,62 +414,90 @@ async function materials(load) {
   // moving pinholes of light across the forehead and shoulders.
   // Create it last: opaque draws sort by material, so the face and the
   // undercoat then reject most of the 14,000 cards before they are shaded.
-  const hair = skin({vertexColors: true, map: locks, alphaTest: .19, alphaToCoverage: true,
-    side: THREE.DoubleSide, roughness: .83})
+  const hair = skin({vertexColors: true, map: locks, alphaTest: .195, alphaToCoverage: true,
+    side: THREE.DoubleSide, roughness: .9})
+  const ruff = {value:new THREE.Vector4()}
   hair.onBeforeCompile = shader => {
-    // A ribbon stands for a tuft of cylinders, not a flat surface. Light it
-    // along its fibres, so facets of neighbouring cards don't show as strokes.
+    // R: depth in the coat. G: coarse guard hair over matte down. B:
+    // unpinned length. All stored by pelt in the existing vertex paint.
+    shader.uniforms.ruff = ruff
+    shader.vertexShader = 'uniform vec4 ruff;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      float ridge = smoothstep(1.18,1.48,position.y)*(1.-smoothstep(.046,.34,abs(position.x)));
+      transformed += color.b * (ruff.xyz + vec3(0.,ruff.w*ridge*(.035+.047*color.g),0.));
+    `)
     shader.fragmentShader = shader.fragmentShader.replace('#include <clearcoat_pars_fragment>', `
       vec3 strand;
-      float sheen;
+      float sheen, coat, coarse;
       void RE_Direct_Fibre(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal,
           const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material,
           inout ReflectedLight reflectedLight) {
+        if (dot(directLight.color,vec3(1.))<.001) return;
         vec3 l = directLight.direction;
         float nl = dot(geometryNormal,l), tl = dot(strand,l);
-        float wrap = clamp(.62*nl+.38,0.,1.);
+        float wrap = saturate(.59*nl+.41);
+        float across = sqrt(max(0.,1.-tl*tl));
         reflectedLight.directDiffuse += directLight.color*BRDF_Lambert(material.diffuseContribution)
-          *wrap*mix(wrap,1.,.3)*(.45+.55*sqrt(max(0.,1.-tl*tl)));
+          *(.38+.62*across)*wrap*(.34+.66*wrap);
+        // Two glints at different positions along a lock: reflection from
+        // the cuticle, then a wider dyed return through the shaft. Never
+        // use a ribbon's face normal as a mirror.
         vec3 h = normalize(l+geometryViewDir);
-        float th = dot(normalize(strand+.11*geometryNormal),h), tt = dot(normalize(strand-.16*geometryNormal),h);
-        float gloss = .0065*pow(max(0.,1.-th*th),30.);
-        vec3 tint = .5*material.diffuseContribution*pow(max(0.,1.-tt*tt),8.);
-        reflectedLight.directSpecular += directLight.color*wrap*sheen*(gloss+tint);
+        float th = dot(strand,h) + .074*dot(geometryNormal,h);
+        float tt = th - .235*dot(geometryNormal,h);
+        float gloss = (.0051+.011*coarse)*pow(max(0.,1.-th*th),33.+62.*coarse);
+        vec3 tint = .35*material.diffuseContribution*pow(max(0.,1.-tt*tt),11.);
+        float rim = 1.-abs(dot(geometryNormal,geometryViewDir));
+        float amber = rim*rim * pow4(saturate(-dot(l,geometryViewDir)))*across;
+        reflectedLight.directSpecular += directLight.color*sheen*(wrap*(gloss+tint)
+          + vec3(.021,.017,.011)*amber*(.24+.76*coarse));
       }
       #undef RE_Direct
       #define RE_Direct RE_Direct_Fibre
       #include <clearcoat_pars_fragment>
-    `).replace('#include <map_fragment>', `
-      #include <map_fragment>
+    `).replace('#include <color_fragment>', `
       float fibre = sqrt(sampledDiffuseColor.g);
-      // Three or four damp strings per card survive where the single hairs
-      // have averaged out in the mip chain, and fade before they alias.
+      coarse = vColor.g;
+      coat = vColor.r * (1.-.46*smoothstep(.22,.94,vMapUv.y));
+      // Stragglers gather into thin ropes. Once the pixel is as wide as
+      // a rope keep its average only; stable silhouettes during pursuit.
       float across = vMapUv.x*16., row = floor(across);
-      float wave = 6.2832*(across*3. + .34*sin(vMapUv.y*5.+row*2.4) + .21*sin(vMapUv.y*13.+row*5.1));
-      float resolved = 1.-smoothstep(1.1,3.,fwidth(vMapUv.x)*302.);
+      float wave = 6.2832*(across*3. + .24*sin(vMapUv.y*7.+row*2.4) + .37*coarse);
+      float resolved = 1.-smoothstep(.9,2.8,fwidth(vMapUv.x)*302.);
       float string = resolved*cos(wave);
-      float root = smoothstep(.12,.94,vMapUv.y);
-      diffuseColor.rgb = vec3(.035 + .98*fibre)*(1.+.46*string)*(1.12-.62*root);
+      // Break a wide highlight into filaments. Its fine structure dies
+      // out before a single pixel covers half a period.
+      float fine = wave*3.73+.89*sin(25.*vMapUv.y+2.1*row);
+      float fineHair = (1.-smoothstep(.84,2.89,fwidth(fine)))*cos(fine);
+      string = .64*string+.51*fineHair;
+      diffuseColor.a *= 1. - .37*(resolved-string)*(.39+.61*coarse);
+      vec3 soot = mix(vec3(.028,.026,.027),vec3(.054,.042,.034),coarse*coarse);
+      diffuseColor.rgb = soot*(.062+fibre)*coat*(1.+.57*string);
     `).replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
       {
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
         vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv);
-        strand = px*uy.x - py*ux.x;
+        // Double-sided cards share one comb direction and one outward
+        // shell normal. No change of lighting as a card rolls edge-on.
+        normal *= faceDirection;
+        strand = (px*uy.x - py*ux.x)*sign(ux.x*uy.y-ux.y*uy.x);
         float l = dot(strand,strand);
         strand = l > 1e-18 ? strand*inversesqrt(l) : vec3(0.,1.,0.);
         vec3 wide = cross(strand,normal);
-        normal = normalize(normal - .55*resolved*sin(wave)*wide);
-        sheen = .45 + 1.1*fibre*(1.+.5*string);
+        strand = normalize(strand + (.093*string+.12*(coarse-.5))*normal + .049*resolved*sin(wave)*wide);
+        normal = normalize(normal - .31*resolved*sin(wave)*wide);
+        sheen = coat*(.37 + 1.8*fibre)*(1.+.77*string);
       }
     `).replace('#include <aomap_fragment>', `
       #include <aomap_fragment>
-      reflectedLight.indirectSpecular *= .055 + .23*fibre;
-      reflectedLight.indirectDiffuse *= 1.72 + .64*(1.-abs(dot(normal,normalize(vViewPosition))));
-      vec3 litFibre = reflectedLight.directDiffuse;
-      // A black coat stays black at arm's length from the torch.
-      reflectedLight.directDiffuse /= 1. + 9.5*max(litFibre.r,max(litFibre.g,litFibre.b));
-      reflectedLight.directSpecular /= 1. + 11.*reflectedLight.directSpecular;
+      reflectedLight.indirectSpecular *= coat*(.048+.31*coarse*fibre);
+      reflectedLight.indirectDiffuse *= 1.49;
+      // Compress torch irradiance, not pigment. Otherwise close to the
+      // light both deep roots and bright outer hairs reach the same grey.
+      vec3 beam = reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.00004));
+      reflectedLight.directDiffuse /= 1.+.17*max(beam.r,max(beam.g,beam.b));
+      reflectedLight.directSpecular /= 1.+5.5*reflectedLight.directSpecular/max(.18,sheen);
     `)
   }
   return {
@@ -412,7 +508,7 @@ async function materials(load) {
       blending: THREE.AdditiveBlending, fog: false, depthWrite: false}),
     silk: wet({color: 0xb9b1a8, roughness: .19, transparent: true, opacity: .69, depthWrite: false,
       clearcoat: .84, clearcoatRoughness: .09}),
-    fleece, hair
+    fleece, hair, ruff:ruff.value, effort:effort.value
   }
 }
 
@@ -540,6 +636,13 @@ function assemble(rig, surfaces) {
   }
   const trail = new THREE.Bone()
   named.Maske.add(trail)
+  // The rib cage and the pelvis can grow gaunt on their own: whatever hangs
+  // from them sits in a girdle that takes the scale back out.
+  for (const bone of [named.Becken, named.Brust]) {
+    bone.girdle = new THREE.Group()
+    bone.girdle.add(...bone.children)
+    bone.add(bone.girdle)
+  }
   root.updateMatrixWorld()
   const skeleton = new THREE.Skeleton([...joints, trail])
   const head = joints.indexOf(named.Maske), jaw = joints.indexOf(named.Kiefer)
@@ -558,13 +661,15 @@ function assemble(rig, surfaces) {
   }
   const shapes = {}
   for (const [key, part] of Object.entries(rig.parts)) shapes[key] = geometry(rig.view, part)
+  groom(shapes,head,joints.length)
+  pelt(shapes.body,shapes.hair,rig.bones)
   recessThroat(shapes.body, head)
   handTone(shapes.body)
-  dressHands(shapes.body, shapes.horn, rig.bones)
+  const claws = dressHands(shapes.body, shapes.horn, rig.bones)
   for (const [key, geo] of Object.entries(shapes)) bind(key, geo)
   bind('teeth', dentition(head,jaw))
   rig.bones.forEach(([, , , , , scale], i) => joints[i].scale.setScalar(scale))
-  return {root, frame, joints, named, trail, meshes}
+  return {root, frame, joints, named, trail, meshes, claws}
 }
 
 // Keys are local bone transforms, sampled at 72 Hz from the authored Actions.
@@ -599,17 +704,19 @@ function player(rig, joints) {
 
 export async function makeCreature(scene,load) {
   const [rig, surfaces] = await Promise.all([readRig(), materials(load)])
-  const {root, frame, joints, named, trail, meshes} = assemble(rig, surfaces)
+  const {root, frame, joints, named, trail, meshes, claws} = assemble(rig, surfaces)
   const play = player(rig, joints)
-  const {still, attack: leap} = rig.clips
+  const {attack: leap} = rig.clips
   const mask = named.Maske, jaw = named.Kiefer, neck = named.Nacken
   const fit = bodyFit(root, meshes, mask, jaw)
-  const gait = prowl(root, frame, named, rig.clips, play, fit)
+  const gait = prowl(root, frame, named, rig.clips, play, fit, claws)
   const eyes = [named['Blick.L'], named['Blick.R']]
   const axes = [-1, 1].map(sign => new THREE.Vector3(.063 * sign, .119, -1).normalize())
   const head = new THREE.Vector3(), target = new THREE.Vector3(), offset = new THREE.Vector3()
   const turn = new THREE.Quaternion(), aim = new THREE.Quaternion(), angles = new THREE.Euler(0, 0, 0, 'YXZ')
+  const locks = new THREE.Quaternion(), swing = new THREE.Quaternion()
   const bite = new THREE.Vector3(), bearing = new THREE.Quaternion()
+  const optical = new THREE.Vector3()
   const face = [jaw, ...eyes]
   // Soft contact shadows for the practical lights. Radius in metres; joint
   // matrices follow the same animation and narrow-aisle scale as the skin.
@@ -618,14 +725,17 @@ export async function makeCreature(scene,load) {
     ['Finger.03.C.L', .178], ['Finger.03.C.R', .178],
     ['Zehe.02.A.L', .147], ['Zehe.02.A.R', .147]
   ].map(([joint, radius]) => ({joint: named[joint], radius}))
-  let clock, motion, gallop, focus, alarm, shock, narrow, lag, lastYaw, voice, settled
+  let clock, motion, gallop, focus, alarm, shock, narrow, voice, settled, fixed
 
   function update(dt, pose, footfall) {
+    // At reset the mesh can still be at the scene of the previous kill.
+    // Place the first prints at the spawn; this is not a long, sharp turn.
+    if (!clock) gait.reset()
     clock += dt
     // The mineral face returns a little cold light across open ground.
     // Up close, let the skin, the eyes and their highlights stand on their own.
     const far = smoothstep(pose.range || 0, 11, 34)
-    surfaces.mask.emissiveIntensity = .47 * far
+    surfaces.mask.emissiveIntensity = .25 * far
     surfaces.lens.emissive.setRGB(.92*far, .74*far, .46*far)
     const age = pose.death ?? -1
     if (settled && age >= 1.55) return
@@ -646,16 +756,17 @@ export async function makeCreature(scene,load) {
     const hurt = gait.hurt
     hurt.update(pose, gait.cycle*2*Math.PI)
     shock = damp(shock, hurt.active ? 0 : pose.stunned, 18, dt)
-    narrow = damp(narrow, pose.tight, 10, dt)
+    narrow = damp(narrow, pose.lean ? 0 : pose.tight, 10, dt)
     focus = damp(focus, pose.target ? 1 : 0, 8.5, dt)
     const runMix = gallop < .001 ? 0 : gallop > .999 ? 1 : gallop
-    const weight = (motion < .001 ? 0 : motion > .999 ? 1 : motion) * (1 - shock)
+    const going = motion < .001 ? 0 : motion > .999 ? 1 : motion
     root.updateWorldMatrix(true, false)
     if (pose.target) root.worldToLocal(target.copy(pose.target))
     const looking = pose.attack > 0 ? 1 : focus * (1-shock)*living*(1-recoil)
     const gap = Math.hypot(target.x, target.z)
     // Leave the snout in front of the near plane even around short corners.
-    frame.position.z = Math.max(0, 1.51-gap) * smoothstep(-target.z, 0, .61) * (pose.target ? 1 : looking)
+    const {stature, peer} = gait
+    frame.position.z = pose.lean ? 0 : Math.max(0, 1.51-gap) * smoothstep(-target.z, 0, .61) * (pose.target ? 1 : looking)
     if (pose.xr) {
       // Headset lean is independent of the tracked target. Protect the
       // viewer immediately, including the first frame of acquisition.
@@ -666,26 +777,37 @@ export async function makeCreature(scene,load) {
     frame.scale.x = 1 - .539*narrow
     const low = (pose.low || 0) * (1 - grip)*living
     frame.scale.y = 1 - .355*low
-    const raised = pose.attack || scent || pose.watch || pose.door?.brace || recoil
-    fit.prepare(pose.space, dt, frame.scale.x, raised ? 1 : 0)
-    const active = gait.update(dt, pose, runMix, weight, clock, footfall)
+    const raised = pose.attack || scent || pose.watch || pose.door?.brace || recoil || stature.tall
+    // Around the edge of its cover the pose itself keeps clear of the wood.
+    fit.prepare(pose.lean ? null : pose.space, grip ? 1 : dt, frame.scale.x, raised ? 1 : 0)
+    const bound = runMix*(1-.89*narrow)*(1-low)
+    const active = gait.update(dt, pose, bound, going, clock, footfall)
     const pin = gait.pin
-    if (grip < 1) play(still, 0, 1 - active)
     play(leap, pose.attack, grip, face)
 
-    const breath = Math.sin(clock*2.47 + .27*Math.sin(clock*.78))
-    const twitch = Math.sin(clock*27.6)*shock
-    const rest = (1 - active)*(1 - grip)
-    // Idle inhales lift the neck, not the feet.
-    mask.position.y += rest*(.014*breath - .126*shock)
-    mask.position.z += .084*shock*living - .013*rest*breath
-    mask.rotateZ(rest*(.126*Math.sin(clock*.83) + .051*twitch))
-    mask.rotateX(rest*(.043*breath - .38*shock))
+    const rest = (1 - Math.max(active, going))*(1 - grip), stoop = rest*(1-stature.tall)
+    const peek = smoothstep(peer.weight, 0, 1)
+    if (shock) {
+      mask.position.y -= .126*stoop*shock
+      mask.position.z += .084*shock*living
+      mask.rotateZ(.051*stoop*Math.sin(clock*27.6)*shock)
+      mask.rotateX(-.38*stoop*shock)
+    }
     const loud = pose.voice || 0
     voice = damp(voice, loud, loud>voice ? 48 : 22, dt)
-    jaw.rotateX(-.022*breath*rest - (.043 + .069*alarm)*rest - .056*shock*living -
-      voice*.129*(1-grip)*living - .237*recoil - .163*(1-living))
-    let grin = Math.max(.61 + .39*Math.max(alarm,voice), runMix*motion, 1-living)
+    // The eyes stay on him for half a second before the lips draw back.
+    // While searching, the mouth is slack; a sprint or a bite bares it.
+    fixed = clamp(fixed + (pose.target ? dt : -1.72*dt),0,1.1)
+    const knows = smoothstep(fixed,.575,.963)*smoothstep(alarm,.22,.82)
+    jaw.rotateX(-.056*shock*living - .237*recoil - .163*(1-living))
+    jaw.rotation.x = lerp(jaw.rotation.x,-.002-.116*knows,.95*rest*living*(1-recoil))
+    jaw.rotateX(-.136*voice*(1-grip)*living)
+    const chase = runMix*motion
+    // Teeth stay bared at arm's length. In the long run the jaw works
+    // against the breath rather than carrying the frozen attack face.
+    const distant = smoothstep(pose.range ?? 0, 4, 11)
+    const strain = .59 + .12*Math.sin(clock*9.2 + Math.sin(clock*3.6))
+    let grin = Math.max(lerp(.046+.921*knows, lerp(1, strain, distant), chase), .83*voice, 1-living)
     let sidelong = 0, scrutiny = 0, squint = 0
     if (scent) {
       const intake = 1-smoothstep(Math.abs(sniff-(sniff<2.7 ? 1.65 : 3.75)), .025, .21)
@@ -697,7 +819,7 @@ export async function makeCreature(scene,load) {
       sidelong = scrutiny*(.21*(1-smoothstep(sniff, 3.919, 4.06))-.17*smoothstep(sniff, 4.96, 5.14))
       const smile = pin*smoothstep(pry, .015, .248)
       const gape = smile*(.078 + .094*smoothstep(pry, .545, .781))
-      jaw.rotation.x = lerp(jaw.rotation.x, -.009-.044*intake-gape, scent)
+      jaw.rotation.x = lerp(jaw.rotation.x, -.009-.044*intake-gape-.104*voice, scent)
       grin = lerp(grin, lerp(.048 + .195*intake + .056*open, 1, smile), scent)
     }
     if (hurt.weight) {
@@ -707,15 +829,40 @@ export async function makeCreature(scene,load) {
     if (grip) {
       // Draw the lips back just ahead of the chin. Hold the gape, then
       // close in the final 75 ms with the incisors still exposed.
-      grin = lerp(grin, pin || .17 + .83*smoothstep(pose.attack, .38, .68), grip)
-      const gape = smoothstep(pose.attack, .48, .77)*(1-smoothstep(pose.attack, .942, 1))
+      grin = lerp(grin, pin || lerp(.24+.21*knows, 1, smoothstep(pose.attack, .45, .69)), grip)
+      const gape = smoothstep(pose.attack, .54, .78)*(1-smoothstep(pose.attack, .942, 1))
       jaw.rotation.x = lerp(jaw.rotation.x, -.059 - .414*gape, grip)
     }
-    const blink = Math.max((1-scrutiny)*(1-smoothstep(Math.abs((clock % 6.73)-4.151), .012, .093)),
-      squint, shock*.86, hurt.weight*hurt.blink, recoil, 1-living)
+    // The first sight of prey costs it a breath. One side of the muzzle
+    // contracts, then the other. Out at the tree it never gives a full grin.
+    // On two legs too: the teeth only come out as it drops to run him down.
+    const hush = Math.max(peek, .94*stature.tall*(1-grip)*(1-scent)*(1-recoil)*living)
+    // A small working of the jaw beneath closed lips; the lifted cheek
+    // takes the lid with it. Don't dilute the rehearsed look at the slit.
+    const tension = smoothstep(Math.sin(clock*1.63 + .49*Math.sin(clock*1.23)), -.37, .98)
+    const pick = smoothstep(peer.held, .26, .57)*(1-smoothstep(peer.held,.78,1.43))*peek
+    jaw.rotation.x = lerp(jaw.rotation.x, -.014*(1-tension)*(1-peek)-.016*pick, hush)
+    grin = lerp(grin, .03 + .054*tension*(1-peek) + .123*pick, hush)
+    const lids = 1-smoothstep(Math.abs(peer.held-.98), .05, .3)
+    const blinkAt = (clock + .71*Math.sin(clock*.72) + .43*Math.sin(clock*.29)) % 5.87
+    const close = smoothstep(blinkAt, 3.56, 3.625)*(1-smoothstep(blinkAt, 3.65, 3.795))
+    const blink = Math.max((1-scrutiny)*(1-peek)*close, peek*lids, .147*hush*(1-peek)*tension,
+      squint, pose.watch ? .63*(1-smoothstep(Math.abs(fixed-.455),.009,.053)) : 0,
+      shock*.86, hurt.weight*hurt.blink, recoil, 1-living)
     meshes.mask.morphTargetInfluences[0] = meshes.eyes.morphTargetInfluences[0] = meshes.silk.morphTargetInfluences[0] = grin
     meshes.teeth.morphTargetInfluences[0] = grin
-    meshes.mask.morphTargetInfluences[1] = blink*(1-grip)
+    const notice = looking * (1-grip) * (1-hush) * (1-scent)
+      * smoothstep(fixed,.18,.39)*(1-smoothstep(fixed,.48,.83))
+    const haul = Math.max(.71*grip,.78*voice,.6*recoil)*living
+    const side = peek ? -peer.side : clamp(target.x*1.28-.48,-1,1)
+    const peel = (.75*pick + .66*notice + .34*haul)*side
+    const pull = .19*grin + .29*haul + .34*(pick+notice)
+    const winded = living*(.14+.27*chase)*Math.sin(3.53*clock+.66*Math.sin(1.76*clock))
+    surfaces.effort.set(pull-.5*peel,pull+.5*peel,
+      Math.min(1,.34*looking + .55*grin + .24*pick + .46*haul),
+      Math.min(1,.74*haul + winded + (.75*pick+.47*notice)*(.56+.44*Math.sin(clock*28))))
+    meshes.mask.morphTargetInfluences[1] = Math.max(blink,.27*notice,.25*pick)*(1-grip)
+    if (voice) jaw.rotateZ(.018*voice*living*(1-grip)*Math.sin(clock*23.8))
 
     // Never decompose a matrix under the corridor's non-uniform scale.
     // Compose the rotations first; take only the pivot from the scaled rig.
@@ -731,6 +878,7 @@ export async function makeCreature(scene,load) {
     neck.updateWorldMatrix(true, false)
     offset.copy(mask.position).applyMatrix4(neck.matrixWorld)
     root.worldToLocal(offset)
+    if (pose.target) optical.copy(pose.target)
     const dx = offset.x-target.x, dz = Math.max(.18, offset.z-target.z)
     const yaw = clamp(Math.atan2(dx, dz), -.9, .9)
     const pitch = clamp(Math.atan2(target.y-offset.y-.04, Math.hypot(dx,dz)), -.53, .48)
@@ -744,30 +892,49 @@ export async function makeCreature(scene,load) {
     const cant = angles.z + .37*low
     angles.set(lerp(angles.x, pitch, looking), faceYaw, 0)
     aim.setFromEuler(angles).multiply(turn.setFromAxisAngle(rollAxis, cant))
-    bearing.slerp(aim, lerp(.55,.88,looking)*(1-grip)*(1-scent)*living*(1-recoil)*(1-shock)*(1-hurt.weight))
-    lag = damp(lag, clamp((lastYaw-faceYaw)*4, -.28, .28), 9, dt)
-    lastYaw = faceYaw
-    trail.rotation.set(.017*breath - .141*runMix*weight - .20*grip + .29*recoil, .028*Math.sin(clock*2.11),
-      lag + .03*Math.sin(clock*2.93) + .077*weight*Math.sin(2*Math.PI*gait.cycle))
-
+    bearing.slerp(aim, lerp(.55*(1-going),lerp(.88,1,runMix),looking)*lerp(1,peer.seen,peek)*(1-grip)*(1-scent)*living*(1-recoil)*(1-shock)*(1-hurt.weight))
     fit.duck(bearing.premultiply(root.quaternion))
     turn.copy(bearing).invert()
+    // Store the previous *fitted* skull in world space. Even a body turn
+    // with a steady gaze pulls the wet lengths behind the roots. Bound the
+    // swing on sharp turns and cuts; never pull a lock across an eye.
+    if (!clock) locks.copy(bearing)
+    else locks.slerp(bearing, 1-Math.exp(-9*dt))
+    swing.multiplyQuaternions(turn, locks)
+    angles.setFromQuaternion(bearing, 'YXZ')
+    const plumb = .92*(1-grip)*(1-scent)*living
+    trail.quaternion.setFromEuler(angles.set(-angles.x*plumb, 0, -angles.z*plumb, 'ZXY'))
+    angles.setFromQuaternion(swing, 'YXZ')
+    const wind = gait.driftCoat
+    surfaces.ruff.set(wind.x+.17*clamp(angles.y,-.3,.3),wind.y,wind.z-.07*recoil+.11*grip,
+      living*Math.max(.65*alarm,notice,pick,voice,grip))
+    const beat = 2*Math.PI*gait.cycle
+    trail.quaternion.multiply(swing.setFromEuler(angles.set(
+      clamp(angles.x,-.105,.105) - .12*runMix*going - .1*grip + .15*recoil + .05*going*Math.sin(2*beat),
+      clamp(angles.y,-.17,.17), clamp(angles.z,-.13,.13) + .06*going*Math.sin(beat))))
     head.set(0, 0, 0)
-    const glance = (1-focus)*(1-shock)*living*(1-grip)*(.19*Math.tanh(8*Math.sin(sweep+.24))-.12*scan)
+    // The authored walk checks both sides. A blind passer keeps its
+    // attention down the path instead; never steer by the viewer's eye.
+    const dart = Math.tanh(9*Math.sin(sweep+.24))
+    const glance = (1-focus)*(1-shock)*living*(1-grip)*(1-going)*(.19*dart-.12*scan)
+    const refix = looking*(1-scrutiny)*(1-grip)*(1-peek)
+    const flick = refix ? refix*.012*Math.tanh(6*Math.sin(sweep*.69)) : 0
+    if (!pose.target && going) optical.set(.018*dart, -.055-.019*Math.sin(beat), -1).normalize()
     for (let i = 0; i < 2; i++) {
       const eye = eyes[i]
       offset.copy(eye.position).applyMatrix4(mask.matrixWorld)
       head.addScaledVector(offset, .5)
       if (pose.target) {
-        offset.subVectors(pin && pose.eye ? pose.eye : pose.target, offset).normalize().applyQuaternion(turn)
+        offset.subVectors(pin && pose.eye ? pose.eye : optical, offset).normalize().applyQuaternion(turn)
         // At the end of the bite the viewer is at tooth height. Stop
         // the iris at the lower lid rather than rolling it out of sight.
         const edge = .43-.165*scrutiny
         offset.set(clamp(offset.x-sidelong, -edge, edge), clamp(offset.y, -.4+.17*grip+.138*scrutiny, .4),
           Math.min(offset.z, -.82)).normalize()
-        eye.quaternion.slerp(aim.setFromUnitVectors(axes[i], offset), looking)
-      }
-      eye.rotateY(glance)
+        eye.quaternion.slerp(aim.setFromUnitVectors(axes[i], offset), Math.min(1,1.87*looking))
+      } else if (going) eye.quaternion.slerp(aim.setFromUnitVectors(axes[i], optical), going)
+      eye.rotateY(glance + refix*.017*dart)
+      if (flick) eye.rotateX(flick)
     }
     // Desktop optical target only. Hearing, pursuit and XR keep the
     // true eye centre. Shift the framing before the final acceleration.
@@ -776,9 +943,8 @@ export async function makeCreature(scene,load) {
   }
 
   function reset() {
-    clock = motion = gallop = focus = alarm = shock = narrow = lag = lastYaw = voice = 0
+    clock = motion = gallop = focus = alarm = shock = narrow = voice = fixed = 0
     settled = false
-    gait.reset()
     target.set(0, 1.07, -5)
     update(0, neutral)
   }

@@ -135,7 +135,7 @@ export class Navigation {
     return best;
   }
 
-  path(start,end){
+  path(start,end,range=Infinity){
     if(straight(this.space,start,end))return [end];
     const from=this.nearest(start);
     let to=this.nearest(end),exact=to>=0;
@@ -143,10 +143,15 @@ export class Navigation {
     if(from<0||to<0)return [];
     const {queue,visited,cost,prev}=this,stamp=++this.stamp;
     const target=this.index(to),tx=target%this.w,tz=Math.floor(target/this.w);
+    // Local ambushes need no detours across the farm. Budget in grid steps,
+    // including the cheapest remaining walk and a cell at either connector.
+    const budget=range/GRID+2;
     const visit=(parent,id,base,g)=>{
       if(visited[id]===-stamp||visited[id]===stamp&&cost[id]<=g)return;
       const dx=Math.abs(tx-base%this.w),dz=Math.abs(tz-Math.floor(base/this.w));
-      const h=Math.max(dx,dz)+Math.min(dx,dz)*.414+Math.abs(this.y[id]-this.y[to])*2;
+      const steps=Math.max(dx,dz)+Math.min(dx,dz)*.414;
+      if(g+steps>budget)return;
+      const h=steps+Math.abs(this.y[id]-this.y[to])*2;
       prev[id]=parent;cost[id]=g;visited[id]=stamp;queue.push(id,g+h*1.21);
     };
     queue.size=0;

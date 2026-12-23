@@ -1,18 +1,21 @@
 import {Vector3} from 'three';
-import {damp} from './rules.js';
+import {damp,smooth} from './rules.js';
 import {prone} from './struggle.js';
 
 // The paper on each lock, the thoughts and the map share the same words.
 export const clues={
-  shells:'The heron sleeps behind glass where we hang wet sheets. Two close shots. I never got the second off.',
-  cabinet:'Two ropes. One board. Even when I get off, it keeps moving. Look underneath.',
-  case:'Where the water keeps the sky, under the last board.'
+  line:'What speaks from here will draw him near. So leave your voice. Then disappear.',
+  shells:'Dad’s Heron hangs behind glass, where we wash the sheets. Two close shots. I never got the second off.',
+  cabinet:'I hang by two ropes. I rock in the air. Look under my seat when nobody’s there.',
+  case:'Where water keeps a second sky, under the last board, a fish stays dry.'
 };
 const arms={
   heron:{name:'Heron',capacity:1,range:12},
   fisher:{name:'Fisher',capacity:2,range:7}
 };
 const opening=.82;
+const birdHint=a=>a.read||a.box?'Try the heron key in the washhouse.':'The key has a white heron. I’ve seen that bird in the stables.';
+const fishHint=a=>a.caseRead?'Try the fish key in the cabin.':'A fish cut from brass. Who else had a boat?';
 
 export function lead(a){
   if(a.hits===2)return a.g.phase==='morning'?'Where’s the body?':'It lies still.';
@@ -25,13 +28,13 @@ export function lead(a){
     if(!a.fisher)return 'There was a gun case in the fisher’s cabin. Maybe there’s a shell left.';
     return a.g.mode==='endless'?'No shells left. Keep moving.':'No shells left. Make it to dawn.';
   }
-  if(!a.fisher&&a.copper)return a.caseRead?'Try the fish key in the cabin.':'A fish cut from brass. Who else had a boat?';
-  if(!a.heron&&a.key&&(a.read||a.box))return 'Try the heron key in the washhouse.';
+  if(!a.heron&&a.key&&(a.read||a.box))return birdHint(a);
+  if(!a.fisher&&a.copper)return fishHint(a);
   if(!a.fisher&&a.caseRead)return clues.case;
   if(!a.heron&&a.read)return clues.cabinet;
   if(a.taken)return `${a.hits?'One more hit':'Two hits'} within ${a.spec.range} metres.`;
   if(a.box)return clues.shells;
-  if(a.key)return 'The key has a white heron. I’ve seen that bird in the stables.';
+  if(a.key)return birdHint(a);
   return 'I saw empty shells in the stables.';
 }
 
@@ -72,6 +75,13 @@ export class Heron {
   get spent(){return this.racks[this.kind].spent;}
   get taken(){return this.heron||this.fisher;}
   get canReload(){return this.out&&!this.loading&&this.loaded<this.spec.capacity&&this.reserve>0;}
+  // Body and barrel share an impulse. The muzzle ray is sampled *before*
+  // fireAt changes. Both barrels settle before another trigger pull.
+  get recoil(){
+    const t=this.g.time-this.fireAt;
+    if(t<=0||t>=.54)return 0;
+    return smooth(0,.039,t)*smooth(.296,.091,t)-.15*smooth(.219,.334,t)*smooth(.54,.334,t);
+  }
   reset(){
     this.box=this.read=this.key=this.caseRead=this.copper=false;
     this.heron=this.fisher=this.out=this.loading=false;
@@ -81,7 +91,7 @@ export class Heron {
     this.reloadAt=this.fireAt=this.hitAt=-1000;
     this.impact=null;this.wound=this.rightShot=false;
   }
-  busy(){const g=this.g;return g.hidden||g.travel||g.building||g.reading;}
+  busy(){const g=this.g;return g.hidden||g.travel||g.building||g.reading||g.cellTime>=0;}
   label(where){
     const alt=where==='case',t=alt?this.caseAt:this.unlocked;
     if(t>=0)return this.g.time-t<opening?'':alt?'Take double shotgun & two shells':'Take shotgun';
@@ -91,29 +101,29 @@ export class Heron {
   found(kind){
     const g=this.g;
     if(kind==='shells'){
-      this.box=true;this.reserve+=4;g.emit('pickup');g.thoughts.once('shells');g.note(clues.shells,11,true);
+      this.box=true;this.reserve+=2;g.pickup('shell',2);g.thoughts.once('shells');g.note(clues.shells,11,true);
     }else if(kind==='key'){
-      this.key=true;g.emit('key');g.note(lead(this),5.5);
+      this.key=true;g.pickup('heron');g.note(birdHint(this),5.5);
       if(this.read)g.thoughts.once('keyHome',true);
       else if(this.box)g.thoughts.once('key');
     }else if(kind==='copper'){
-      this.copper=true;g.emit('key');g.note(lead(this),5.5);
+      this.copper=true;g.pickup('fish');g.note(fishHint(this),5.5);
       if(this.caseRead)g.thoughts.once('copper',true);
     }else{
       const alt=kind==='case',lock=alt?'caseAt':'unlocked',at=g.space.quest[kind];
       if(alt)this.caseRead=true;else this.read=true;
       if(!(alt?this.copper:this.key)){
         if(alt)this.caseTestedAt=g.time;else this.testedAt=g.time;
-        g.emit('padlock',at);g.hunter.hear(g.player,8);
+        g.emit('padlock',at);g.noise(g.player,8);
         g.note('“'+clues[kind]+'”',11,true);
         g.thoughts.once(alt?'case':g.thoughts.said.has('lock')?'riddle':'lock',true);
       }else if(this[lock]<0){
-        this[lock]=g.time;g.emit('cabinet',at);g.hunter.hear(g.player,21);
+        this[lock]=g.time;g.emit('cabinet',at);g.noise(g.player,21);
         g.note('It fits.',1.4);
       }else if(g.time-this[lock]>=opening){
         this.putAway();this.kind=alt?'fisher':'heron';this[this.kind]=true;this.out=true;
         if(alt)this.reserve+=2;
-        g.emit('pickup');g.thoughts.once(alt?'double':'gun',true);
+        g.pickup('gun');g.thoughts.once(alt?'double':'gun',true);
         g.note(this.reserve?`${this.spec.name} · within ${this.spec.range} metres`:lead(this),3.8);
       }
     }
@@ -154,7 +164,7 @@ export class Heron {
       // original live round in place and costs no shells. Spent hulls eject.
       const rack=this.racks[this.kind];
       rack.loaded+=this.loadCount;rack.spent=0;this.reserve-=this.loadCount;
-      g.emit('latch');g.hunter.hear(g.player,11);
+      g.emit('latch');g.noise(g.player,11);
     }
     if(t>=2.7+extra)this.loading=false;
   }
@@ -180,7 +190,7 @@ export class Heron {
     rack.loaded--;this.fireAt=g.time;this.wound=d<wall;
     this.impact=Math.min(d,wall)<range?from.clone().addScaledVector(aim,Math.min(d,wall)):null;
     g.emit('fire',g.eye,{short:this.kind==='fisher',inside:!!g.space.room(g.player.x,g.player.y,g.player.z)});
-    h.hear(g.player,500,4);
+    g.noise(g.player,500,4);
     if(!this.wound){
       if(this.impact)g.emit('pellets',this.impact);
       return;

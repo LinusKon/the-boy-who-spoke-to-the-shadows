@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-const pi=Math.PI, tau=pi*2, hemp=0xc7a46c, tar=0x6a492a, brass=0xb88c4c;
+const pi=Math.PI, tau=pi*2, hemp=0xc7a46c, tar=0x6a492a;
 
 // Printed twice around the bag, with the seam on the narrow side.
 function millPrint(ctx){
@@ -72,45 +72,13 @@ function sack(build,sheet){
   ties.add(bag);return ties;
 }
 
-function grain(ctx){
-  ctx.fillStyle='#ad713e';ctx.fillRect(0,0,512,256);
-  for(let i=0;i<680;i++){
-    const y=Math.random()*256,x=Math.random()*550-220;
-    ctx.beginPath();ctx.moveTo(x,y);ctx.lineWidth=.35+Math.random()**4*6;
-    ctx.strokeStyle=i%3?'#55290536':'#ffe4ae40';
-    const swell=13*Math.sin(y*.054);
-    ctx.bezierCurveTo(x+108,y+swell,x+200,y-swell,x+35+Math.random()*440,y+1);ctx.stroke();
-  }
-  for(let i=0;i<2300;i++){
-    ctx.fillStyle=i%2?'#582a1073':'#ebc78152';ctx.fillRect(Math.random()*512,Math.random()*256,1+Math.random()**5*28,1);
-  }
-  // A chipped vermilion witness stripe at the heel.
-  for(let i=0;i<256;i++){
-    ctx.fillStyle=i%4?'#91381cc2':'#6a270a98';ctx.fillRect(394+Math.random()**6*34,i,39-Math.random()**8*41,1);
-  }
-}
-
-function stop(build,sheet){
-  const outline=new T.Shape();outline.moveTo(-.115,0);outline.lineTo(.115,0);
-  outline.lineTo(.115,.081);outline.lineTo(.089,.081);outline.lineTo(-.115,.005);outline.closePath();
-  const oak=new T.ExtrudeGeometry(outline,{depth:.091,bevelSegments:1,bevelThickness:.003,bevelSize:.003});
-  oak.translate(0,.003,-.0455);oak.rotateY(-pi/2);
-  const {position,normal,uv}=oak.attributes;
-  for(let i=0;i<position.count;i++){
-    const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
-    const end=Math.abs(normal.getZ(i))>.9,side=Math.abs(normal.getX(i))>.9;
-    uv.setXY(i,end?.5+x/.18:.5+z/.24,side||end?.06+y*10:.55+x*8);
-  }
-  const map=sheet(512,256,grain);
-  const cut=new T.Mesh(oak,new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.00044,roughness:.83}));
-  cut.castShadow=cut.receiveShadow=true;
-  const handle=build(({ring,turn,wire})=>{
-    for(const x of [-.026,.026])turn(x,.087,.1,.005,.006,.002,brass,1);
-    ring(0,.052,.121,.014,.003,brass,1,0);
-    wire([[0,.056,.119],[.019,.069,.134],[.041,.037,.147],[.011,.026,.137],[0,.056,.119]],.004,hemp);
-    wire([[-.017,.087,.094],[-.02,.083,.079],[-.011,.076,.062]],.0015,tar);
-  });
-  handle.add(cut);return handle;
+// Two wedges lie in one scan, the second beyond a gap at z = .022. A door
+// takes one from either side, thin end first.
+function stop(mats){
+  const cut=mats.scans.object('door-wedge',mats),g=cut.geometry,z=g.attributes.position;
+  g.setIndex(Array.from(g.index.array).filter((_,i,all)=>z.getZ(all[i-i%3])>.022));
+  cut.rotation.y=pi/2;cut.scale.set(1.83,1.85,1.75);cut.position.set(-.098,0,.006);
+  return new T.Group().add(cut);
 }
 
 // The two strands exchange the top of the loop every half turn, including
@@ -131,14 +99,12 @@ function noose({put,wire}){
   wire([[-.484,.029,.01],[-.408,.015,.109],[-.306,.012,.129],[-.276,.009,.089]],.005,hemp);
 }
 
-export function fieldcraft(build,sheet){
-  const flour=sack(build,sheet),oak=stop(build,sheet);
-  const wedge=build(({wire})=>{
-    for(const z of [.009,.019,.029])wire([[-.107,.003,z],[-.109,.043,z],[-.064,.059,z],[.075,.059,z],[.109,.043,z],[.107,.003,z]],.004,hemp);
-  });
-  for(const s of [-1,1]){
-    const block=oak.clone();block.position.set(.056*s,0,-.012);wedge.add(block);
-  }
+export function fieldcraft(build,sheet,mats){
+  // The open sack on the counter; tied at the neck once it's hung on a tripwire.
+  const flour=mats.scans.object('flour',mats),oak=stop(mats);
+  flour.scale.set(.72,1,.72);
+  const wedge=new T.Group().add(mats.scans.object('door-wedge',mats));
+  wedge.children[0].scale.setScalar(1.5);
   const brace=build(({wire,box})=>{
     box(0,-.011,.063,.088,.022,.083,.003,0x8b705a,2);
     for(const s of [-1,1]){
@@ -156,7 +122,7 @@ export function fieldcraft(build,sheet){
     turn(-.139,.624,0,.021,.023,.037,tar);
     wire([[0,.201,0],[-.066,.218,.011],[-.112,.446,.065],[-.166,.626,.021]],.003,hemp);
   });
-  const bag=flour.clone();bag.position.set(-.134,.342,0);bag.rotation.z=.066;upright.add(bag);
+  const bag=sack(build,sheet);bag.position.set(-.134,.342,0);bag.rotation.z=.066;upright.add(bag);
   const pin=build(({turn,ring})=>{
     turn(0,.048,0,.015,.02,.109,0xae957a,2);
     for(const y of [.023,.034,.045])ring(0,y,0,.019,.004,hemp);

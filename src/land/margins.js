@@ -2,38 +2,46 @@ import * as T from 'three';
 import {Batch, point, radial, random, tau} from './mesh.js';
 import {waterY} from './terrain.js';
 import {windfalls} from './sprig.js';
+import {bole} from './bole.js';
+import {tiles} from './bark.js';
 
 function thickets(group,field,space,mat,r) {
   const {x0,z0,x1,z1}=space.limits;
   const logs=new Batch();
+  const {flora}=mat,edge=random(4417);
+  // The property ends in a wall of growth: myrtle and saplings in front of
+  // palmetto, with the odd dark gap that leads nowhere.
   const hedge=(x,z)=>{
     const y=field.height(x,z);
     if(y<waterY-.2)return;
-    const h=r(1.9,4.1),a=r(0,tau);
-    mat.crown.add(point(x,y-.06,z),a,1.93,h,0,.12);
-    mat.crown.add(point(x,field.surface(x,z)-.06,z),a+.36,1.57,1.32,3,.11);
+    const h=r(1.9,4.1),a=r(0,tau),at=(dx,dz)=>point(x+dx,field.surface(x+dx,z+dz)-.05,z+dz);
+    if(h>3.3)flora.add(`sapling${h>3.7?1:0}`,at(edge(-.6,.6),edge(-.6,.6)),a,h*.27,edge(-.12,.12));
+    flora.add(`shrub${Math.floor(edge(0,2.99))}`,at(edge(-.3,.3),edge(-.3,.3)),a,edge(1.1,1.75));
+    if(edge()<.42)flora.add(`palmetto${Math.floor(edge(0,2.99))}`,at(edge(-.9,.9),edge(-.9,.9)),a+2,edge(.9,1.3));
   };
   for(let x=x0;x<=x1;x+=.91){hedge(x,z0-r(.35,1.86));hedge(x,z1+r(.42,1.85))}
   for(let z=z0;z<=z1;z+=.92){hedge(x0-r(.45,1.89),z);hedge(x1+r(.45,1.93),z)}
   // Decaying snags with exposed buttress roots punctuate the otherwise open woodland loop.
   for(const [x,z,angle] of [[71,55,.25],[66,123,1.87],[113,151,1.4],[177,151,1.3],[216,139,.47],[220,118,1.74],[235,95,-.48],[226,43,2.81],[202,22,1.65],[180,23,1.17],[78,43,-.89]]) {
     const y=field.height(x,z),p=point(x,y-.17,z),top=radial(p,angle,.25,r(1.24,2.16));
-    logs.twig([p,radial(p,angle,.1,.54),top,radial(top,angle,.11,.04)],[.56,.4,.26,.004],10,0x928570,.23);
-    space.block(x-.42,y-.13,z-.42,x+.42,top.y,z+.42);
+    // Snapped off at hip height: a ragged, hollowing crown over broad toes.
+    const roots=Array.from({length:7},(_,j)=>[(j+edge(-.25,.25))*tau/7,edge(.72,1.2),edge(.5,.9),edge(-.2,.2),1.7]);
+    const rise=top.y-p.y,spine=[point(p.x,p.y-.2,p.z),radial(p,angle,.03,.2),radial(p,angle,.12,rise*.6),radial(p,angle,.22,rise*.92),radial(p,angle,.25,rise)];
+    const girth=bole(logs,p,spine,[.6,.5,.4,.37,.3],roots,{tile:tiles.water,steps:4,rise:.2,gnarl:.11,seed:Math.round(x*7+z),tint:0xc4b8a6});
+    const box=space.block(x-.42,y-.13,z-.42,x+.42,top.y,z+.42);
+    box.round=girth(Math.min(1.5,rise*.9));
     for(let j=0;j<11;j++) {
-      const a=r(0,tau),q=radial(top,a,.17);
-      logs.twig([q,radial(q,a,.08,r(.11,.57))],[.069,.008],4,0xd0a374);
+      const a=r(0,tau),q=radial(top,a,.27,-.06);
+      logs.twig([q,radial(q,a,.02,r(.11,.57))],[.082,.006],4,0xa3907a,0,tiles.water[0]);
       const foot=radial(p,a,r(.66,1.79),0);
-      logs.twig([foot,radial(p,a,.61,.27),radial(p,a,.29,.81)],[.05,.13,.09],5,0x8a7660);
-      foot.y=field.surface(foot.x,foot.z)-.04;
-      mat.crown.add(foot,a,.84,.78+.18*Math.sin(3*a),3,.12);
+      if(j%2)flora.add(`fern${j%4===1?0:1}`,point(foot.x,field.surface(foot.x,foot.z)-.03,foot.z),a,edge(.6,.95),edge(-.15,.15));
     }
     field.shade(x,z,2.2,.94);
   }
   logs.add(group,mat.bark);
 }
 
-function orchard(group,field,space,mat,r) {
+function orchard(group,field,mat,r) {
   const basket=new Batch(),sites=[];
   const low=field.surface(94.8,117.4)+.218,high=field.surface(95.38,117.4)+.291;
   // A tipped picker’s basket. The stakes bow outward; the rolled hoops
@@ -70,13 +78,6 @@ function orchard(group,field,space,mat,r) {
   }
   for(let i=0;i<3;i++)for(let j=-1;j<=1;j++)sites.push([p(.24+i*.26+.056*j,Math.PI+j*.53,-.074),.94]);
   windfalls(group,sites,mat);
-  const shards=new Batch();
-  for(let j=0;j<26;j++) {
-    const x=116.25+r(-.45,.52),z=84.55+r(-.6,.52),p=point(x,field.height(x,z)+.019,z);
-    shards.twig([p,radial(p,j,.035,.01),radial(p,j+.54,.093,.015)],[.003,r(.022,.043),.002],3,0xbbc8b9);
-  }
-  shards.add(group,new T.MeshStandardMaterial({vertexColors:true,roughness:.11,metalness:.28}),false);
-  space.rattles.push({x:116.25,y:field.height(116.25,84.55),z:84.55,kind:'glass',radius:.81});
 }
 
 // Small local congregations near the reed beds, the orchard and the cattails. Point sizes
@@ -119,6 +120,6 @@ function fireflies(group,field,weather,r) {
 export function margins(group,field,space,mat) {
   const r=random(172994);
   thickets(group,field,space,mat,r);
-  orchard(group,field,space,mat,r);
+  orchard(group,field,mat,r);
   fireflies(group,field,mat.weather,r);
 }

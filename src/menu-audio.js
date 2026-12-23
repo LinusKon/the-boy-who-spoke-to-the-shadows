@@ -1,33 +1,13 @@
 import {fetchAsset} from './assets.js';
 
-// Two stops of a little brass catch against wood. Bake one short strike;
-// stepping across the list varies its pitch, not its attack or latency.
-function catchClick(ctx){
-  const clip=ctx.createBuffer(1,Math.ceil(.148*ctx.sampleRate),ctx.sampleRate);
-  const x=clip.getChannelData(0);
-  let seed=63;
-  function strike(t){
-    if(t<0)return 0;
-    seed=Math.imul(seed,16807);
-    const s=2*Math.PI*t;
-    return Math.min(1,2400*t)*(
-      .17*Math.exp(-87*t)*Math.sin(296*s-2.1*Math.exp(-230*t))+
-      .09*Math.exp(-171*t)*Math.sin(833*s)+
-      .043*Math.exp(-68*t)*Math.sin(2147*s)+
-      .118*Math.exp(-540*t)*(seed/2147483648));
-  }
-  for(let i=0;i<x.length;i++){
-    const t=i/ctx.sampleRate;
-    x[i]=strike(t)+.37*strike((t-.021)*1.48);
-  }
-  return clip;
-}
+
 
 // Pausing the farm suspends its audio clock, including the spoken thought
 // and the cassette mid-syllable. Run the menu on its own small graph.
 export function makeMenuAudio(app){
   const settings=app.save,xr=app.renderer.xr;
   let ctx,master,score,filter,click,loading=false,stop,step=0;
+  let verseClip,voice;
   const visible=()=>!document.hidden&&(!xr.isPresenting||xr.getSession()?.visibilityState==='visible');
   const wanted=()=>app.page!=='play'&&visible()&&settings.volume>0;
 
@@ -48,11 +28,12 @@ export function makeMenuAudio(app){
     master=ctx.createGain();master.gain.value=settings.volume;master.connect(ctx.destination);
     score=ctx.createGain();score.gain.value=0;score.connect(master);
     filter=ctx.createBiquadFilter();filter.Q.value=-4;filter.connect(score);
-    click=catchClick(ctx);
+    fetchAsset('/sounds/catch.mp3').then(r=>r.arrayBuffer()).then(x=>ctx.decodeAudioData(x)).then(x=>{click=x;});
     ctx.addEventListener('statechange',status);
   }
   function sync(){
     clearTimeout(stop);
+    if(app.page!=='bench'&&voice){voice.stop();voice=null;}
     if(wanted()){
       if(!ctx)open();
       // A previous suspend() can still be queued even while state is running.
@@ -70,10 +51,24 @@ export function makeMenuAudio(app){
     status();
   }
   function tick(){
-    if(!ctx||!wanted()||ctx.state!=='running')return;
+    if(!click||!wanted()||ctx.state!=='running')return;
     const hit=ctx.createBufferSource();
     hit.buffer=click;hit.playbackRate.value=[1,.965,1.027,.993][step++%4];
     hit.connect(master);hit.start();
+  }
+  async function verse(){
+    if(!ctx||!wanted())return;
+    verseClip??=fetchAsset('/sounds/workbench.mp3').then(file=>file.arrayBuffer()).then(data=>ctx.decodeAudioData(data));
+    const buffer=await verseClip;
+    if(app.page!=='bench')return;
+    voice?.stop();voice=ctx.createBufferSource();voice.buffer=buffer;voice.connect(master);voice.start();
+  }
+  function pack(){
+    if(!click||!wanted())return;
+    for(let i=0;i<2;i++){
+      const latch=ctx.createBufferSource();latch.buffer=click;latch.playbackRate.value=i?.78:.49;
+      latch.connect(master);latch.start(ctx.currentTime+.13*i);
+    }
   }
   // A hover isn't a user activation. When autoplay is denied, the first
   // real gesture anywhere in the menu unlocks it (including Enter VR).
@@ -84,5 +79,5 @@ export function makeMenuAudio(app){
   }
   for(const kind of ['pointerdown','keydown','click'])document.addEventListener(kind,unlock,true);
   document.addEventListener('visibilitychange',sync);
-  return {sync,tick};
+  return {sync,tick,verse,pack};
 }

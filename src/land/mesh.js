@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {grassMaterials} from './grass.js';
+import {barkSkin} from './bark.js';
 
 export function random(seed) {
   return (min=0,max=1) => {
@@ -13,14 +14,13 @@ export const radial=(p,a,d,h=0)=>point(p.x+Math.cos(a)*d,p.y+h,p.z+Math.sin(a)*d
 const up=point(0,1,0), east=point(1,0,0), scratch=new T.Color();
 
 // Cull the instanced landscape in plan view. Reflecting in the water changes
-// elevation but not azimuth. Retain all bearings in XR (including canted eyes)
-// and when the vertical frustum crosses the zenith or nadir.
+// elevation but not azimuth. XR supplies the spread of both eyes together.
 export class Sector {
   heading=Infinity;
   update(view) {
     const f=view.forward,heading=Math.atan2(f.z,f.x);
     const y=Math.tan(Math.max(view.fov,68)*Math.PI/360);
-    const half=view.xr?Math.PI:Math.atan2(y*view.aspect,Math.hypot(f.x,f.z)-Math.abs(f.y)*y);
+    const half=view.xr?view.xrSpread:Math.atan2(y*view.aspect,Math.hypot(f.x,f.z)-Math.abs(f.y)*y);
     if(Math.abs(heading-this.heading)+Math.abs(half-this.half)<.08)return false;
     this.heading=heading;this.half=half;
     this.x=Math.cos(heading);this.z=Math.sin(heading);
@@ -152,82 +152,6 @@ function weathered(material) {
   };
 }
 
-// The photograph carries the directional furrows, not the distribution of
-// damp or epiphytes. Anchor these to position and exposure so they continue
-// across branch joins. Reuse the silt scan for its flaking and granular edges.
-function barkSkin(material,granules,wetland) {
-  if(wetland)material.defines.BAYOU=1;
-  material.onBeforeCompile=shader=>{
-    shader.uniforms.granules={value:granules};
-    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
-      #include <uv_vertex>
-      #ifdef USE_INSTANCING
-        vNormalMapUv+=fract(instanceMatrix[3].xz*vec2(.713,.419));
-        vNormalMapUv.y*=length(instanceMatrix[1].xyz);
-      #endif
-    `);
-    shader.fragmentShader='uniform sampler2D granules;\n'+shader.fragmentShader
-      .replace('#include <map_fragment>','')
-      .replace('#include <normal_fragment_maps>',`
-        vec3 trunk=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
-        vec3 side=inverseTransformDirection(normal,viewMatrix);
-        vec2 place=trunk.xz*vec2(.71,.88)+trunk.y*vec2(.58,-.42);
-        // Shear along the periodic chart, not along world X. At ground
-        // level the latter can invert a narrow isthmus between two fins.
-        vec2 uv=vNormalMapUv+.041*sin(vNormalMapUv.yx*vec2(2.71,6.2831853));
-        vec2 dx=dFdx(uv),dy=dFdy(uv);
-        // Read each wavering band of the stem from another part of the scan,
-        // so that the same knot never returns a metre above itself.
-        float course=.83*uv.y+.27*sin(6.2831853*uv.x)+.13*sin(12.566371*uv.x+5.*uv.y);
-        float ring=floor(course),seam=smoothstep(.66,.94,course-ring);
-        vec2 jump=fract(ring*vec2(.618034,.381966)+.17);
-        uv+=jump;
-        float close=1.-smoothstep(2.1,6.5,length(vViewPosition));
-        if(close>0.) {
-          // Millimetres of depth under grazing light. Stay on the original
-          // footprint in both eyes; let the mip replace relief in the distance.
-          #ifdef BAYOU
-            float h=textureGrad(normalMap,uv,dx,dy).b-.65;
-          #else
-            float h=sqrt(textureGrad(map,uv,dx,dy).g)-.30;
-          #endif
-          vec3 ray=normalize(vViewPosition)*tbn;
-          uv+=clamp(h,-.15,.12)*.013*close*ray.xy/max(.57,ray.z);
-        }
-        vec3 ink=textureGrad(map,uv,dx,dy).rgb;
-        vec3 grooves=textureGrad(normalMap,uv,dx,dy).rgb;
-        if(seam>0.) {
-          vec2 above=uv-jump+fract((ring+1.)*vec2(.618034,.381966)+.17);
-          vec3 other=textureGrad(map,above,dx,dy).rgb;
-          // The higher plates of either reading win: no soft cross-fade.
-          float blend=smoothstep(.36,.64,seam+1.4*(sqrt(other.g)-sqrt(ink.g)));
-          blend=mix(blend,seam,step(.999,seam));
-          ink=mix(ink,other,blend);
-          grooves=mix(grooves,textureGrad(normalMap,above,dx,dy).rgb,blend);
-        }
-        float crust=texture2D(granules,place*.18).b;
-        vec3 fine=textureGrad(granules,3.*(uv-jump),3.*dx,3.*dy).rgb;
-        vec2 fibre=grooves.rg*2.-1.;
-        float shade=dot(side,vec3(.19,.15,.29));
-        float humid=saturate(.58+(crust-.54)*2.63+shade);
-        float speck=fine.b-.535;
-        float wet=1.-smoothstep(-.56,-.32+.37*humid+.26*speck,trunk.y);
-        float low=1.-smoothstep(.31,2.37,trunk.y);
-        float moss=smoothstep(.57,.87,humid+speck*1.54)*max(low,.69*saturate(side.y+.15));
-        float skin=smoothstep(.08,.13,crust-.541+.56*speck+.23*(ink.g-.10))*(1.-.81*moss);
-        float ridge=smoothstep(.02,.19,ink.g);
-        vec3 bark=mix(ink,vec3(ink.g*1.17,ink.g,ink.g*.79),.3);
-        bark=mix(bark,vec3(.082,.101,.035)*(.64+.44*ridge+speck*2.7),.79*moss);
-        bark=mix(bark,vec3(.27,.288,.24)*(.68+.4*ridge+speck),.67*skin);
-        diffuseColor.rgb*=bark*(1.+speck*.84)*mix(1.,.39,wet);
-        roughnessFactor=mix(.94-.22*ridge*(1.-moss)+.09*skin,.41+.19*ridge,wet);
-        vec2 textureSlope=(fine.rg-.5)*(.27+.87*moss+.49*skin);
-        vec3 grain=vec3(fibre*normalScale*(1.-.29*moss)+textureSlope,sqrt(max(.17,1.-dot(fibre,fibre))));
-        normal=normalize(tbn*grain);
-      `);
-  };
-}
-
 // Both the thin seed heads and the broad blades transmit some of a light
 // behind them. Use the shadowed incident light, not a separate unlit rim.
 const foliageLight=`
@@ -238,15 +162,19 @@ const foliageLight=`
                  const in vec3 v,const in vec3 coat,const in LambertMaterial surface,
                  inout ReflectedLight reflected) {
     float nl=dot(n,light.direction);
-    float wrap=.18+.78*max(0.,nl)+.47*max(0.,-nl);
+    float wrap=.12+.79*max(0.,nl)+.39*max(0.,-nl);
     float glow=saturate(-dot(v,light.direction));
-    vec3 scatter=vec3(1.,.78,.36)*pow2(pow2(glow))*.52;
+    vec3 scatter=vec3(1.,.84,.43)*pow4(glow)*.78;
     vec3 energy=light.color;
     #ifdef MAIZE
       // The handheld reflector can be centimetres from a blade. Bound its
       // near-field irradiance before the pigment is applied, not after grading.
       float peak=max(energy.r,max(energy.g,energy.b));
       energy/=1.+peak*.065;
+      // The long waxy fold catches a narrow glint at the bend, not a
+      // broad white streak right in front of the handheld reflector.
+      float shine=pow(abs(dot(n,normalize(v+light.direction))),46.);
+      reflected.directDiffuse+=energy*.016*shine*(1.-.92*saturate(dot(v,light.direction)));
     #endif
     reflected.directDiffuse+=energy*BRDF_Lambert(surface.diffuseColor)*(wrap+scatter);
   }
@@ -317,7 +245,11 @@ function foliage(map,weather,maize) {
         #ifdef MAIZE
           // The finest bundles, only where the scan runs out of texels.
           float bundle=vMapUv.x*180.;
-          diffuseColor.rgb*=1.+.085*cos(6.2831853*bundle)*(1.-smoothstep(.12,.42,fwidth(bundle)));
+          float rib=cos(6.2831853*bundle+2.*sampledDiffuseColor.g);
+          diffuseColor.rgb*=1.+.142*rib*(1.-smoothstep(.12,.42,fwidth(bundle)));
+          float edge=abs(fract(4.*vMapUv.x)-.5);
+          float scorch=smoothstep(.445,.57,edge+.26*max(0.,vMapUv.y-.53)-.25*sampledDiffuseColor.g);
+          diffuseColor.rgb*=1.+scorch*vec3(.53,.04,-.23);
         #else
           // Preserve the finer seed heads without a bright fringe in the dark.
           diffuseColor.rgb *= min(1.27,1./max(.45,diffuseColor.a));
@@ -344,22 +276,23 @@ export async function materials(load) {
     const [map,normalMap]=await Promise.all([texture(name),texture(name,true)]);
     return new T.MeshStandardMaterial({map,normalMap,normalScale:new T.Vector2(strength,strength),vertexColors:true,roughness:.91});
   }
-  const [bark,wood,willow,ground,mud,mudNormal,silt,siltN,duff,duffN,atlas,husk,stand,folia]=await Promise.all([
-    surface('bark_brown_02',.89),surface('rough_wood',.93),surface('willow',.88),surface('leafy_grass',.68),
+  const sheet=(name,anisotropy=4)=>Promise.all([load(`/land/${name}.webp`,true,true,anisotropy),load(`/land/${name}-normal.webp`,false,true,2)]);
+  const [wood,ground,mud,mudNormal,silt,siltN,duff,duffN,husk,stand,atlas,relief,...barks]=await Promise.all([
+    surface('rough_wood',.93),surface('leafy_grass',.68),
     texture('brown_mud_rocks_01'),texture('brown_mud_rocks_01',true),texture('brackish'),texture('brackish',true),
-    texture('duff'),texture('duff',true),texture('sprays'),texture('maize'),texture('maize-distant'),
-    load('/land/folia.webp',false,false,2)
+    texture('litter'),texture('litter',true),texture('maize'),texture('maize-distant'),
+    load('/land/foliage.webp',true,false,4),load('/land/foliage-relief.webp',false,false,2),
+    sheet('bark-liveoak'),sheet('bark-wateroak'),sheet('bark-cypress')
   ]);
-  bark.color.multiplyScalar(1.34);
   weathered(wood);
-  barkSkin(bark,siltN,false);
-  barkSkin(willow,siltN,true);
+  const oak=barkSkin(barks[0],siltN,{moss:1}),bark=barkSkin(barks[1],siltN,{moss:.72}),willow=barkSkin(barks[2],siltN,{moss:.4,tide:true});
   const weather={time:{value:0}, night:{value:0}, eye:{value:point()}, sun:{value:point()}, travel:{value:0}};
-  const leaves=foliage(atlas,weather,false),maize=foliage(husk,weather,true);
+  const leaves=foliage(husk,weather,false),maize=foliage(husk,weather,true);
+  leaves.alphaTest=0;
   const distant=foliage(stand,weather,false);
   distant.alphaTest=.23;
   const maizeDepth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
   maizeDepth.defines={MAIZE:1};
   maizeDepth.onBeforeCompile=shader=>bendLeaves(shader,weather);
-  return {bark,wood,willow,ground,mud,mudNormal,silt,siltN,duff,duffN,folia,leaves,maize,maizeDepth,distant,weather,grass:grassMaterials(weather)};
+  return {oak,bark,wood,willow,ground,mud,mudNormal,silt,siltN,duff,duffN,atlas,relief,leaves,maize,maizeDepth,distant,weather,grass:grassMaterials(weather)};
 }

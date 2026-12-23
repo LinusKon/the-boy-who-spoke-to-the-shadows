@@ -1,6 +1,6 @@
 import {clamp,trapKeys} from './rules.js';
 
-const actions={KeyF:'light',KeyE:'use',KeyQ:'call',KeyT:'listen',KeyG:'gun',KeyH:'swap',KeyX:'fire'};
+const actions={KeyF:'light',KeyB:'cell',KeyE:'use',KeyQ:'call',KeyT:'listen',KeyG:'gun',KeyH:'swap',KeyX:'fire'};
 trapKeys.forEach((kind,i)=>actions['Digit'+(i+1)]=kind);
 
 export function makeInput(app,canvas){
@@ -18,6 +18,7 @@ export function makeInput(app,canvas){
       else if(code==='KeyR')app.act(app.game.gun.out?'reload':'record');
       else if(actions[code])app.act(actions[code],ev.shiftKey);
     }else if(!ev.repeat){
+      if(code==='KeyB'&&app.page==='map'){document.querySelector('[data-do=cell]')?.click();return;}
       if(code==='Escape'||app.page==='map'&&(code==='Tab'||code==='KeyM')){
         ev.preventDefault();app.command('back');return;
       }

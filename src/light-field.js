@@ -1,4 +1,4 @@
-import {Data3DTexture, DataUtils, HalfFloatType, LinearFilter, Vector3, Vector4} from 'three';
+import {Data3DTexture, DataUtils, HalfFloatType, LinearFilter, ShaderChunk, Vector3, Vector4} from 'three';
 import {places, plans} from './atlas.js';
 import {smooth} from './rules.js';
 import {captureBulbs,doorShadows,lampVisibility} from './lamp-shadows.js';
@@ -187,6 +187,12 @@ const localLights=`
     ${glassRay}
     vec3 returns=wick*lanternPower*min(1.45,sqrt(diffuse.r))+filament*mains*min(1.85,sqrt(diffuse.g));
     irradiance+=(.175-.14*open)*returns;
+    #ifdef RIG_SURFACE
+      // Narrow glancing return from the warm room and the cold window.
+      // Preserve the silhouette on the dark side of the moving animal.
+      float rim=1.-abs(dot(geometryNormal,geometryViewDir));
+      irradiance+=(1.-open)*(.6+2.2*rim*rim)*(vec3(.014,.018,.024)+.18*returns);
+    #endif
     if(beamBounce.w>.001){
       vec3 delta=beamBounce.xyz-hitPoint;
       float spread=primaryBeam.w, dd=.155+spread*spread+dot(delta,delta);
@@ -341,8 +347,11 @@ export function lightField(scene,space,creature){
   const probes=bake(space,panes,moving,sources);
   const leaves=doorShadows(space,sources);
   const bulbs=sources.map(l=>new Vector4(l.x,l.y,l.z,l.oil?l.power:-l.power));
+  const portrait=scene.userData.portrait={frame:new Vector4(0,0,0,0),atlas:null};
+  const lighting=ShaderChunk.lights_fragment_begin.replace('getShadow( directionalShadowMap[ i ]',
+    'portraitAt( vDirectionalShadowCoord[ i ] ) * getShadow( directionalShadowMap[ i ]');
   const uniforms={probes:{value:probes},lanternPower:{value:1},mains:{value:1},
-    bulbDepth:{value:null},bulbs:{value:bulbs},...leaves.uniforms,
+    bulbDepth:{value:null},portraitFrame:{value:portrait.frame},bulbs:{value:bulbs},...leaves.uniforms,
     panes:{value:panes},blockers:{value:blockers},glassPoint,stereoHaze:{value:false},keyRay:{value:new Vector4()},
     keyTint:{value:null},beamBounce:{value:null},primaryBeam:{value:null},lightDarkness:{value:0}};
   const lit=new Set();
@@ -360,6 +369,7 @@ export function lightField(scene,space,creature){
         const dynamic=rig?'#define RIG_SURFACE\n':'#define JOINTS '+blockers.length+'\n'+occlusion;
         sh.fragmentShader=fieldGLSL+`uniform vec4 glassPoint,panes[${panes.length}], bulbs[${bulbs.length}];\n`
           +lampVisibility+leaves.glsl+reflection+dynamic+sh.fragmentShader
+          .replace('#include <lights_fragment_begin>',lighting)
           .replace('#include <lights_fragment_end>',localLights+'\n#include <lights_fragment_end>');
       }
       if(m.fog&&sh.vertexShader.includes('#include <fog_vertex>')){
@@ -371,7 +381,8 @@ export function lightField(scene,space,creature){
     };
   }
   return {uniforms,capture(renderer,buildings){
-    uniforms.bulbDepth.value=captureBulbs(renderer,buildings,sources).depthTexture;
+    portrait.atlas=captureBulbs(renderer,buildings,sources);
+    uniforms.bulbDepth.value=portrait.atlas.depthTexture;
   },update(view,sky,circuit){
     uniforms.keyRay.value.set(view.sun.x,view.sun.y,view.sun.z,sky.key.intensity);
     uniforms.keyTint.value=sky.key.color;
@@ -379,7 +390,7 @@ export function lightField(scene,space,creature){
     uniforms.primaryBeam.value=sky.beam;
     uniforms.lightDarkness.value=smooth(.25,.8,view.night);
     uniforms.stereoHaze.value=view.xr||!scene.userData.hdr;
-    uniforms.lanternPower.value=.35*(1+.063*Math.sin(view.time*9)*Math.sin(view.time*2.6));
+    uniforms.lanternPower.value=(.35-.277*uniforms.lightDarkness.value)*(1+.063*Math.sin(view.time*9)*Math.sin(view.time*2.6));
     uniforms.mains.value=circuit*(.257+.138*uniforms.lightDarkness.value);
     leaves.update();
     // A screen admits light even shut. A timber door uncovers its opening

@@ -30,7 +30,7 @@ function shell(k,spent,mark='emblem'){
 function carton(k,empty=false){
   const green=0x275045;
   k.shade(0,0,.257,.168,.001);
-  k.box('linen',paper,0,.005,0,.159,.01,.099);
+  k.scan('shell-box',0,0,0,Math.PI/2,{fit:[.097,.063,.164]});
   for(const s of [-1,1]){
     k.box('linen',green,s*.078,.038,0,.004,.076,.098);
     k.box('linen',paper,s*.078,.077,0,.004,.002,.099);
@@ -50,7 +50,7 @@ function carton(k,empty=false){
   k.box('linen',paper,0,.032,.005,.151,.046,.002);
   if(empty)return;
   k.box('linen',0x795336,0,.023,.026,.15,.026,.038);
-  for(let i=0;i<4;i++)k.at(-.054+i*.036,.036,.026,(i-2)*.135,()=>shell(k,false));
+  for(const i of [0,2])k.at(-.054+i*.036,.036,.026,(i-2)*.135,()=>shell(k,false));
 }
 
 function ledge(k){
@@ -68,10 +68,7 @@ function ledge(k){
     for(const x of [-.51,.51])for(const y of [1.248,1.57])k.ball('iron',iron,x,y,.102,.024,.024,.012);
     k.at(.095,1.429,.106,0,()=>pinned(k,'barnNote',.437,.229),0,-.05);
     k.at(-.405,1.151,.268,.66,()=>hurricane(k,0,0,0,3.35,4.6));
-    for(const [x,z,a] of [[.31,.288,-.586],[.401,.222,-1.29]]){
-      k.shade(x,z,.174,.062,1.152);
-      k.at(x,1.166,z,a,()=>shell(k,true),Math.PI/2);
-    }
+    k.shade(.348,.247,.148,.154,1.152);k.scan('spent-shell',.348,1.151,.247,-.48);
   });
   let box;
   k.at(.077,1.151,.222,-.224,()=>{box=k.cluster('heron.carton',12,()=>carton(k),true);});
@@ -79,7 +76,7 @@ function ledge(k){
 }
 
 export function makeRelics(scene,space,materials,model,fisherModel,clues){
-  const k=new Workshop(scene,space,finishes(materials,clues));
+  const k=new Workshop(scene,space,finishes(materials,clues),materials.scans);
   const quest=space.quest={key:new T.Vector3()};
   let box,slide,open,cord;
   const aisle=space.rooms.find(r=>r.id==='barn.aisle');
@@ -97,6 +94,16 @@ export function makeRelics(scene,space,materials,model,fisherModel,clues){
     open=travelCase(k,fisherModel,shell);
   });
   k.at(50.258,.019,91.694,0,()=>{cord=jettyKey(k);});
+  const p=space.bench;
+  k.at(p.x,p.y,p.z,0,()=>k.cluster('barn.bench',14,()=>{
+    k.at(.016,.201,-.319,0,()=>pinned(k,'benchNote',.626,.239),0,.02);
+    hurricane(k,-.743,-.048,-.108,2.39,3.9,true);
+  }));
+  const line=space.exchange;
+  k.at(line.x,line.y,line.z,line.yaw,()=>k.cluster('wood.line',43,()=>{
+    k.scan('wall-phone',0,-.095,.16);
+    k.at(.025,-.373,.016,0,()=>pinned(k,'lineNote',.504,.278),0,-.063);
+  }));
   const ribbon=swingKey(k,quest.key);
   ribbon(false);
   return (g,view)=>{

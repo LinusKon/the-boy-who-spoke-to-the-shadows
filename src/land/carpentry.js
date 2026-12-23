@@ -4,6 +4,7 @@ import {waterY} from './terrain.js';
 import {litter} from './understory.js';
 import {ropes} from './rope.js';
 import {troughFooting} from './trough.js';
+import {footings} from './keepsakes.js';
 
 const rails=[
   [[108,36],[108,29],[143,31],[143,36],[140,38]],[[143,40],[143,46],[133,46]],[[117,46],[108,45],[108,40],[111,38]],
@@ -20,32 +21,8 @@ function boundary(space,x,z,X,Z,y,Y,w=.064,opaque=false) {
   }
 }
 
-// A chimney, crossed guards, bent bail, cap and reservoir. The wick remains emissive
-// at a distance; nearby point lights are pooled and managed by the game's sky rig.
-function lamps(group,space,iron) {
-  const mantle=new Batch(),glass=new Batch();
-  for(const [x,y,z,power] of [[50.4,1.155,82.2,3.6],[46.72,.77,89.78,2.7],[141.02,6.375,134.03,2.8]]) {
-    const p=(h,u=0,v=0)=>point(x+u,y+h,z+v);
-    const turn=(b,tint,list)=>b.twig(list.map(([h])=>p(h)),list.map(([,rad])=>rad),16,tint,0,.57);
-    turn(iron,0x7f6346,[[0,.09],[.013,.095],[.026,.078],[.066,.07],[.074,.053],[.082,.06],[.089,.001]]);
-    turn(iron,0x6a5044,[[.245,.001],[.247,.082],[.257,.083],[.27,.039],[.294,.041],[.301,.068],[.316,.049],[.329,.001]]);
-    turn(glass,0xffbb6e,[[.08,.049],[.112,.066],[.142,.068],[.204,.054],[.248,.051]]);
-    turn(mantle,0xffb759,[[.089,.021],[.112,.035],[.128,.032],[.161,.018],[.197,.001]]);
-    for(const sign of [1,-1]) {
-      iron.twig([p(.022,sign*.072),p(.084,sign*.094),p(.25,sign*.094),p(.282,sign*.07),p(.286,sign*.032)],
-        [.014,.013,.013,.012,.01],7,0x876948);
-      for(const dir of [-1,1]) iron.twig([p(.09,sign*.047,dir*.041),p(.16,0,dir*.071),p(.245,-sign*.045,dir*.032)],
-        [.003,.003,.003],4,0x564636);
-    }
-    const bail=[];
-    for(let i=0;i<=14;i++)bail.push(p(.25+.174*Math.sin(i*Math.PI/14),.105*Math.cos(i*Math.PI/14),.053*Math.sin(i*Math.PI/14)));
-    iron.twig(bail,bail.map(()=>.004),5,0x564636);
-    space.lights.push({x,y:y+.152,z,color:0xffae58,power,range:5.7,always:true});
-  }
-  mantle.add(group,new T.MeshBasicMaterial({vertexColors:true,color:new T.Color(6,4,2)}),false);
-  glass.add(group,new T.MeshStandardMaterial({vertexColors:true,roughness:.13,transparent:true,opacity:.36,
-    emissive:0xff7218,emissiveIntensity:1.84,depthWrite:false}),false);
-}
+// The lanterns themselves are set out with the other scans.
+export const lamps=[[50.4,1.155,82.2,3.6],[46.72,.77,89.78,2.7],[51.78,.77,91.33,4.68,0xffd79a],[141.02,6.375,134.03,2.8]];
 
 // Keep the stock's cross section as well as its grain UV. Signed distances
 // across and along each face let chips, damp ends and seams follow the cut,
@@ -162,30 +139,6 @@ function sawn(mat) {
         float film=1.-smoothstep(.622,.707,pore*.58+stain*.42+.044*sin(dot(woodPos.xz,vec2(1.2,1.47)))
           +.022*sin(dot(woodPos.zx,vec2(4.6,7.86)))+.047*rim);
         float soaked=max(tide,film*(1.-smoothstep(.38,2.28,woodPos.y))*(.42+.58*max(0.,faceDir.y)));
-        // Both shoes are dry. Five bare, wet prints lead back up the pier.
-        // Darken the fibres and change their gloss, leaving the gaps between
-        // the uneven planks empty. At eye height the toes need an AA edge.
-        if(woodPos.z>89.7&&woodPos.z<91.32&&woodPos.x>49.4&&woodPos.x<50.45
-            &&woodPos.y<.235&&faceDir.y>.7){
-          float i=clamp(floor((91.16-woodPos.z)/.313+.5),0.,4.);
-          float side=mod(i,2.)*2.-1.;
-          vec2 d=woodPos.xz-vec2(50.30+.067*side-i*.156,91.16-i*.313);
-          vec2 forward=normalize(vec2(-.493+side*.144,-1.));
-          vec2 p=vec2(side*dot(d,vec2(-forward.y,forward.x)),dot(d,forward));
-          float heel=length((p+vec2(.002,.065))*vec2(1.,.84))-.027;
-          float ball=length((p-vec2(0.,.038))*vec2(1.,1.52))-.038;
-          float arch=length((p-vec2(.016,-.008))*vec2(1.,.34))-.0185;
-          float edge=min(heel,min(arch,ball));
-          for(int j=0;j<5;j++){
-            float k=float(j);
-            vec2 toe=vec2(-.0215+k*(.019-.00125*k),.083-.0018*k*k);
-            edge=min(edge,length(p-toe)-(j==0?.0115:.0076-.00067*k));
-          }
-          float aa=.001+.53*pixelSpan;
-          float print=(1.-smoothstep(-aa,aa,edge+.008*(pore-.61)))*(1.-.085*i);
-          soaked=mix(soaked,1.,print);
-          diffuseColor.rgb*=1.-.61*print;
-        }
         vec3 salt=mix(vec3(.93,.97,.99),vec3(1.21,1.36,1.51),smoothstep(.53,.71,stain));
         diffuseColor.rgb*=salt*(.59+.69*pore)*(1.-.31*end+.24*rim);
         diffuseColor.rgb*=mix(vec3(1.),vec3(.47,.52,.55),soaked);
@@ -240,6 +193,7 @@ export function carpentry(group,space,field,mat) {
     }
   }
   troughFooting(space,field);
+  footings(space,field);
   fence.add(group,mat.sawn);
 
   // The shanks are buried. A six-triangle crown gives a glancing highlight
@@ -279,7 +233,7 @@ export function carpentry(group,space,field,mat) {
     space.floor(x,z,X,Z,y);
     if(y<1)space.block(x,waterY,z,X,-.01,Z,{opaque:false});
   }
-  // Rusted washers with a hexagonal head in the same batch as the lantern.
+  // Rusted washers with a hexagonal head.
   const rust=random(73519);
   function bolt(x,y,z,dx,dz) {
     const axis=point(dx,0,dz),foot=point(x,y,z).addScaledVector(axis,.0006);
@@ -439,7 +393,7 @@ export function carpentry(group,space,field,mat) {
   space.tapes.push({id:'oak',x:144.43,y:6.704,z:135.36,yaw:-1.72});
   space.loot.push({kind:'flash',x:144.75,y:6.704,z:135.23,yaw:1.7});
   oak.add(group,mat.sawn);hardware.add(group,mat.bark,false);
-  lamps(group,space,iron);
+  for(const [x,y,z,power,color=0xffae58] of lamps) space.lights.push({x,y:y+.152,z,color,power,range:5.7,always:true});
   iron.add(group,new T.MeshStandardMaterial({color:new T.Color(1.8,1.8,1.8),metalness:.58,roughness:.44,vertexColors:true,map:mat.bark.map}),false);
   const swing=new Timber();
   swing.beam(point(-.62,-8.53,0),point(.62,-8.53,0),.42,.078,0xffcd97,1.08,.012);

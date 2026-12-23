@@ -4,10 +4,7 @@ const blue=0x545b67,edge=0xb3b4b0,black=0x1c1c1f,copper=0xc27b4e,worn=0xe0a76f;
 const chamber=14.5,bore=11.7,muzzle=-473,half=Math.PI/2;
 
 function stock({loft,box,disk,ring,wire,sweep}){
-  // A short, straight English grip with a dropped comb and a horn toe.
-  loft('walnut',[[84,19,-36,9],[95,18,-36,8],[112,17,-40,5],[136,16,-53,-1],
-    [161,17,-72,-9],[181,17,-82,-14],[194,17,-79,-14],[211,17,-66,-9],[220,18,-60,-6],
-    [230,18,-58,-6],[268,19,-66,-10],[341,19,-86,-14],[406,18,-116,-22]],0xf0dbc5,.75);
+  // Horn toe and wrist band on the short stock.
   loft('steel',[[401,18,-114,-21],[406,18,-116,-22,copper],[409,18,-116,-22,worn],
     [411,18,-116,-22],[423,17,-115,-23],[426.8,14,-112,-26],[427,0,-66,-66]],0x322523,.79);
   loft('blued',[[79,21,-36,10],[91,19,-36,10],[94,18,-37,9],[96,18,-37,9,copper],[97,18,-37,9,worn]],blue,.64);
