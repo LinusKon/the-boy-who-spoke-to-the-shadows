@@ -94,6 +94,7 @@ function workshop(k){
     }
   }
   k.space.bench=k.point(.855,.908,.465);
+  k.space.bench.approach=k.point(.855,0,1.35);
   anchor(k,'cord',.382,.86,.62);anchor(k,'can',1.378,.86,.613);
   anchor(k,'cell',1.59,.86,.53);
   k.scan('shears',.367,.861,.341,.92);

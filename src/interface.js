@@ -1,5 +1,6 @@
 import build from '../package.json' with {type:'json'};
 import {places} from './atlas.js';
+import {MapView,paperWidth,paperHeight} from './map-view.js';
 import {clock,levels,recordings,recipes,trapKeys,partsList,materials,flat,facing,deltaYaw} from './rules.js';
 import {senses,times,splitTime} from './night.js';
 import {signalHTML} from './signals.js';
@@ -246,7 +247,7 @@ export function placeName(g){
 // drawer: grey, screened light, multiplied into the paper, bare at the edge.
 let printed;
 function engrave(photo,space){
-  const c=document.createElement('canvas');c.width=1860;c.height=880;
+  const c=document.createElement('canvas');c.width=5*paperWidth;c.height=5*paperHeight;
   const ctx=c.getContext('2d');
   ctx.drawImage(photo,0,0,1300,880);
   // The back fold. Tree tops from the same print, water and footpaths
@@ -275,43 +276,61 @@ function engrave(photo,space){
   ctx.filter='blur(26px)';ctx.fillStyle='#000';ctx.fillRect(62,56,1736,768);
   return c;
 }
-export function drawMap(ctx,{map,prints},g,x,y,width){
+const mapLabels=Object.entries({jetty:[29,81],reed:[40,125],oak:[143,152],orchard:[94,135],corn:[172,96],woods:[227,99],deep:[291,41],farm:[87,91],barn:[125,28],white:[171,43],mill:[207,35]});
+
+export function drawMap(ctx,{map,prints,chart},g,x,y,width){
   printed??=engrave(map,g.space);
-  ctx.save();ctx.translate(x,y);ctx.scale(width/260,width/260);
-  ctx.drawImage(prints.paper,0,0,260,176);
-  ctx.beginPath();ctx.rect(0,0,260,176);ctx.clip();
-  ctx.translate(-Math.min(112,Math.max(0,1.22*(g.player.x-189))),0);
-  ctx.globalCompositeOperation='multiply';ctx.drawImage(printed,0,0,372,176);
-  ctx.globalCompositeOperation='source-over';
-  ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
-  const label={jetty:[29,81],reed:[40,125],oak:[143,152],orchard:[94,135],corn:[172,106],woods:[227,110],deep:[291,41],farm:[87,91],barn:[125,39],white:[171,43],mill:[207,35]};
-  ctx.font='italic 8px Garamond';
-  for(const [k,[u,v]] of Object.entries(label)){
-    const name=k==='deep'?'Deep woods':places[k].name;
-    ctx.strokeStyle='#ead9b6cf';ctx.lineWidth=2;ctx.strokeText(name,u,v);
-    ctx.fillStyle='#1c100a';ctx.fillText(name,u,v);
+  const {zoom}=chart,X=u=>(u-chart.x)*zoom,Z=v=>(v-chart.z)*zoom;
+  ctx.save();ctx.translate(x,y);ctx.scale(width/paperWidth,width/paperWidth);
+  ctx.beginPath();ctx.rect(0,0,paperWidth,paperHeight);ctx.clip();
+  ctx.fillStyle='#e5d4b6';ctx.fillRect(0,0,paperWidth,paperHeight);
+  ctx.lineJoin=ctx.lineCap='round';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.save();ctx.scale(zoom,zoom);ctx.translate(-chart.x,-chart.z);
+  ctx.drawImage(prints.paper,0,0,paperWidth,paperHeight);
+  ctx.globalCompositeOperation='multiply';ctx.drawImage(printed,0,0,paperWidth,paperHeight);
+  if(chart.marked){
+    const line=chart.route();
+    ctx.globalCompositeOperation='source-over';ctx.setLineDash([3.4/zoom,2.9/zoom]);
+    ctx.strokeStyle='#ffe4afe0';ctx.lineWidth=2.3/zoom;ctx.stroke(line);
+    ctx.strokeStyle='#8e211c';ctx.lineWidth=1.35/zoom;ctx.stroke(line);
   }
+  ctx.restore();
+  // Keep ink and symbols small as the terrain grows: nearby traps separate
+  // on the detail view instead of growing on top of each other.
+  function lettering(name,u,v,color='#1c100a'){
+    ctx.strokeStyle='#f0e2c7e8';ctx.lineWidth=2;ctx.strokeText(name,u,v);
+    ctx.fillStyle=color;ctx.fillText(name,u,v);
+  }
+  ctx.font=`italic ${8.5+zoom*.5}px Garamond`;
+  for(const [k,[u,v]] of mapLabels)lettering(k==='deep'?'Deep woods':places[k].name,X(u),Z(v));
   // Red pencil, pressed twice.
-  const pencil=(draw,color='#a3261c')=>{
-    for(const [w,o] of [[1.5,'59'],[.78,'e6']]){ctx.lineWidth=w;ctx.strokeStyle=color+o;ctx.beginPath();draw();ctx.stroke();}
+  const pencil=(draw,color='#982219')=>{
+    ctx.beginPath();draw();
+    ctx.lineWidth=2.05;ctx.strokeStyle='#ffe5b9dc';ctx.stroke();
+    ctx.lineWidth=1.12;ctx.strokeStyle=color;ctx.stroke();
   };
-  ctx.lineCap='round';
   for(const {entry,torn} of g.shelters)pencil(()=>{
-    ctx.ellipse(entry.x,entry.z,2.7,2.3,.4,.3,6.9);
-    if(torn){ctx.moveTo(entry.x-2.3,entry.z+2.2);ctx.lineTo(entry.x+2.4,entry.z-2.1);}
+    const u=X(entry.x),v=Z(entry.z);
+    ctx.ellipse(u,v,2.7,2.3,.4,.3,6.9);
+    if(torn){ctx.moveTo(u-2.3,v+2.2);ctx.lineTo(u+2.4,v-2.1);}
   },torn?'#4b2a22':'#a3261c');
   for(const t of g.traps)pencil(()=>{
-    ctx.moveTo(t.x-2.7,t.z-2.4);ctx.lineTo(t.x+2.5,t.z+2.6);ctx.moveTo(t.x-2.4,t.z+2.6);ctx.lineTo(t.x+2.7,t.z-2.5);
+    const u=X(t.x),v=Z(t.z);
+    ctx.moveTo(u-2.7,v-2.4);ctx.lineTo(u+2.5,v+2.6);ctx.moveTo(u-2.4,v+2.6);ctx.lineTo(u+2.7,v-2.5);
   });
-  if(g.recorder){const p=g.recorder;pencil(()=>ctx.rect(p.x-3.4,p.z-2.3,6.8,4.6),'#23374a');}
+  if(g.recorder)pencil(()=>ctx.rect(X(g.recorder.x)-3.4,Z(g.recorder.z)-2.3,6.8,4.6),'#23374a');
   if(g.lineFound){
-    const p=g.space.exchange;
-    pencil(()=>ctx.arc(p.x,p.z,3,0,Math.PI*2),'#253a46');
-    ctx.strokeStyle='#ead9b6cf';ctx.lineWidth=2;ctx.fillStyle='#162532';
-    ctx.strokeText('Dead line',p.x,p.z+8);ctx.fillText('Dead line',p.x,p.z+8);
+    const u=X(g.space.exchange.x),v=Z(g.space.exchange.z);
+    pencil(()=>ctx.arc(u,v,3,0,Math.PI*2),'#253a46');
+    lettering('Dead line',u,v+8,'#162532');
   }
   if(g.space.bench){
-    const {x,z}=g.space.bench;
+    const x=X(g.space.bench.x),z=Z(g.space.bench.z);
+    if(chart.marked){
+      pencil(()=>ctx.ellipse(x,z,9.7,8.9,-.19,1.86,8.6),'#921f18');
+      const left=x>paperWidth-42||(x>42&&g.player.x>g.space.bench.x);
+      if(x>0&&x<paperWidth)lettering(`${Math.ceil(flat(g.space.bench,g.player))} m`,x+(left?-25:25),z,'#8e211c');
+    }
     ctx.strokeStyle='#f9d78a';ctx.lineWidth=.8;ctx.fillStyle='#4b3318';
     for(const u of [-3.5,.4])for(const v of [-3.5,.4]){
       ctx.fillRect(x+u,z+v,3,3);ctx.strokeRect(x+u,z+v,3,3);
@@ -329,15 +348,23 @@ export function drawMap(ctx,{map,prints},g,x,y,width){
     }
   }
   if(target){
-    const {x,z}=target,name=g.hasLamp?'D cell':'Flashlight';
-    pencil(()=>{
-      ctx.arc(x,z,4,0,Math.PI*2);
-      ctx.moveTo(x-3,z-3);ctx.lineTo(x-11,z-12);ctx.lineTo(x-19,z-12);
-    });
-    ctx.strokeStyle='#ead9b6ef';ctx.lineWidth=2;ctx.fillStyle='#8f1a12';
-    ctx.strokeText(name,x-18,z-17);ctx.fillText(name,x-18,z-17);
+    const x=X(target.x),z=Z(target.z),name=g.hasLamp?'D cell':'Flashlight';
+    if(x>=0&&x<=paperWidth&&z>=0&&z<=paperHeight){
+      const dx=x<46?1:-1,dz=z<34?1:-1;
+      pencil(()=>{
+        ctx.arc(x,z,4,0,Math.PI*2);
+        ctx.moveTo(x+2*dx,z+3.5*dz);ctx.lineTo(x+12*dx,z+21*dz);ctx.lineTo(x+22*dx,z+21*dz);
+      });
+      lettering(name,x+22*dx,z+27*dz,'#8f1a12');
+    }
   }
-  ctx.translate(g.player.x,g.player.z);ctx.rotate(-g.yaw);
+  const metres=zoom===1?50:zoom===2?25:10,span=metres*zoom;
+  ctx.beginPath();ctx.moveTo(9,169);ctx.lineTo(9+span,169);
+  for(const u of [9,9+span/2,9+span]){ctx.moveTo(u,167.5);ctx.lineTo(u,170.5);}
+  ctx.strokeStyle='#edddbae0';ctx.lineWidth=2.4;ctx.stroke();
+  ctx.strokeStyle='#372719';ctx.lineWidth=.85;ctx.stroke();
+  ctx.font='8px Garamond';ctx.textAlign='left';lettering(`${metres} m`,13+span,169);
+  ctx.translate(X(g.player.x),Z(g.player.z));ctx.rotate(-g.yaw);
   ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(4,4.2);ctx.lineTo(0,2.2);ctx.lineTo(-4,4.2);ctx.closePath();
   ctx.strokeStyle='#efe0c2';ctx.lineWidth=2.2;ctx.stroke();ctx.fillStyle='#8f1a12';ctx.fill();
   ctx.restore();
@@ -480,9 +507,15 @@ function screen(page,app,shelf){
     </section>`);
     case 'records':return records(top);
     case 'bench':return benchPage(g);
-    case 'map':return panel('Backwater Farm',`<div class="columns atlas"><section><canvas id="atlas" aria-label="Map of Backwater Farm" width="1600" height="1083"></canvas>
+    case 'map':return panel('Backwater Farm',`<div class="columns atlas"><section>
+      <canvas id="atlas" aria-label="Map of Backwater Farm. Plus and minus to zoom, arrow keys to pan, zero for the whole farm." tabindex="0" width="${5*paperWidth}" height="${5*paperHeight}"></canvas>
+      <div class="map-tools"><div aria-label="Map zoom" role="group">
+        <button data-map="less" aria-label="Zoom out" title="Zoom out (−)">−</button>
+        <button data-map="reset" aria-label="Whole farm" title="Whole farm (0)"></button>
+        <button data-map="more" aria-label="Zoom in" title="Zoom in (+)">+</button>
+      </div><span class="map-hint"></span></div>
       <div class="legend"><span>${icon('player')}${placeName(g)}</span><span>${icon('refuge')}${g.shelters.size} / ${g.space.hides.length} shelters</span><span>${icon('trap')}${g.traps.length} ${g.traps.length===1?'trap':'traps'}</span>${g.recorder?`<span>${icon('tape')}Recorder</span>`:''}</div>
-      <p class="route"><b>⊞</b> Stable workbench · by the loft stairs · ${Math.ceil(flat(g.space.bench,g.player))} m</p>
+      <div class="route"><span>⊞ &nbsp;Stable workbench · by the loft stairs · ${Math.ceil(flat(g.space.bench,g.player))} m</span><button data-map="route" title="Mark or erase the route (R)"></button></div>
       <div class="charge">${mark(g.hasLamp?'cell':'torch')} <div>Flashlight <small>${cellLabel(g)}</small></div>
       ${canChangeCell(g)?btn('cell',`${kbd('B')} Change battery`,'menuButton'):''}</div></section><aside class="journal">${journal(g,shelf)}</aside></div>`,
       g.phase==='sunset'?btn('night','Let night fall','menuButton'):'',{n:2,classes:'wide map'});
@@ -502,6 +535,7 @@ function screen(page,app,shelf){
 
 export function makeInterface(app){
   const ui={};
+  app.chart=new MapView();
   for(const o of document.querySelectorAll('[id]'))ui[o.id]=o;
   const prior={},shelf={tab:'Traps'};let tick=0;
   function changed(id,value,html=false){
@@ -534,7 +568,7 @@ export function makeInterface(app){
     if(cmd.startsWith('inspect:')||cmd.startsWith('tab:')){
       if(cmd.startsWith('inspect:'))shelf.pick=cmd.slice(8);else shelf.tab=cmd.slice(4);
       ui.menu.querySelector('.journal').innerHTML=journal(app.game,shelf);
-      if(!ev.detail)ui.menu.querySelector(`[data-do="${cmd}"]`)?.focus();
+      ui.menu.querySelector(`[data-do="${cmd}"]`)?.focus({preventScroll:true});
       return;
     }
     app.command(cmd);
@@ -582,7 +616,14 @@ export function makeInterface(app){
         const scroll=same?ui.menu.scrollTop:0,focus=same&&document.activeElement?.dataset.do;
         ui.menu.innerHTML=screen(page,app,shelf);ui.menu.scrollTop=scroll;
         if(focus)ui.menu.querySelector(`[data-do="${focus}"]`)?.focus({preventScroll:true});
-        if(page==='map')drawMap(document.getElementById('atlas').getContext('2d'),app,app.game,0,0,1600);
+        if(page==='map'){
+          if(!same)app.chart.open(app.game);
+          if(!app.renderer.xr.isPresenting){
+            const canvas=ui.menu.querySelector('#atlas'),ctx=canvas.getContext('2d');
+            app.chart.controls(canvas,()=>drawMap(ctx,app,app.game,0,0,canvas.width));
+            if(!same)canvas.focus({preventScroll:true});
+          }
+        }
       }
       tick=0;
     },

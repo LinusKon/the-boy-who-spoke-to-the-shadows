@@ -56,7 +56,7 @@ export function menuOptions({game:g,page,save}){
       ['recenter','Recenter view & height'],back
     ];
     case 'map':{
-      const items=[resume];
+      const items=[resume,['route','Workbench route']];
       if(canChangeCell(g))items.push(['cell','Change battery']);
       if(!g.hidden&&!g.travel&&g.cellTime<0)for(const k of trapKeys)if(g.kits[k])items.push([`make:${k}`,`${recipes[k].name} × ${g.kits[k]}`]);
       if(g.tape&&!g.recorder){
@@ -141,12 +141,15 @@ export function makePanel(scene){
     text(`Twine × ${g.bag.cord}   Tins × ${g.bag.can}   Flash × ${g.bag.flash}`,1002,158,29);
     text(`Flour × ${g.bag.flour}   Oak wedges × ${g.bag.wedge}   Knife × ${g.bag.knife}`,1002,195,29);
     text(`${Math.min(6,g.found.size)} / 6 tapes${g.found.has('secret')?' + 07':''}   ·   ${g.shelters.size} / ${g.space.hides.length} shelters`,1002,232,28);
-    text(`⊞   Stable workbench     ·     Flashlight: ${cellLabel(g)}`,394,681,28,gold,'Garamond','center',725);
+    text(`${app.chart.zoom}×     ·     Left stick ← → to zoom     ·     Right stick to pan`,403,553,28,ivory);
+    text(`⊞   Stable workbench by the loft stairs     ·     Route ${app.chart.marked?'on':'off'}`,403,602,29,gold);
+    text(`Flashlight: ${cellLabel(g)}`,403,651,28,gold);
     let tip='Start at the farmhouse table. Shelters you find are circled on the map.';
     if(item.startsWith('make:')){
       const kind=item.slice(5);
       tip=`${kind==='snare'?knifeTip:partsList(recipes[kind].parts)}   ·   ${recipes[kind].hint}`;
-    }else if(item==='clues')tip=lead(g.gun);
+    }else if(item==='route')tip=app.chart.marked?'Erase the route to the workbench.':'Mark the route to the workbench.';
+    else if(item==='clues')tip=lead(g.gun);
     else if(item==='cell')tip='Changing a D cell takes both hands. Keep moving.';
     else if(g.recorder)tip='Your recorder is marked on the map. Pick it up to play tapes again.';
     else if(item==='record')tip=missing?'I need dry ground to set it down.':'Play the tape here to draw it away. Pick up the recorder to use it again.';
