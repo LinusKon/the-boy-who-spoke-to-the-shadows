@@ -6,6 +6,7 @@ const Y=new T.Vector3(0,1,0);
 const USE=1,LIGHT=2,CALL=4,MENU=8,CAN=16,FLASH=32,RECORD=64,FOCUS=128;
 const deadzone=.18;
 const axis=v=>Math.sign(v)*Math.max(0,(Math.abs(v)-deadzone)/(1-deadzone));
+const panStep=v=>Math.abs(v)>.38 ? .32*Math.sign(v) : 0;
 const press=(pad,i)=>pad.buttons[i].pressed||pad.buttons[i].value>.48;
 // XR controllers need not be listed as connected desktop gamepads. Check
 // membership in session.inputSources here and a live pose before use below.
@@ -55,6 +56,8 @@ export function makeXR(app,renderer,scene,rig){
       if(Math.abs(y)>=Math.abs(x)){
         selection=(selection+Math.sign(y)+choices.length)%choices.length;dirty=true;centered=false;
         if(choices.length>1&&!choices[selection][2])app.menuAudio.tick();
+      }else if(app.page==='map'){
+        app.chart.magnify(app.chart.zoom*(x>0?2:.5));dirty=true;
       }else if(app.page==='settings')adjust(choices[selection][0],Math.sign(x));
       else if(app.page==='bench'&&choices[selection][0].startsWith('work:cycle:')){
         const index=selection;app.command(`${choices[index][0]}:${Math.sign(x)}`);selection=index;
@@ -64,7 +67,9 @@ export function makeXR(app,renderer,scene,rig){
     if(!(pressed&(USE|FOCUS)))return;
     const [key,,disabled]=choices[selection];
     if(disabled)return;
-    if(key==='recenter'){
+    if(key==='route'){
+      app.chart.marked=!app.chart.marked;dirty=true;
+    }else if(key==='recenter'){
       neutralHeight=pos.y;rebase=true;centered=true;dirty=true;
     }else if(app.page==='settings'&&key!=='back')adjust(key,1);
     else if(key==='call'||key==='other'||key==='cancel'){
@@ -208,7 +213,12 @@ export function makeXR(app,renderer,scene,rig){
       fade=Math.max(0,fade-dt);
       const playing=app.page==='play';
       if(!playing){
-        if(!blocked&&tracked)menuButtons(pressed,x,y);
+        if(!blocked&&tracked){
+          menuButtons(pressed,x,y);
+          if(app.page==='map'&&app.chart.zoom>1&&!snap&&!lift&&Math.max(Math.abs(twist),Math.abs(stock))>.38){
+            app.chart.pan(panStep(twist),panStep(stock));dirty=true;
+          }
+        }
         focusBlocked=!!(held&FOCUS);snap=Math.abs(twist)>.38;lift=Math.abs(stock)>.38;
         // Do not carry a menu selection or confirmation into the world.
         x=y=0;u.crouch=u.hold=u.run=false;

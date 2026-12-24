@@ -32,7 +32,21 @@ try{
   await page.waitForFunction(()=>document.querySelector('#clock')?.textContent.includes(':'));
   await page.keyboard.up('w');
   await page.keyboard.press('m');
-  await page.locator('#atlas').waitFor();
+  const map=page.locator('#atlas');await map.waitFor();
+  // Compare the drawn print, not just the number on the zoom button.
+  const print=()=>map.evaluate(c=>{
+    const sample=document.createElement('canvas');sample.width=128;sample.height=60;
+    sample.getContext('2d').drawImage(c,0,0,128,60);return sample.toDataURL();
+  });
+  const whole=await print();
+  await page.getByRole('button',{name:'Hide route'}).click();
+  assert.ok(whole!==await print(),'The marked route was not erased');
+  await page.getByRole('button',{name:'Show route'}).click();
+  await page.getByRole('button',{name:'Zoom in'}).click();
+  const close=await print();assert.ok(close!==whole,'Map did not zoom');
+  await page.keyboard.press('ArrowRight');assert.ok(close!==await print(),'Map did not pan');
+  await page.getByRole('button',{name:'Whole farm'}).click();
+  assert.ok(whole===await print(),'Reset did not restore the original print');
   await page.getByRole('button',{name:'Traps',exact:true}).click();
   const other=page.locator('button.recipe[aria-pressed="false"]').first();
   const name=await other.locator('span').innerText();
