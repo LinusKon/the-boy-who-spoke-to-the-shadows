@@ -188,14 +188,16 @@ uniform float clock, rush, stress, grip, wet, black, night;
 uniform bool nearFocus, bitten;
 
 vec4 lighting(float z){
-  // Four-tap joint bilateral upsample across foreground edges.
+  // Reconstruct only the noisy low-res lighting, never the material colour.
+  // Fade to zero at +/-1.5 texels: a tap entering or leaving the 3x3
+  // footprint must not make a step in the shade of a moving surface.
   vec4 sum=vec4(0.);float weights=0.;
-  vec2 grid=tc/coarse-.5, p=fract(grid), o=(floor(grid)+.5)*coarse;
-  for(int i=0;i<4;i++){
-    vec2 h=vec2(float(i%2),float(i/2));
+  vec2 grid=tc/coarse, p=fract(grid)-.5, o=(floor(grid)+.5)*coarse;
+  for(int i=0;i<9;i++){
+    vec2 h=vec2(float(i%3)-1.,float(i/3)-1.);
     vec2 sampleUV=o+h*coarse;
     vec4 v=texture2D(haze,sampleUV);
-    vec2 k=1.-abs(p-h)*.81;
+    vec2 k=2.25-(p-h)*(p-h);
     float dz=distanceAt((floor(sampleUV/pixel+.05)+.5)*pixel);
     float weight=k.x*k.y/(.04+.005*z+abs(z-dz));
     sum+=weight*v; weights+=weight;

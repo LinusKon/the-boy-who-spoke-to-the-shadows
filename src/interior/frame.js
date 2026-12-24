@@ -482,9 +482,11 @@ export function frame(k,plan,place,upper,rise) {
         // 94 mm jamb, never flush with its exposed inner face.
         const run=b-a;
         k.block((a+b)/2,(hi+lo)/2,0,run,hi-lo,wallDepth);
-        if(left<0)a+=.022;
-        if(right<0)b-=.022;
-        if(overDoor)lo+=.022;
+        const inset=.022;
+        if(left<0)a+=inset;
+        if(right<0)b-=inset;
+        // Meet the recessed side runs above the jamb, right up to the cornice.
+        if(overDoor){lo+=inset;a-=inset;b+=inset;}
         const x=(a+b)/2,y=(hi+lo)/2,w=b-a,h=hi-lo;
         if(barn&&hi===1.13){
           k.box('oak',pine,x,hi,0,w,.094,.201);

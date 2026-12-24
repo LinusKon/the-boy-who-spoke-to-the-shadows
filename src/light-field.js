@@ -340,6 +340,25 @@ function bake(space,panes,moving,sources){
   return tex;
 }
 
+// No temporal accumulation: a per-screen-pixel rotation of Three's PCF
+// disk crawls over walls. Four bilinear comparisons in light space keep
+// the same variance per axis (radius^2 / 4), independent of the camera.
+const surfaceShadows=`
+#include <shadowmap_pars_fragment>
+#if defined(USE_SHADOWMAP) && defined(SHADOWMAP_TYPE_PCF)
+float farmShadow(highp sampler2DShadow atlas,vec2 size,float strength,float bias,float radius,vec4 coord){
+  vec3 p=coord.xyz/coord.w;
+  p.z+=bias;
+  if(p.x<0.||p.x>1.||p.y<0.||p.y>1.||p.z>1.)return 1.;
+  vec2 d=.5*radius/size;
+  float lit=texture(atlas,vec3(p.xy-d,p.z))+texture(atlas,vec3(p.xy+d,p.z))
+           +texture(atlas,vec3(p.xy+vec2(d.x,-d.y),p.z))+texture(atlas,vec3(p.xy+vec2(-d.x,d.y),p.z));
+  return mix(1.,lit*.25,strength);
+}
+#define getShadow farmShadow
+#endif
+`;
+
 export function lightField(scene,space,creature){
   const panes=[],moving=[],sources=[],actors=new Set();
   creature.root.traverse(o=>{if(o.material)actors.add(o.material);});
@@ -377,7 +396,7 @@ export function lightField(scene,space,creature){
         sh.vertexShader=delta+sh.vertexShader.replace('#include <fog_vertex>','#include <fog_vertex>\nfieldDelta=mvPosition.xyz;');
         sh.fragmentShader=delta+sh.fragmentShader.replace('#include <tonemapping_fragment>',aerial+'\n#include <tonemapping_fragment>');
       }
-      sh.fragmentShader=sceneValues+sh.fragmentShader;
+      sh.fragmentShader=sceneValues+sh.fragmentShader.replace('#include <shadowmap_pars_fragment>',surfaceShadows);
     };
   }
   return {uniforms,capture(renderer,buildings){
