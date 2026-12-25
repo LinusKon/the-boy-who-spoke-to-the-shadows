@@ -1,26 +1,38 @@
 import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright-core';
 import build from '../package.json' with {type:'json'};
 
-// Test the Pages artifact, not a dev server with a different URL base.
-const root=new URL(process.argv[2]||'https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/');
+// Test the Pages artifact, not a dev server with a different URL base. A path
+// to Backwater.html tests the offline copy with the connection cut.
+const target=process.argv[2]||'https://linuskon.github.io/the-boy-who-spoke-to-the-shadows/';
+const online=/^https?:/.test(target);
+const root=online?new URL(target):pathToFileURL(resolve(target));
 const browser=await chromium.launch({channel:'chrome',args:[
   '--autoplay-policy=document-user-activation-required',
-  // Hosted Windows runners have no display GPU. This checks compatibility, not FPS.
-  ...(process.platform==='win32'?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']:[])
+  // GitHub's runners have no display GPU. This checks compatibility, not FPS.
+  ...(process.env.GITHUB_ACTIONS?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']:[])
 ]});
 try{
   const page=await browser.newPage({viewport:{width:720,height:450}}),errors=[];
-  page.setDefaultTimeout(120000);
+  // Without a GPU the first start takes minutes.
+  page.setDefaultTimeout(300000);
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   page.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`)});
+  if(!online){
+    page.on('request',r=>{if(/^(https?|wss?):/.test(r.url()))errors.push(`The offline copy asked for ${r.url()}`)});
+    await page.context().setOffline(true);
+  }
   root.searchParams.set('build',build.version);
   await page.goto(root.href,{waitUntil:'domcontentloaded'});
   const play=page.getByRole('button',{name:'Survive the night'});
   await play.or(page.locator('#retry:not([hidden])')).first().waitFor();
   assert.deepEqual(errors,[]);
   assert.ok(await play.isVisible(),'The farm did not load');
+  const copy=await page.locator('.bottom a[download]').evaluateAll(links=>links.map(a=>a.href));
+  assert.deepEqual(copy,online?[`https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases/download/v${build.version}/Backwater.html`]:[]);
   // The audio prompt can disappear between visibility and click as Chrome
   // starts the context. Choosing a difficulty is a stable unlock gesture.
   await page.getByRole('button',{name:'Normal',exact:true}).click();
@@ -64,7 +76,7 @@ try{
   });
   assert.ok(gl);
   assert.deepEqual(errors,[]);
-  console.log(`${build.version} · ${process.platform} · Chrome ${browser.version()} · ${gl} · sunset, controls, journal, pause`);
+  console.log(`${build.version} · ${online?'online':'offline copy'} · ${process.platform} · Chrome ${browser.version()} · ${gl} · sunset, controls, journal, pause`);
 }finally{
   await browser.close();
 }

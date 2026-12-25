@@ -3,6 +3,7 @@ import {places, plans} from './atlas.js';
 import {smooth} from './rules.js';
 import {captureBulbs,doorShadows,lampVisibility} from './lamp-shadows.js';
 import {glassPoint,glassRay} from './interior/silver.js';
+import {sunView} from './sunlight.js';
 
 // Per house: smooth skylight and diffuse return, then exact tags for panes
 // and nearby lamps. Direct light is evaluated at the actual surface, not
@@ -34,7 +35,7 @@ const sceneValues=`
 uniform vec4 keyRay,beamBounce,primaryBeam;
 uniform vec3 keyTint;
 uniform float lightDarkness;
-uniform bool stereoHaze;
+uniform bool stereoHaze,softSun;
 `;
 // Stereo can't reuse the desktop depth buffer. Integrate the low layer
 // analytically along each eye ray, in linear light before the tone curve.
@@ -107,7 +108,12 @@ void roomLight(vec3 coord,vec3 point,vec3 n,vec3 ray,float roughness,
     vec3 color=skyLight+keyTint*keyRay.w*.57*glint;
     vec2 size=vec2(abs(pane.w),form==0?.78:form==1?.60:form==2?1.125:1.6275);
     float solidAngle=4.*cosWindow*size.x*size.y/(dot(rel,rel)+1.3);
-    irradiance+=color*max(dot(wi,n),0.)*solidAngle*.414;
+    float facingPane=max(dot(wi,n),0.);
+    #ifdef SHEER
+      // A drawn curtain is a lampshade with the whole evening behind it.
+      facingPane+=.46*max(-dot(wi,n),0.);
+    #endif
+    irradiance+=color*facingPane*solidAngle*.414;
     if(roughness>.85)continue;
     float facing=westEast?ray.x:ray.z;
     if(abs(facing)<.025)continue;
@@ -129,6 +135,36 @@ void roomLight(vec3 coord,vec3 point,vec3 n,vec3 ray,float roughness,
     }
     radiance+=1.34*color*mask.x*mask.y*(1.-smoothstep(.62,.85,roughness));
   }
+}
+`;
+// A curtain hangs closer to the wall than one of its folds to the next, and
+// the shadow map can't tell the two apart. Follow the sunbeam back to the
+// openings of the room: it has to come in through one of them.
+const glazed=`
+float glazed(vec3 at){
+  vec3 p=transpose(mat3(viewMatrix))*at+cameraPosition,coord;
+  if(!probeCoord(p,coord))return 1.;
+  ivec3 cell=ivec3(int(coord.x*${W}.0),${H},int(coord.z*${N}.0));
+  vec4 ids=texelFetch(probes,cell,0);
+  if(ids.w<=0.)return 1.;
+  if(p.y>=ids.w)ids=texelFetch(probes,cell+ivec3(0,1,0),0);
+  if(p.y>=ids.w)return 1.;
+  float open_=0.;
+  for(int i=0;i<3;i++){
+    int tag=int(ids[i]);
+    if(tag==0)break;
+    int form=tag&3;
+    vec4 pane=panes[(tag>>2)-1];
+    bool westEast=pane.w<0.;
+    float along=westEast?keyRay.x:keyRay.z;
+    if(abs(along)<.02)continue;
+    float t=(westEast?pane.x-p.x:pane.z-p.z)/along;
+    if(t<0.)continue;
+    vec3 hit=abs(p+keyRay.xyz*t-pane.xyz);
+    vec2 gap=vec2(abs(pane.w),form==0?.78:form==1?.60:form==2?1.125:1.6275)-vec2(westEast?hit.z:hit.x,hit.y);
+    open_=max(open_,smoothstep(-.012,.018,min(gap.x,gap.y)));
+  }
+  return open_;
 }
 `;
 // A static lamp probe cannot contain a moving actor. Project the animated
@@ -167,6 +203,15 @@ const localLights=`
     lights=ivec4(texelFetch(probes,cell+ivec3(0,${H+2},0),0))-1;
   }
   vec2 visibility=vec2(1.);
+  #ifdef RIG_SURFACE
+    // The moon is the last light handled above, shadow and all. Fur and the
+    // rim of an ear let it past: a cold thread along the side that hides it.
+    if(!local&&lightDarkness>0.){
+      float edge=1.-abs(dot(geometryNormal,geometryViewDir));
+      float beyond=smoothstep(-.3,.85,-dot(geometryViewDir,directLight.direction));
+      reflectedLight.directSpecular+=directLight.color*(lightDarkness*beyond*1.7*edge*edge*edge);
+    }
+  #endif
   #ifndef RIG_SURFACE
     vec3 incoming=vec3(0.);
     for(int i=0;i<4;i++){
@@ -213,9 +258,16 @@ const localLights=`
       vec4 reach=influence[id];
       float fall=1.-d2*reach.x;
       if(fall<=0.)continue;
-      vec3 dir=mat3(viewMatrix)*(-ray/d);
-      if(dot(geometryNormal,dir)<-.03)continue;
-      float lit=visibility.y*castByRoom(id,ray,faceNormal,d);
+      vec3 dir=mat3(viewMatrix)*(-ray/d),side=faceNormal;
+      if(dot(geometryNormal,dir)<-.03){
+        #ifdef SHEER
+          // Test the face of the cloth that the lamp does see.
+          side=-faceNormal;
+        #else
+          continue;
+        #endif
+      }
+      float lit=visibility.y*castByRoom(id,ray,side,d);
       if(lit<.001)continue;
       for(int i=1;i<4;i++){
         int door=int(reach[i])-1;if(door<0)break;
@@ -340,6 +392,20 @@ function bake(space,panes,moving,sources){
   return tex;
 }
 
+// The sun is half a degree wide. At the foot of a post its shadow is sharp;
+// from a crown across the yard it has four fingers of half-light. Whatever
+// stands more than `away` metres off goes through a disc that wide, always
+// the same dozen points of it. The two layers overlap for `handover` metres,
+// or a bright seam would cross every trunk's shadow where they meet.
+const away=6.5,handover=2,disc=.066,metre=1/(sunView.far-sunView.near);
+const disk=Array.from({length:12},(_,i)=>{
+  const r=disc*Math.sqrt((i+.5)/12),a=i*2.399963;
+  const u=r*Math.cos(a)/(sunView.right-sunView.left),v=r*Math.sin(a)/(sunView.top-sunView.bottom);
+  return `vec2(${u.toFixed(7)},${v.toFixed(7)})`;
+});
+const look=(points,depth)=>points.map(at=>`texture(atlas,vec3(p.xy+${at},${depth}))`).join('\n      +');
+// Four points spread round the rim, for a question that needs no fine answer.
+const rim=[8,9,10,11].map(i=>disk[i]);
 // No temporal accumulation: a per-screen-pixel rotation of Three's PCF
 // disk crawls over walls. Four bilinear comparisons in light space keep
 // the same variance per axis (radius^2 / 4), independent of the camera.
@@ -349,11 +415,41 @@ const surfaceShadows=`
 float farmShadow(highp sampler2DShadow atlas,vec2 size,float strength,float bias,float radius,vec4 coord){
   vec3 p=coord.xyz/coord.w;
   p.z+=bias;
+  #ifdef SHEER
+    p.z-=SHEER;
+  #endif
   if(p.x<0.||p.x>1.||p.y<0.||p.y>1.||p.z>1.)return 1.;
   vec2 d=.5*radius/size;
   float lit=texture(atlas,vec3(p.xy-d,p.z))+texture(atlas,vec3(p.xy+d,p.z))
            +texture(atlas,vec3(p.xy+vec2(d.x,-d.y),p.z))+texture(atlas,vec3(p.xy+vec2(-d.x,d.y),p.z));
   return mix(1.,lit*.25,strength);
+}
+float sunShadow(highp sampler2DShadow atlas,vec2 size,float strength,float bias,float radius,vec4 coord){
+  float lit=farmShadow(atlas,size,1.,bias,radius,coord);
+  vec3 p=coord.xyz;
+  p.z+=bias;
+  if(softSun&&p.x>0.&&p.x<1.&&p.y>0.&&p.y<1.&&p.z<1.){
+    float past=farmShadow(atlas,size,1.,bias-${((away+handover)*metre).toFixed(7)},radius,coord);
+    // Most of a room: nothing in the distance, but a wall right in front.
+    if(lit<=0.&&past>=1.)return 1.-strength;
+    float beyond=p.z-${(away*metre).toFixed(7)},some=${look(rim,'beyond')};
+    // Out in the open, or deep in the shade of a crown.
+    if(lit>=1.&&some>=4.)return 1.;
+    if(past<=0.&&some<=.6)return 1.-strength;
+    float wide=(some+${look(disk.slice(0,8),'beyond')})/12.;
+    // Of the light that gets past the distant crowns, how much do the near
+    // things leave? Behind a leaf the map has not seen the wall of the house.
+    // Ask the gaps around the leaf, or its shape would shine into the room.
+    // One of them walled up is enough, and a single one proves nothing: a
+    // crack between two boards keeps its shape.
+    float near=min(1.,lit/max(.001,past));
+    if(past<.5){
+      float around=some>.6?max(0.,4.*(${look(rim,'p.z')})/some-3.)*smoothstep(.6,2.4,some):0.;
+      near=mix(around,near,past*2.);
+    }
+    lit=wide*near;
+  }
+  return mix(1.,lit,strength);
 }
 #define getShadow farmShadow
 #endif
@@ -367,12 +463,14 @@ export function lightField(scene,space,creature){
   const leaves=doorShadows(space,sources);
   const bulbs=sources.map(l=>new Vector4(l.x,l.y,l.z,l.oil?l.power:-l.power));
   const portrait=scene.userData.portrait={frame:new Vector4(0,0,0,0),atlas:null};
-  const lighting=ShaderChunk.lights_fragment_begin.replace('getShadow( directionalShadowMap[ i ]',
-    'portraitAt( vDirectionalShadowCoord[ i ] ) * getShadow( directionalShadowMap[ i ]');
+  // Nothing opaque is lit from behind: spare those faces the search for a shadow.
+  const lighting=ShaderChunk.lights_fragment_begin.replace('receiveShadow ) ? getShadow( directionalShadowMap[ i ]',
+    'receiveShadow && ( TRANSLUCENT || dot( geometryNormal, directLight.direction ) > 0. ) ) ? GLAZED portraitAt( vDirectionalShadowCoord[ i ] ) * sunShadow( directionalShadowMap[ i ]');
   const uniforms={probes:{value:probes},lanternPower:{value:1},mains:{value:1},
     bulbDepth:{value:null},portraitFrame:{value:portrait.frame},bulbs:{value:bulbs},...leaves.uniforms,
-    panes:{value:panes},blockers:{value:blockers},glassPoint,stereoHaze:{value:false},keyRay:{value:new Vector4()},
+    panes:{value:panes},blockers:{value:blockers},glassPoint,stereoHaze:{value:false},softSun:{value:false},keyRay:{value:new Vector4()},
     keyTint:{value:null},beamBounce:{value:null},primaryBeam:{value:null},lightDarkness:{value:0}};
+  scene.userData.softSun=uniforms.softSun;
   const lit=new Set();
   scene.traverse(o=>{
     if(o.material?.isMeshStandardMaterial||o.material?.fog&&!o.isSprite)lit.add(o.material);
@@ -385,11 +483,20 @@ export function lightField(scene,space,creature){
       custom.call(m,sh,ren);
       Object.assign(sh.uniforms,uniforms);
       if(m.isMeshStandardMaterial){
-        const dynamic=rig?'#define RIG_SURFACE\n':'#define JOINTS '+blockers.length+'\n'+occlusion;
+        const sheer='SHEER' in m.defines;
+        const dynamic=(rig?'#define RIG_SURFACE\n':'#define JOINTS '+blockers.length+'\n'+occlusion)
+          +`#define TRANSLUCENT ${rig||sheer}\n#define GLAZED ${sheer?'glazed( geometryPosition ) *':''}\n${sheer?glazed:''}`;
         sh.fragmentShader=fieldGLSL+`uniform vec4 glassPoint,panes[${panes.length}], bulbs[${bulbs.length}];\n`
           +lampVisibility+leaves.glsl+reflection+dynamic+sh.fragmentShader
           .replace('#include <lights_fragment_begin>',lighting)
           .replace('#include <lights_fragment_end>',localLights+'\n#include <lights_fragment_end>');
+      }
+      if((m.isMeshStandardMaterial||m.isMeshLambertMaterial)&&!m.transparent&&!m.alphaToCoverage){
+        // Leave the share of fill light in the spare channel. The contact
+        // shade in grade.js must not dim what the sun or a lamp hits directly.
+        sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`#include <opaque_fragment>
+          if(!stereoHaze)gl_FragColor.a=min(1.,luminance(reflectedLight.indirectDiffuse+reflectedLight.indirectSpecular)
+            /max(.00001,luminance(outgoingLight)));`);
       }
       if(m.fog&&sh.vertexShader.includes('#include <fog_vertex>')){
         const delta='varying vec3 fieldDelta;\n';
@@ -409,6 +516,7 @@ export function lightField(scene,space,creature){
     uniforms.primaryBeam.value=sky.beam;
     uniforms.lightDarkness.value=smooth(.25,.8,view.night);
     uniforms.stereoHaze.value=view.xr||!scene.userData.hdr;
+    uniforms.softSun.value=view.quality==='high'&&!view.xr;
     uniforms.lanternPower.value=(.35-.277*uniforms.lightDarkness.value)*(1+.063*Math.sin(view.time*9)*Math.sin(view.time*2.6));
     uniforms.mains.value=circuit*(.257+.138*uniforms.lightDarkness.value);
     leaves.update();

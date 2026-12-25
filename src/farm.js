@@ -379,7 +379,10 @@ export async function buildFarm(app,ui,input,dest,persist){
     const circuit=game.phase==='sunset'?smooth(0,.32,sec)*(1.-.62*smooth(.24,0,Math.abs(sec-.92))):game.dawn;
     houses.mats.glow.emissiveIntensity=2.8*circuit;
     field.update(view,sky,circuit);
-    houses.mats.wick.color.setScalar(18*field.uniforms.lanternPower.value);
+    // The lamps light less of the room at night, but the wide pupil sees the
+    // flame itself blaze. In a headset there is no veil of glare to carry it.
+    const blaze=1+(view.xr||!scene.userData.hdr?0:2.4*field.uniforms.lightDarkness.value);
+    houses.mats.wick.color.setScalar(18*field.uniforms.lanternPower.value*blaze);
     houses.update(worldDt,view);grounds.update(worldDt,view);land.update(worldDt,view);landmarks(view,game);relics(game,view);
     if(animate){
       const h=game.hunter;

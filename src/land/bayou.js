@@ -2,6 +2,7 @@ import * as T from 'three';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {waterY} from './terrain.js';
 import {perch} from '../imprints.js';
+import {sunView} from '../sunlight.js';
 import {point, radial, random, tau, Batch} from './mesh.js';
 
 // Apply the same optical path to the underside and to submerged objects. The physical
@@ -16,17 +17,86 @@ const immersion=`
     vec3 transmittance=exp(-d*extinction);
     return veil+(light-veil)*transmittance;
   }`;
-function submerged(material,weather) {
-  const shaderHook=material.onBeforeCompile;
+// Every wavelet is a weak lens. Together they draw the sun into a net of
+// bright threads: two sheets of wandering cells, brightest where the seams of
+// both meet. One on average, so that it moves the light and adds none.
+const threads=`
+  vec2 seat(vec2 cell,float t){
+    vec3 q=fract(cell.xyx*vec3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return .5+.42*sin(t+6.2831853*fract((q.xx+q.yz)*q.zy));
+  }
+  float seam(vec2 p,float t){
+    vec2 cell=floor(p),f=p-cell;
+    float a=9.,b=9.;
+    for(int i=0;i<9;i++){
+      vec2 g=vec2(float(i%3)-1.,float(i/3)-1.);
+      float d=length(g+seat(cell+g,t)-f);
+      if(d<a){b=a;a=d;}else b=min(b,d);
+    }
+    return exp(-7.*(b-a));
+  }
+  float threads(vec2 p,float t,float width){
+    float soft=smoothstep(.05,.2,width);
+    if(soft>=1.)return 1.;
+    p=2.4*p+.23*sin(vec2(2.3,-2.5)*p.yx+vec2(.7,-.6)*t);
+    float a=seam(p,t),b=seam(p*1.62+3.7,1.3*t);
+    float net=.42+1.15*a*(.35+b)+.42*b*b;
+    return mix(1.66*net*net,1.,soft);
+  }`;
+// The same light once more, thrown up from the surface against whatever
+// overhangs it: piles, the joists of the jetty, the foot of a cypress.
+const thrown=`
+  vec3 thrown(vec3 at,vec3 n,float width){
+    float h=at.y-(${waterY});
+    vec3 up=vec3(keyRay.x,-keyRay.y,keyRay.z);
+    float facing=dot(n,up);
+    if(h<.0||h>2.8||width>.13||facing<=0.||keyRay.w<=0.)return vec3(0.);
+    // Back down the ray to the spot on the water that sends it here.
+    float low=max(.09,keyRay.y);
+    vec2 spot=at.xz+keyRay.xz*(h/low);
+    float bed=(texture2D(plan,(spot+vec2(.08333,8.08333))/extent).r*255.-128.)/52.;
+    float open_=smoothstep(-.02,-.17,bed-(${waterY}));
+    if(open_<=0.)return vec3(0.);
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+      // Along a parallel light that spot lies this much lower in the map.
+      float flat_=sqrt(max(0.,1.-keyRay.y*keyRay.y));
+      vec3 step_=vec3(0.,-2.*flat_*h/${(sunView.top-sunView.bottom).toFixed(1)},-(1.-2.*keyRay.y*keyRay.y)*h/(low*${(sunView.far-sunView.near).toFixed(1)}));
+      open_*=farmShadow(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,1.,
+        directionalLightShadows[0].shadowBias,2.,vDirectionalShadowCoord[0]+vec4(step_,0.));
+    #endif
+    // Low sun glances off a pond like off a sheet of tin, high moon hardly.
+    float glance=.02+.98*pow(1.-keyRay.y,5.);
+    float net=threads(spot,swell,.03*h+.3*width/low);
+    return keyTint*(keyRay.w*glance*facing*open_*net*smoothstep(2.8,1.5,h)*smoothstep(.13,.06,width));
+  }`;
+function submerged(material,weather,plan) {
+  const shaderHook=material.onBeforeCompile,solid=material.isMeshStandardMaterial;
   material.onBeforeCompile=function(shader,renderer) {
     shaderHook.call(this,shader,renderer);
     shader.uniforms.depthBelow=weather.depthBelow;
     shader.uniforms.hour=weather.night;
-    shader.fragmentShader=`uniform float depthBelow,hour;\n${immersion}\n`+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.uniforms.swell=weather.time;
+    if(plan){shader.uniforms.plan={value:plan.map};shader.uniforms.extent={value:plan.extent};}
+    if(plan)shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_pars_fragment>',
+      '#include <clipping_planes_pars_fragment>\n'+thrown);
+    shader.fragmentShader=`uniform float depthBelow,hour,swell;${plan?'uniform sampler2D plan;uniform vec2 extent;':''}\n${immersion}\n${solid?threads:''}\n`
+      +shader.fragmentShader.replace('#include <opaque_fragment>',`
       // Use the actual submerged distance on each receiver. In particular the
       // first stair under the surface must not have the opacity of the riverbed.
       float head=cameraPosition.y-(${waterY});
       float rise=dot(vViewPosition,viewMatrix[1].xyz);
+      ${solid?`{
+        vec3 at=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+        float width=length(fwidth(at)),under=${waterY}-at.y;
+        // Follow the bent ray up to the surface: the net leans on a pile and
+        // slides over the bed. It takes a few centimetres of water to focus,
+        // and an arm's length of this brew swallows it again.
+        if(under>0.&&under<1.1&&dot(reflectedLight.directDiffuse,vec3(1.))>.0005)
+          outgoingLight+=reflectedLight.directDiffuse*smoothstep(0.,.07,under)*smoothstep(1.1,.7,under)
+            *1.35*(threads(at.xz+keyRay.xz*(.8*under),swell,.05*under+width)-1.);
+        ${plan?'outgoingLight+=material.diffuseContribution*.42*thrown(at,inverseTransformDirection(normal,viewMatrix),width);':''}
+      }`:''}
       if(depthBelow>0.){
         float path=length(vViewPosition)*min(1.,max(0.,-head)/max(.0001,-rise));
         outgoingLight=throughWater(outgoingLight,path,hour,depthBelow);
@@ -43,7 +113,7 @@ function submerged(material,weather) {
       }
     `);
   };
-  material.customProgramCacheKey=()=>`marsh.${shaderHook}`;
+  material.customProgramCacheKey=()=>`marsh.${!!plan}.${shaderHook}`;
 }
 
 // Large Nymphaea have a rolled rim and submerged stem. The smaller pads
@@ -458,7 +528,8 @@ export const atSlough=(x,z)=>(x-295)**2+(z-94)**2<35**2;
 
 export function bayou(group,detail,field,mat) {
   mat.weather.depthBelow={value:0};
-  for(const material of [mat.ground,mat.wood,mat.sawn,mat.willow,mat.bark,mat.leaves,mat.maize,mat.grass.material])submerged(material,mat.weather);
+  for(const material of [mat.ground,mat.leaves,mat.maize,mat.grass.material])submerged(material,mat.weather);
+  for(const material of [mat.wood,mat.sawn,mat.willow,mat.bark])submerged(material,mat.weather,mat.plan);
   // One target for the continuous oxbow; remove empty triangles so clear inland views
   // incur neither a second camera nor a full-screen water pass.
   const g=new T.PlaneGeometry(184,128,92,64);
@@ -477,7 +548,7 @@ export function bayou(group,detail,field,mat) {
   const slough=new T.PlaneGeometry(36,48,36,48);
   const bank=slough.attributes.position;
   for(let i=0;i<bank.count;i++)slough.attributes.uv.setX(i,waterY-field.height(bank.getX(i)+295,94-bank.getY(i)));
-  const pond=new Reflector(g,{textureWidth:960,textureHeight:576,multisample:0,shader});
+  const pond=new Reflector(g,{textureWidth:1072,textureHeight:640,multisample:0,shader});
   pond.position.set(84,waterY,66);pond.rotation.x=-Math.PI/2;
   const water=pond.material, u=water.uniforms;
   u.drift.value=mat.siltN;
@@ -494,6 +565,8 @@ export function bayou(group,detail,field,mat) {
   let allow=false,unreflected=null,clock=0,last=-1,interval=1/30;
   const lastCamera=point(),lastRotation=new T.Quaternion();
   const cyclops=new T.PerspectiveCamera(),target=pond.getRenderTarget();
+  // A ripple at the edge of the picture reflects what lies just outside it.
+  const wider=new T.PerspectiveCamera(),margin=1.115;
   target.addEventListener('dispose',()=>{u.planar.value=0;});
   let xrPass=false,nextCapture=0;
   function capture(renderer,scene,camera) {
@@ -508,8 +581,11 @@ export function bayou(group,detail,field,mat) {
     }
     detail.visible=false;
     if(unreflected)unreflected.visible=false;
+    // Ripples blur what the water shows. Spare it the soft edges of shadows.
+    const {softSun}=scene.userData,soft=softSun.value;
+    softSun.value=false;
     try { render.call(pond,renderer,scene,camera) }
-    finally { detail.visible=true;if(unreflected)unreflected.visible=true; }
+    finally { softSun.value=soft;detail.visible=true;if(unreflected)unreflected.visible=true; }
     u.planar.value=1;
     return true;
   }
@@ -544,7 +620,10 @@ export function bayou(group,detail,field,mat) {
     }
     // Reprojection by the saved texture matrix keeps the image planted between updates.
     if(!u.planar.value||clock-last>=interval||lastCamera.distanceToSquared(camera.position)>.035||lastRotation.angleTo(camera.quaternion)>.07) {
-      if(capture(renderer,scene,camera)){
+      wider.far=camera.far;wider.matrixWorld.copy(camera.matrixWorld);wider.matrixWorldInverse.copy(camera.matrixWorldInverse);
+      wider.projectionMatrix.copy(camera.projectionMatrix);
+      wider.projectionMatrix.elements[0]/=margin;wider.projectionMatrix.elements[5]/=margin;
+      if(capture(renderer,scene,wider)){
         lastCamera.copy(camera.position);lastRotation.copy(camera.quaternion);
         last=clock;
       }
@@ -575,7 +654,7 @@ export function bayou(group,detail,field,mat) {
     if(u.stereo.value!==+view.xr){
       u.stereo.value=+view.xr;
       u.planar.value=0;
-      target.setSize(view.xr?352:960,view.xr?320:576);
+      target.setSize(view.xr?352:1072,view.xr?320:640);
       nextCapture=0;
     }
     interval=view.quality==='high'?1/30:1/12;

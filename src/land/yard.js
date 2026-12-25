@@ -80,6 +80,9 @@ function bundle(linen,x,y,z,color,seed,spill) {
 function cotton() {
   const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
   material.shadowSide=T.DoubleSide;
+  // The sheet waves by a hand's width towards the sun. At the scale of a shadow
+  // texel its own folds drew a herringbone; only what stands clear of it counts.
+  material.defines={SHEER:'.0002'};
   material.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec2 seam;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>

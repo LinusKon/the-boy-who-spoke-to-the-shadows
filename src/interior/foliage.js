@@ -1,5 +1,20 @@
 import * as T from 'three';
 
+// Thin things with the light behind them. What falls on the far side comes
+// through dyed, most of it straight on towards the eye. The light has been
+// through its shadow test by now: whoever walks past still cuts it out.
+export const lightThrough=(source,tint,body,ahead)=>source.replace('#include <lights_physical_pars_fragment>',`
+  #include <lights_physical_pars_fragment>
+  #undef RE_Direct
+  #define RE_Direct lightThrough
+  void lightThrough(const in IncidentLight light,const in vec3 p,const in vec3 n,const in vec3 v,
+                    const in vec3 coat,const in PhysicalMaterial m,inout ReflectedLight result){
+    RE_Direct_Physical(light,p,n,v,coat,m,result);
+    float behind=-dot(n,light.direction);
+    if(behind>0.)result.directDiffuse+=light.color*BRDF_Lambert(m.diffuseContribution)*${tint}
+      *(behind*(${body}+${ahead}*pow4(saturate(-dot(v,light.direction)))));
+  }`);
+
 // One ribbed leaf, from stalk (v=0 in the drape) to tip. The veins follow
 // the bent surface even on the little paired leaflets of the porch fern.
 export function leafSurface() {
@@ -20,7 +35,13 @@ export function leafSurface() {
   map.generateMipmaps=map.needsUpdate=true;
   map.magFilter=T.LinearFilter;
   map.minFilter=T.LinearMipmapLinearFilter;
-  return new T.MeshStandardMaterial({map,vertexColors:true,roughness:.49,side:T.DoubleSide});
+  const leaf=new T.MeshStandardMaterial({map,vertexColors:true,roughness:.49,side:T.DoubleSide});
+  // The outer fronds shade the heart of the plant, a leaf never itself.
+  leaf.defines.SHEER='.0002';
+  leaf.onBeforeCompile=shader=>{
+    shader.fragmentShader=lightThrough(shader.fragmentShader,'vec3(1.5,1.55,.5)','.85','1.5');
+  };
+  return leaf;
 }
 
 const greens=[0x7a9349,0x9bb75a,0x588d48,0x618f46,0xa2b451,0x5e8051];

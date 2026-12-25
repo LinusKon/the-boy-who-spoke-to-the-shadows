@@ -15,7 +15,7 @@ permissions: {}
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -60,6 +60,19 @@ jobs:
           node tools/link-cover.js
           git diff --exit-code HEAD
           cp public/share.jpg dist/share.jpg
+      - name: Play the offline copy without a connection
+        run: |
+          npm run portable
+          node tools/browser-smoke.js assets/local/spiel/Backwater.html
+      - name: Require the same offline copy in the release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        run: |
+          tag="v$(node -p 'require("./package.json").version')"
+          release="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases/download/$tag"
+          curl --fail --location --silent --show-error "$release/Backwater.html" -o Backwater.html
+          curl --fail --location --silent --show-error "$release/Backwater.zip" -o Backwater.zip
+          cmp Backwater.html assets/local/spiel/Backwater.html
+          unzip -p Backwater.zip Backwater.html | cmp - Backwater.html
       - name: Add the cinematic trailer and the earlier portrait cut
         if: github.event_name == 'workflow_dispatch' && inputs.publish
         run: |
@@ -97,10 +110,10 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   windows:
-    name: Chrome on Windows · live Pages link
+    name: Chrome on Windows · live link and offline copy
     needs: deploy
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -113,3 +126,9 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-fund --no-audit
       - run: node tools/browser-smoke.js
+      - name: Play the downloaded copy without a connection
+        shell: bash
+        run: |
+          tag="v$(node -p 'require("./package.json").version')"
+          curl --fail --location --silent --show-error "https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases/download/$tag/Backwater.html" -o Backwater.html
+          node tools/browser-smoke.js Backwater.html

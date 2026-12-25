@@ -48,7 +48,10 @@ function dataURL(path) {
   return inline.get(path);
 }
 const css = style.source.replace(/url\((["']?)([^"')]+)\1\)/g, (_, quote, path) => `url(${dataURL(path)})`);
+// Link cards describe the page, not the file. Pages may reissue them for a
+// version whose offline copy is already out.
 const html = entry.source
+  .replace(/^\s*<meta (?:property="og:|name="twitter:)[^>]*>\n/gm, '')
   .replace(/<link rel="preload" [^>]*as="font"[^>]*>/g, '')
   .replaceAll('./reed.svg', dataURL('/reed.svg'))
   .replace(/<link rel="stylesheet" [^>]*>/, () => `<style>${css}</style>`)

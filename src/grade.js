@@ -47,6 +47,7 @@ const volume=`${common}${fieldGLSL}
 uniform mat4 viewWorld, solarMatrix, lampMatrix;
 uniform highp sampler2DShadow solarDepth, lampDepth;
 uniform highp sampler3D mist;
+uniform sampler2D source;
 uniform vec3 sun, sunlight;
 uniform float torch, light, night, steps, clock;
 vec3 pos(vec2 uv){
@@ -81,7 +82,9 @@ void main(){
       occ+=max(dot(n,v)*inversesqrt(ds+soft)-.08,0.)/(.74+4.*ds);
       q=mat2(-.73737,.67549,-.67549,-.73737)*q;
     }
-    occ=clamp(occ*2.18/steps,0.,.72);
+    // A crack is dark because it sees little sky. A lamp or the sun shining
+    // straight into it is dimmed by its own shadow map, not once more here.
+    occ=clamp(occ*2.18/steps,0.,.72)*mix(.32,1.,clamp(texture2D(source,tc).a,0.,1.));
   }
   // Single scattering through a heterogeneous medium. Use the actual
   // caster maps at every step; beams stop at doors, foliage and the hunter.
@@ -180,11 +183,12 @@ const adapt=`
     gl_FragColor=vec4(mix(was,wanted,ease*(wanted<was?1.9:1.)),level,0.,1.);
   }`;
 const grade=`${common}
+#include <tonemapping_pars_fragment>
 uniform sampler2D iris_;
 uniform sampler2D source, haze, glare;
 uniform float octave;
 uniform vec2 coarse, sweep;
-uniform float clock, rush, stress, grip, wet, black, night;
+uniform float clock, rush, stress, grip, wet, night;
 uniform bool nearFocus, bitten;
 
 vec4 lighting(float z){
@@ -237,10 +241,11 @@ void main(){
   }
   // Narrow warm penumbra and a much broader neutral veil. Measure both
   // radii as angles so a resizing window doesn't change a lamp's halo.
+  // In the dark the pupil is wide open and the veil around a flame grows.
   vec3 rim=textureLod(glare,uv,max(0.,octave+.72)).rgb;
   vec3 aura=.63*textureLod(glare,uv,max(0.,octave+2.51)).rgb
            +.37*textureLod(glare,uv,max(0.,octave+4.36)).rgb;
-  col+=rim*vec3(.039,.021,.016)+aura*.131;
+  col+=(rim*vec3(.039,.021,.016)+aura*.131)*(1.+.85*night);
   float value=dot(col,vec3(.2126,.7152,.0722));
   col=mix(vec3(value),col,1.+.048*(1.-night)-stress*.13);
   col*=mix(vec3(1.),vec3(.44,.84,.77),wet);
@@ -248,15 +253,61 @@ void main(){
   float edge=smoothstep(.16,2.0,radial);
   col*=exp(-edge*(.58+.37*stress+1.2*grip+.78*wet));
   col*=exp2(texture2D(iris_,vec2(.5)).r);
-  gl_FragColor=vec4(max(col,vec3(0.)),1.);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  col=sRGBTransferOETF(vec4(ACESFilmicToneMapping(max(col,vec3(0.))),1.)).rgb;
   if(bitten){
-    float ink=dot(gl_FragColor.rgb,vec3(.31,.59,.10));
+    float ink=dot(col,vec3(.31,.59,.10));
     vec3 blood=mix(vec3(.047,.005,.013),vec3(.93,.080,.087),smoothstep(.013,.65,ink));
-    gl_FragColor.rgb=mix(blood,vec3(1.,.82,.71),smoothstep(.56,.98,ink))*(1.-.33*edge);
+    col=mix(blood,vec3(1.,.82,.71),smoothstep(.56,.98,ink))*(1.-.33*edge);
   }
-  gl_FragColor.rgb=(gl_FragColor.rgb+(grain-.5)*(.007+stress*.0075))*(1.-black);
+  // One more rounding before the last pass. Half a step of noise keeps the
+  // gradients of the night from banding in it.
+  col+=(ign(gl_FragCoord.yx+floor(clock*27.7)*vec2(5.,11.))-.5)/255.;
+  gl_FragColor=vec4(col,dot(col,vec3(.299,.587,.114)));
+}`;
+// Leaves are cut out pixel by pixel, where multisampling cannot help, and a
+// bright sky outshines the second sample along every rail. Look for the
+// steps that are left in the finished print. Follow each one to both of its
+// ends and slide it by the fraction of a pixel that is missing there. Even
+// tones and the fine grain of the scans are below the threshold.
+const finish=`${common}
+uniform sampler2D print;
+uniform float clock,stress,black;
+float tone(vec2 uv){return textureLod(print,uv,0.).a;}
+vec3 settled(){
+  vec4 here=textureLod(print,tc,0.);
+  vec2 dx=vec2(pixel.x,0.),dy=vec2(0.,pixel.y);
+  float m=here.a,n=tone(tc+dy),s=tone(tc-dy),e=tone(tc+dx),w=tone(tc-dx);
+  float high=max(m,max(max(n,s),max(e,w))),range=high-min(m,min(min(n,s),min(e,w)));
+  if(range<max(.06,.2*high))return here.rgb;
+  float ne=tone(tc+pixel),sw=tone(tc-pixel),nw=tone(tc+dy-dx),se=tone(tc+dx-dy);
+  float rows=abs(nw+sw-2.*w)+2.*abs(n+s-2.*m)+abs(ne+se-2.*e);
+  float columns=abs(nw+ne-2.*n)+2.*abs(e+w-2.*m)+abs(sw+se-2.*s);
+  bool level=rows>=columns;
+  vec2 along=level?dx:dy,across=level?dy:dx;
+  float up=(level?n:e)-m,down=(level?s:w)-m,step_=up;
+  if(abs(down)>abs(up)){across=-across;step_=down;}
+  // Walk on the line between the two rows until their mean tone changes.
+  vec2 edge=tc+.5*across,a=edge-along,b=edge+along;
+  float middle=m+.5*step_,limit=.25*abs(step_),back=1.,ahead=1.,p=0.,q=0.;
+  bool endA=false,endB=false;
+  for(int i=0;i<5;i++){
+    if(!endA){p=tone(a)-middle;endA=abs(p)>=limit;}
+    if(!endB){q=tone(b)-middle;endB=abs(q)>=limit;}
+    if(endA&&endB)break;
+    // Between two texels the filter reads both at once.
+    float hop=i<1?1.5:i<2?2.:i<3?4.:8.;
+    if(!endA){a-=along*hop;back+=hop;}
+    if(!endB){b+=along*hop;ahead+=hop;}
+  }
+  float nearest=min(back,ahead),end=back<ahead?p:q;
+  float shift=(m<middle)!=(end<0.)?.5-nearest/(back+ahead):0.;
+  // The tip of a leaf is a single pixel with no edge to follow.
+  float lone=smoothstep(0.,1.,abs((2.*(n+s+e+w)+ne+nw+se+sw)/12.-m)/range);
+  return textureLod(print,tc+across*max(shift,.55*lone*lone),0.).rgb;
+}
+void main(){
+  float grain=ign(gl_FragCoord.xy+floor(clock*27.7)*vec2(8.,14.));
+  gl_FragColor=vec4((settled()+(grain-.5)*(.007+stress*.0075))*(1.-black),1.);
 }`;
 
 export function makeGrade(renderer,scene,camera,sky,field){
@@ -267,6 +318,7 @@ export function makeGrade(renderer,scene,camera,sky,field){
   const samples=hdr&&gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES).some(n=>n>=2)?2:0;
   const target=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples,depthTexture:new T.DepthTexture()});
   const air=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+  const print=new T.WebGLRenderTarget(1,1,{depthBuffer:false});
   const glare=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,
     generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
   const stops=new T.WebGLRenderTarget(64,36,{type:T.HalfFloatType,format:T.RGFormat,depthBuffer:false,
@@ -279,20 +331,20 @@ export function makeGrade(renderer,scene,camera,sky,field){
     depth:{value:target.depthTexture}, clip:{value:new T.Vector2(camera.near,camera.far)},
     pixel:{value:new T.Vector2()},coarse:{value:new T.Vector2()}, fov:{value:new T.Vector2()},sweep:{value:new T.Vector2()},
     viewWorld:{value:camera.matrixWorld}, solarMatrix:{value:sky.key.shadow.matrix},lampMatrix:{value:sky.torch.shadow.matrix},
-    solarDepth:{value:null},lampDepth:{value:null},source:{value:target.texture},haze:{value:air.texture},
+    solarDepth:{value:null},lampDepth:{value:null},source:{value:target.texture},haze:{value:air.texture},print:{value:print.texture},
     glare:{value:glare.texture},octave:{value:0},
     sun:{value:sky.sun},sunlight:{value:sky.key.color},steps:{value:12},nearFocus:{value:false},bitten:{value:false},
     torch:{value:0},light:{value:0},night:{value:0},clock:{value:0},rush:{value:0},wet:{value:0},stress:{value:0},grip:{value:0},black:{value:0}
   };
   const pass=fragmentShader=>new FullScreenQuad(new T.ShaderMaterial({uniforms:u,vertexShader,fragmentShader,depthWrite:false, depthTest:false}));
-  const atmosphere=pass(volume),light=pass(bright),metering=pass(meter),pupil=pass(adapt),film=pass(grade);
+  const atmosphere=pass(volume),light=pass(bright),metering=pass(meter),pupil=pass(adapt),film=pass(grade),finishing=pass(finish);
   let quality,prepared=false;
   return {
     eyes,
     dropDesktopTargets(){
       // Stereo renders straight to WebXR. Don't keep a second MSAA colour,
       // depth and haze buffer alive in the headset. Allocated again on use.
-      target.dispose();air.dispose();glare.dispose();stops.dispose();
+      target.dispose();air.dispose();glare.dispose();stops.dispose();print.dispose();
       for(const eye of eyes)eye.dispose();
       clock=-Infinity;
     },
@@ -310,7 +362,7 @@ export function makeGrade(renderer,scene,camera,sky,field){
     resize(w,h,q){
       const high=q==='high';
       if(q!==quality){target.samples=high?samples:0;quality=q;target.dispose();}
-      target.setSize(w,h);
+      target.setSize(w,h);print.setSize(w,h);
       glare.setSize(Math.ceil(w/4),Math.ceil(h/4));
       const div=high?2:3;
       air.setSize(Math.ceil(w/div),Math.ceil(h/div));
@@ -344,7 +396,8 @@ export function makeGrade(renderer,scene,camera,sky,field){
       u.before.value=eyes[1].texture;
       renderer.setRenderTarget(eyes[0]);pupil.render(renderer);
       u.iris_.value=eyes[0].texture;eyes.reverse();
-      renderer.setRenderTarget(null);film.render(renderer);
+      renderer.setRenderTarget(print);film.render(renderer);
+      renderer.setRenderTarget(null);finishing.render(renderer);
     }
   };
 }
