@@ -403,7 +403,9 @@ const disk=Array.from({length:12},(_,i)=>{
   const u=r*Math.cos(a)/(sunView.right-sunView.left),v=r*Math.sin(a)/(sunView.top-sunView.bottom);
   return `vec2(${u.toFixed(7)},${v.toFixed(7)})`;
 });
-const look=(points,depth)=>points.map(at=>`texture(atlas,vec3(p.xy+${at},${depth}))`).join('\n      +');
+// The map has no mipmaps. Naming level zero spares Direct3D the gradients, or
+// it would have to take every sample below on every pixel.
+const look=(points,depth)=>points.map(at=>`textureLod(atlas,vec3(p.xy+${at},${depth}),0.)`).join('\n      +');
 // Four points spread round the rim, for a question that needs no fine answer.
 const rim=[8,9,10,11].map(i=>disk[i]);
 // No temporal accumulation: a per-screen-pixel rotation of Three's PCF
@@ -420,8 +422,8 @@ float farmShadow(highp sampler2DShadow atlas,vec2 size,float strength,float bias
   #endif
   if(p.x<0.||p.x>1.||p.y<0.||p.y>1.||p.z>1.)return 1.;
   vec2 d=.5*radius/size;
-  float lit=texture(atlas,vec3(p.xy-d,p.z))+texture(atlas,vec3(p.xy+d,p.z))
-           +texture(atlas,vec3(p.xy+vec2(d.x,-d.y),p.z))+texture(atlas,vec3(p.xy+vec2(-d.x,d.y),p.z));
+  float lit=textureLod(atlas,vec3(p.xy-d,p.z),0.)+textureLod(atlas,vec3(p.xy+d,p.z),0.)
+           +textureLod(atlas,vec3(p.xy+vec2(d.x,-d.y),p.z),0.)+textureLod(atlas,vec3(p.xy+vec2(-d.x,d.y),p.z),0.);
   return mix(1.,lit*.25,strength);
 }
 float sunShadow(highp sampler2DShadow atlas,vec2 size,float strength,float bias,float radius,vec4 coord){
@@ -430,24 +432,26 @@ float sunShadow(highp sampler2DShadow atlas,vec2 size,float strength,float bias,
   p.z+=bias;
   if(softSun&&p.x>0.&&p.x<1.&&p.y>0.&&p.y<1.&&p.z<1.){
     float past=farmShadow(atlas,size,1.,bias-${((away+handover)*metre).toFixed(7)},radius,coord);
-    // Most of a room: nothing in the distance, but a wall right in front.
-    if(lit<=0.&&past>=1.)return 1.-strength;
-    float beyond=p.z-${(away*metre).toFixed(7)},some=${look(rim,'beyond')};
-    // Out in the open, or deep in the shade of a crown.
-    if(lit>=1.&&some>=4.)return 1.;
-    if(past<=0.&&some<=.6)return 1.-strength;
-    float wide=(some+${look(disk.slice(0,8),'beyond')})/12.;
-    // Of the light that gets past the distant crowns, how much do the near
-    // things leave? Behind a leaf the map has not seen the wall of the house.
-    // Ask the gaps around the leaf, or its shape would shine into the room.
-    // One of them walled up is enough, and a single one proves nothing: a
-    // crack between two boards keeps its shape.
-    float near=min(1.,lit/max(.001,past));
-    if(past<.5){
-      float around=some>.6?max(0.,4.*(${look(rim,'p.z')})/some-3.)*smoothstep(.6,2.4,some):0.;
-      near=mix(around,near,past*2.);
+    // Not in most of a room: nothing in the distance, but a wall right in front.
+    if(lit>0.||past<1.){
+      float beyond=p.z-${(away*metre).toFixed(7)},some=${look(rim,'beyond')};
+      // Nor out in the open or deep in the shade of a crown.
+      if(past<=0.&&some<=.6)lit=0.;
+      else if(lit<1.||some<4.){
+        float wide=(some+${look(disk.slice(0,8),'beyond')})/12.;
+        // Of the light that gets past the distant crowns, how much do the near
+        // things leave? Behind a leaf the map has not seen the wall of the house.
+        // Ask the gaps around the leaf, or its shape would shine into the room.
+        // One of them walled up is enough, and a single one proves nothing: a
+        // crack between two boards keeps its shape.
+        float near=min(1.,lit/max(.001,past));
+        if(past<.5){
+          float around=some>.6?max(0.,4.*(${look(rim,'p.z')})/some-3.)*smoothstep(.6,2.4,some):0.;
+          near=mix(around,near,past*2.);
+        }
+        lit=wide*near;
+      }
     }
-    lit=wide*near;
   }
   return mix(1.,lit,strength);
 }
