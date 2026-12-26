@@ -57,6 +57,8 @@ export function smooth(a,b,v){
   const t=clamp((v-a)/(b-a),0,1);
   return t*t*(3-2*t);
 }
+// The house current. It dips once, then fails with the last note of the evening and returns with the light.
+export const mains=g=>g.phase==='sunset'?smooth(0,.32,g.evening)*(1.-.62*smooth(.24,0,Math.abs(g.evening-.92))):g.dawn;
 export function clock(s){
   s=Math.max(0,Math.floor(s));
   return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;

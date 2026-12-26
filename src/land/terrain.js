@@ -35,12 +35,15 @@ export async function fields() {
   const trail=(x,z)=>data[4*((col(x)|0)+(row(z)|0)*w)+1]/255;
   const woods=(x,z)=>data[4*((col(x)|0)+(row(z)|0)*w)+2]/255;
   const ground=(x,z)=>{const y=height(x,z);return y<waterY-.8?-Infinity:y};
+  // Stones are strewn where the carts turn, around the four buildings. Further out the tracks are bare earth.
+  const strewn=(x,z)=>yards.some(b=>Math.hypot(Math.max(b.x-x,0,x-b.x-b.w),Math.max(b.z-z,0,z-b.z-b.d))<11);
   function material(x,z) {
     const y=height(x,z);
     if(y<waterY) return 'water';
     if(y<-.33&&x<70 || Math.abs(x-118)<1.12&&Math.abs(z-84)<.6) return 'mud';
     if(corn(x,z)) return 'corn';
-    return trail(x,z)>.42?'gravel':woods(x,z)>.37?'forest':'grass';
+    if(trail(x,z)>.42) return strewn(x,z)?'gravel':'earth';
+    return woods(x,z)>.37?'forest':'grass';
   }
   // Broad canopy occlusion and the much darker contact patch belong to the soil, not to
   // the moving sun shadow. Painting them here keeps both shadow cascades and XR cheap.

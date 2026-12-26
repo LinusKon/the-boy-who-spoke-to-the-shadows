@@ -7,7 +7,8 @@ import {fetchAsset} from './assets.js';
 export function makeMenuAudio(app){
   const settings=app.save;
   let ctx,master,score,filter,click,loading=false,stop,step=0;
-  let verseClip,voice;
+  let voice,last;
+  const clips={};
   const visible=()=>!document.hidden&&(!app.renderer?.xr.isPresenting||app.renderer.xr.getSession()?.visibilityState==='visible');
   const wanted=()=>app.page!=='play'&&visible()&&settings.volume>0;
 
@@ -34,6 +35,8 @@ export function makeMenuAudio(app){
   function sync(){
     clearTimeout(stop);
     if(app.page!=='bench'&&voice){voice.stop();voice=null;}
+    if(app.page==='map'&&last==='play')foley('unfold',.5);
+    last=app.page;
     if(wanted()){
       if(!ctx)open();
       // A previous suspend() can still be queued even while state is running.
@@ -56,20 +59,24 @@ export function makeMenuAudio(app){
     hit.buffer=click;hit.playbackRate.value=[1,.965,1.027,.993][step++%4];
     hit.connect(master);hit.start();
   }
+  function clip(name){
+    return clips[name]??=fetchAsset(`/sounds/${name}.mp3`).then(file=>file.arrayBuffer()).then(data=>ctx.decodeAudioData(data));
+  }
   async function verse(){
     if(!ctx||!wanted())return;
-    verseClip??=fetchAsset('/sounds/workbench.mp3').then(file=>file.arrayBuffer()).then(data=>ctx.decodeAudioData(data));
-    const buffer=await verseClip;
+    const buffer=await clip('workbench');
     if(app.page!=='bench')return;
     voice?.stop();voice=ctx.createBufferSource();voice.buffer=buffer;voice.connect(master);voice.start();
   }
-  function pack(){
-    if(!click||!wanted())return;
-    for(let i=0;i<2;i++){
-      const latch=ctx.createBufferSource();latch.buffer=click;latch.playbackRate.value=i?.78:.49;
-      latch.connect(master);latch.start(ctx.currentTime+.13*i);
-    }
+  async function foley(name,level){
+    if(!wanted())return;
+    if(!ctx)open();
+    const page=app.page,buffer=await clip(name);
+    if(app.page!==page)return;
+    const source=ctx.createBufferSource(),out=ctx.createGain();
+    source.buffer=buffer;out.gain.value=level;source.connect(out).connect(master);source.start();
   }
+  const pack=()=>foley('assemble',.6);
   // A hover isn't a user activation. When autoplay is denied, the first
   // real gesture anywhere in the menu unlocks it (including Enter VR).
   function unlock(e){

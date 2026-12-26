@@ -70,13 +70,21 @@ try{
   await page.keyboard.press('Escape');
   await page.locator('.feedback').waitFor();
   assert.ok((await page.locator('.feedback').innerText()).includes(`v${build.version}`));
+  // A second round starts from everything the first one has already loaded.
+  await page.getByRole('button',{name:'Main menu'}).click();
+  await page.getByRole('button',{name:'End this run'}).click();
+  const broken=page.waitForEvent('pageerror').then(e=>{throw e;});
+  await play.click();
+  await Promise.race([page.locator('#hud').waitFor(),broken]);
+  await page.waitForFunction(()=>document.querySelector('#clock')?.textContent.includes(':'));
+  assert.deepEqual(errors,[]);
   const gl=await page.locator('#world').evaluate(c=>{
     const g=c.getContext('webgl2');
     return g&&!g.isContextLost()&&g.getError()===g.NO_ERROR&&g.getParameter(g.VERSION);
   });
   assert.ok(gl);
   assert.deepEqual(errors,[]);
-  console.log(`${build.version} · ${online?'online':'offline copy'} · ${process.platform} · Chrome ${browser.version()} · ${gl} · sunset, controls, journal, pause`);
+  console.log(`${build.version} · ${online?'online':'offline copy'} · ${process.platform} · Chrome ${browser.version()} · ${gl} · sunset, controls, journal, pause, second round`);
 }finally{
   await browser.close();
 }
