@@ -31,6 +31,8 @@ export class Space {
   hides = [];
   links = [];
   rattles = [];
+  // Compressors on the house current.
+  motors = [];
   lights = [];
   porches = [];
   decks = [];

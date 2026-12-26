@@ -59,7 +59,7 @@ const btn=(id,label,classes='')=>`<button type="button" data-do="${id}" class="$
 const kbd=key=>`<kbd>${key}</kbd>`;
 const feedback=`<a class="feedback" target="_blank" rel="noopener noreferrer" href="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/issues/new?body=Game%20version%3A%20${build.version}%0ABrowser%20%2F%20headset%3A%20%0A%0A">Send feedback on GitHub · v${build.version}</a>`;
 // Each version offers the offline copy of itself.
-const offline=`<a download href="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases/download/v${build.version}/Backwater.html" title="The whole game in one HTML file. Open it in Chrome or Edge. It doesn’t need a connection.">${icon('save')}Download <small>200 MB</small></a>`;
+const offline=`<a download href="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases/download/v${build.version}/Backwater.html" title="The whole game in one HTML file. Open it in Chrome or Edge. It doesn’t need a connection.">${icon('save')}Download <small>215 MB</small></a>`;
 const select=items=>`<nav class="choices">${items.map(([id,label],i)=>btn(id,`${signs[id]&&signs[id]!=='back'?mark(signs[id]):'<i class="mark none"></i>'}<span>${label}</span>`,i?'':'on')).join('')}</nav>`;
 export const modes={
   story:['Survive the night'],

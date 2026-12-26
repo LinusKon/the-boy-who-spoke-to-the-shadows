@@ -117,6 +117,7 @@ function bureau(k,w) {
 
 function refrigerator(k) {
   const fisher=k.house==='mill';
+  k.space.motors.push(k.point(.437,.34,.86));
   k.shade(.437,.385,1.467,1.318);k.shade(.437,.385,1,.95,.006);
   k.block(.437,.932,.385,.856,1.86,.768);
   settled(k,60,()=>{

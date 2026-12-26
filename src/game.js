@@ -53,7 +53,7 @@ export class Game {
 
   pickup(kind,number){
     this.picked=kind;this.quantity=number;this.pickTime=this.time;
-    this.emit(kind==='heron'||kind==='fish'?'key':'pickup');
+    this.emit(kind==='heron'||kind==='fish'?'key':'pickup',null,{item:kind});
   }
 
   noise(point,range,priority=1,running=false,step=false){
@@ -157,8 +157,9 @@ export class Game {
       this.note('I pulled the wedges out.',1.7);
     }
     d.open=open;if(!open)d.box.enabled=true;
-    this.emit('door',d,{open});
-    if(byPlayer)this.noise(d,this.run?34:this.crouching?6:18);
+    const range=byPlayer?this.run?34:this.crouching?6:18:18;
+    this.emit('door',d,{open,range});
+    if(byPlayer)this.noise(d,range);
   }
 
   coverSound(h,point,enter,shove=false){
@@ -858,6 +859,7 @@ export class Game {
     }
     this.locomotion(dt,u);this.pose(dt,u);this.gun.tick(dt,u);
     tickLamp(this,dt);this.deadLine();
+    if(this.reading&&this.writeAt>this.time-dt&&this.writeAt<=this.time)this.emit('write');
     if(this.phase==='sunset')witness(this,dt);
     this.thoughts.tick();
     if(this.clouds.length&&this.time-this.clouds[0].time>=7)this.clouds.shift();

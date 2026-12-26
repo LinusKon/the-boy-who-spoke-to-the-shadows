@@ -20,7 +20,7 @@ import {skyline} from './skyline.js';
 import {makeGrade} from './grade.js';
 import {lightField} from './light-field.js';
 import {makeXR} from './xr.js';
-import {clamp,damp,deltaYaw,recipes,smooth} from './rules.js';
+import {clamp,damp,deltaYaw,mains,recipes,smooth} from './rules.js';
 import {recordRun} from './night.js';
 import {striking} from './traps.js';
 import {makeGun} from './gun-view.js';
@@ -109,7 +109,7 @@ export async function buildFarm(app,ui,input,dest,persist){
   Object.assign(app,{game,scene,renderer,grade,creature,space,map,sky,camera,view,
     onPage(page,prior){
       game.bench.open=page==='bench';
-      if(page==='play')sound.resume();
+      if(page==='play'){sound.resume();if(prior==='map')sound.emit('paper');}
       else if(prior==='play')sound.pause();
       xr.changed();previous=null;
     },
@@ -375,8 +375,7 @@ export async function buildFarm(app,ui,input,dest,persist){
     equipment.update(game,view.xr);handheld(worldDt);shade.update(game,view.xr);printsOnWood(game);
     hold(worldDt,view,q,game,view.xr?xr.reader:null);
     // The power fails with the last note. Oil lamps and the torch stay lit.
-    const sec=game.evening;
-    const circuit=game.phase==='sunset'?smooth(0,.32,sec)*(1.-.62*smooth(.24,0,Math.abs(sec-.92))):game.dawn;
+    const circuit=mains(game);
     houses.mats.glow.emissiveIntensity=2.8*circuit;
     field.update(view,sky,circuit);
     // The lamps light less of the room at night, but the wide pupil sees the

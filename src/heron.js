@@ -140,12 +140,12 @@ export class Heron {
   }
   toggle(){
     if(!this.taken||this.busy())return;
-    this.out=!this.out;this.putAway();this.g.emit('pickup');
+    this.out=!this.out;this.putAway();this.g.emit('pickup',null,{item:'gun'});
   }
   swap(){
     if(!this.heron||!this.fisher||this.busy())return;
     this.putAway();this.kind=this.other;this.out=true;
-    this.g.emit('pickup');this.g.note(`${this.spec.name} · within ${this.spec.range} metres`,1.8);
+    this.g.emit('pickup',null,{item:'gun'});this.g.note(`${this.spec.name} · within ${this.spec.range} metres`,1.8);
   }
   reload(){
     const g=this.g;
