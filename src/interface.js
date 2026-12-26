@@ -11,6 +11,7 @@ import {clues,lead} from './heron.js';
 const line={
   phones:'M4 14v-3a8 8 0 1 1 16 0v3M4 14h3v7H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2ZM17 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3Z',
   vr:'M4 5h16q2 0 2 2v9q0 2-2 2h-5l-3-3-3 3H4q-2 0-2-2V7q0-2 2-2Zm2 6a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0m9 0a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
+  save:'M12 3v12M6.5 10 12 15.5 17.5 10M3 15.5V21h18v-5.5',
   sliders:'M2 7h6m4 0h10M8 5h4v4H8ZM2 16h12m4 0h4M14 14h4v4h-4Z',
   book:'M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Zm0 0v14M5 8l4 1m6 0 4-1M5 12l4 1',
   tape:'M2 5h20v14H2zM6 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0m8 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 19l2-4h8l2 4',
@@ -57,6 +58,8 @@ const icon=name=>`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="curr
 const btn=(id,label,classes='')=>`<button type="button" data-do="${id}" class="${classes}">${label}</button>`;
 const kbd=key=>`<kbd>${key}</kbd>`;
 const feedback=`<a class="feedback" target="_blank" rel="noopener noreferrer" href="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/issues/new?body=Game%20version%3A%20${build.version}%0ABrowser%20%2F%20headset%3A%20%0A%0A">Send feedback on GitHub · v${build.version}</a>`;
+// Each version offers the offline copy of itself.
+const offline=`<a download href="https://github.com/LinusKon/the-boy-who-spoke-to-the-shadows/releases/download/v${build.version}/Backwater.html" title="The whole game in one HTML file. Open it in Chrome or Edge. It doesn’t need a connection.">${icon('save')}Download <small>200 MB</small></a>`;
 const select=items=>`<nav class="choices">${items.map(([id,label],i)=>btn(id,`${signs[id]&&signs[id]!=='back'?mark(signs[id]):'<i class="mark none"></i>'}<span>${label}</span>`,i?'':'on')).join('')}</nav>`;
 export const modes={
   story:['Survive the night'],
@@ -488,7 +491,7 @@ function screen(page,app,shelf){
       ${select(options)}
       <p class="hint" aria-live="polite">${modeHint('story',top.level)}</p>
       <nav class="difficulty" aria-label="Difficulty">${Object.entries(levels).map(([key,v])=>`<button aria-pressed="${key===top.level}" data-do="level:${key}">${v.name}</button>`).join('')}</nav></div>
-      <footer class="bottom">${btn('guide',mark('book')+'How to play')}${btn('settings',mark('dial')+'Settings')}${btn('records',mark('watch')+'Personal bests')}${app.immersive?btn('enterVR',icon('vr')+'Play in VR'):''}<span class="headphones">${mark('phones')}Headphones recommended</span><button type="button" class="enable-sound">${icon('phones')}Enable sound</button></footer></section>`;
+      <footer class="bottom">${btn('guide',mark('book')+'How to play')}${btn('settings',mark('dial')+'Settings')}${btn('records',mark('watch')+'Personal bests')}${app.immersive?btn('enterVR',icon('vr')+'Play in VR'):''}${import.meta.env.MODE==='portable'?'':offline}<span class="headphones">${mark('phones')}Headphones recommended</span><button type="button" class="enable-sound">${icon('phones')}Enable sound</button></footer></section>`;
     case 'pause':return `<section class="inner"><span class="eyebrow">${status(g).slice(0,2).join(' ')} &nbsp;·&nbsp; ${g.difficulty.name}</span><h2>Pause</h2>${rule(3,'left')}${select([
       ['play','Resume'],['map','Map & inventory'],...(g.phase==='sunset'?[['night','Let night fall']]:[]),['guide','How to play'],['settings','Settings'],...(app.immersive?[['enterVR','Play in VR']]:[]),['leave','Main menu']
     ])}${feedback}</section>`;
@@ -544,7 +547,7 @@ export function makeInterface(app){
   }
   let highlighted=null;
   function hover(e){
-    const pick=e.target.closest('button:enabled,a.feedback');
+    const pick=e.target.closest('button:enabled,a');
     if(highlighted===pick||app.renderer?.xr.isPresenting)return;
     if(highlighted?.matches('.difficulty button')&&!pick?.matches('.difficulty button')&&app.page==='title'){
       const mode=ui.menu.querySelector('.choices .on').dataset.do;

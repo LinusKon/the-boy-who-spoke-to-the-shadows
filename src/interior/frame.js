@@ -411,9 +411,9 @@ function sash(k,w,low,high,out,barn,curtains) {
           -out*(.247+(.056*Math.cos(fold)+.017*Math.cos(1.7*fold))*(1-.484*gather)+.022*Math.sin(v*6.6+side))];
       };
       const fabric=k.house==='white'?0xbccac7:k.house==='mill'?0xc2ad81:0xf6ebd5;
-      k.drape(fabric,29,14,cloth,'linen',.672,fall);
-      k.drape(fabric,29,2,(u,v)=>{const a=cloth(u,.948+.052*v);a[2]-=out*.004;return a;},'linen',.672,.085);
-      k.drape(k.house==='mill'?0x73523a:0x9d8664,29,1,(u,v)=>{const a=cloth(u,knot+.029*v);a[2]=-out*(.291+.031*Math.sin(pi*u));return a;},'linen',.269,.057);
+      k.drape(fabric,29,14,cloth,'sheer',.672,fall);
+      k.drape(fabric,29,2,(u,v)=>{const a=cloth(u,.948+.052*v);a[2]-=out*.004;return a;},'sheer',.672,.085);
+      k.drape(k.house==='mill'?0x73523a:0x9d8664,29,1,(u,v)=>{const a=cloth(u,knot+.029*v);a[2]=-out*(.291+.031*Math.sin(pi*u));return a;},'sheer',.269,.057);
       for(let i=0;i<6;i++) k.cyl('iron',bronze,w/2+side*(w/2+.11-i*spread*.193),high+.094,-out*.218,.013,.071);
     }
   }

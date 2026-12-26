@@ -108,7 +108,11 @@ body[data-page=title] #veil{background:#070b0d}
 }
 .difficulty button[aria-pressed=true]::after,.tabs .selected::after{content:'';position:absolute;width:.35em;height:.35em;left:50%;bottom:1px;transform:translate(-50%,50%) rotate(45deg);background:var(--gold)}
 .bottom{display:flex;align-items:center;gap:.7rem 2rem;width:100%;flex-wrap:wrap}
-.bottom button,.bottom span{display:flex;align-items:center;gap:.5rem;font:400 1.16rem/1.4 var(--serif);letter-spacing:.01em}
+.bottom button,.bottom a,.bottom span{display:flex;align-items:center;gap:.5rem;font:400 1.16rem/1.4 var(--serif);letter-spacing:.01em}
+.bottom a{color:var(--ashen);text-decoration:none;white-space:nowrap;transition:color .18s}
+.bottom a:is(:hover,:focus-visible){color:white}
+.bottom small{letter-spacing:.06em;opacity:.7}
+@media(hover:none){.bottom a{display:none}}
 .bottom .mark{font-size:2rem;opacity:.85}
 .bottom button:hover .mark{color:#ffd796;opacity:1}
 .headphones{margin-left:auto;opacity:.82}

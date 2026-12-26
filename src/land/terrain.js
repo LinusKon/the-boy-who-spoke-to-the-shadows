@@ -85,6 +85,7 @@ export function terrain(group,field,mat) {
   shadow.width=shadow.height=1;
   map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
   map.generateMipmaps=true;map.needsUpdate=true;
+  mat.plan={map,extent:new T.Vector2(width,192)};
   mat.ground.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{wearMap:{value:map},soil:{value:mat.mud},soilN:{value:mat.mudNormal},
       silt:{value:mat.silt},siltN:{value:mat.siltN},duff:{value:mat.duff},duffN:{value:mat.duffN},
@@ -217,6 +218,9 @@ export function terrain(group,field,mat) {
     geom.setAttribute('color',new T.BufferAttribute(rgb,3));
     const mesh=new T.Mesh(geom,mat.ground);
     mesh.receiveShadow=true;
+    // The costliest surface of all lies under everything. Let grass, trunks
+    // and planks cover their part of it first.
+    mesh.renderOrder=.5;
     (x0>=240?east:group).add(mesh);
   }
   return eye=>{east.visible=eye.x>125;};

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { leafSurface } from './foliage.js';
+import { leafSurface, lightThrough } from './foliage.js';
 import { ScanBatch } from './scans.js';
 
 // Metres per repeat, relief gain and occlusion intensity. ORM is linear on the first UV set.
@@ -12,6 +12,7 @@ const finish = {
   enamel:[.56,.24,.24], cane:[.232,.77,.85], chestnut:[1.87,.94,.86], leather:[.41,.69,.85],
   varnish:[1.31,.59,.59], peel:[1,.69,.66],
 };
+const weave={sheer:'linen'};
 const directional=new Set(['oak','trim','maple','varnish']);
 const wall=new Set(['clapboard','barn','paper']);
 export const wallDepth=.148;
@@ -21,6 +22,7 @@ export const wallDepth=.148;
 // abraded varnish. Project in the batch's space: the wear moves with a door.
 // ground: colour under a wiped-down finish, of which `grain` is left exposed.
 // raw: undersides were never oiled or walked on. Above 1 they also stayed paler.
+// sawn: no face of it ever was. Weathered grain scatters more than it gleams.
 const weathering={
   clapboard:{scale:.191,amount:.77}, barn:{scale:.146,amount:1},
   earth:{scale:.124,amount:.93}, deck:{scale:.243,amount:.81},
@@ -33,17 +35,17 @@ const weathering={
   sash:{scale:.41,amount:.63,ground:0xdcd2c0,grain:.61,satin:.71,raw:1,fibre:.42,mean:.477,chroma:.9},
   maple:{scale:.69,amount:.31,ground:0xddd2bb,grain:.58,satin:.415,raw:1,fibre:.53,mean:.614,chroma:.79},
   oak:{scale:.317,amount:.37,ground:0xcfc6b6,grain:.52,satin:.56,raw:1,fibre:.54,mean:.559,chroma:.81},
-  timber:{scale:.27,amount:.72,ground:0xb5a996,grain:.87,satin:.8,raw:1,fibre:.83,mean:.559,chroma:.64},
+  timber:{scale:.27,amount:.72,ground:0xb5a996,grain:.87,satin:.8,raw:1,sawn:true,fibre:.83,mean:.559,chroma:.64},
   varnish:{scale:.589,amount:.34,ground:0xcdc1b3,grain:.43,satin:.4,raw:1,fibre:.81,mean:.515,chroma:.68},
 };
-function weather(shader,patina,{scale,amount,ground=0,grain=1,satin=0,raw=0,fibre=0,mean=1,chroma=1}) {
+function weather(shader,patina,{scale,amount,ground=0,grain=1,satin=0,raw=0,sawn=false,fibre=0,mean=1,chroma=1}) {
   shader.uniforms.patina={value:patina};
   shader.uniforms.wear={value:[scale,amount]};
   shader.uniforms.groundCoat={value:new T.Color(ground)};
   shader.uniforms.finishMix={value:[grain,satin,raw]};
   shader.vertexShader='varying vec3 vPatina; uniform vec2 wear;\n'+shader.vertexShader
     .replace('#include <begin_vertex>',`#include <begin_vertex>
-      vPatina=vec3((abs(normal.y)>.71 ? position.xz : vec2(position.x+position.z,position.y))*wear.x,step(normal.y,-.71));`);
+      vPatina=vec3((abs(normal.y)>.71 ? position.xz : vec2(position.x+position.z,position.y))*wear.x,${sawn?'max(.62,step(normal.y,-.71))':'step(normal.y,-.71)'});`);
   shader.fragmentShader='varying vec3 vPatina; uniform vec2 wear; uniform vec3 groundCoat,finishMix,pores; uniform sampler2D patina;\n'+shader.fragmentShader
     .replace('#include <map_fragment>',`#include <map_fragment>
       diffuseColor.rgb=mix(groundCoat,diffuseColor.rgb,finishMix.x);`)
@@ -96,7 +98,7 @@ function ceramic(shader,patina) {
 
 // Cotton and wool: loose fibres scatter towards a raking light, and there is
 // no coherent film on top to reflect it. Handling marks span whole folds.
-function cloth(shader,patina) {
+function cloth(shader,patina,sheer) {
   shader.uniforms.patina={value:patina};
   shader.fragmentShader='uniform sampler2D patina;\n'+shader.fragmentShader
     .replace('#include <map_fragment>',`#include <map_fragment>
@@ -106,6 +108,8 @@ function cloth(shader,patina) {
       float nap=1.-saturate(dot(normal,normalize(vViewPosition)));
       material.diffuseContribution*=.92+.61*nap*nap*nap;
       material.specularColor*=.55;material.specularColorBlended*=.55;material.specularF90=.31;`);
+  // A washed curtain passes a good third of the evening sun, a little warmer.
+  if(sheer) shader.fragmentShader=lightThrough(shader.fragmentShader,'vec3(1.05,.93,.76)',.44,.5);
 }
 
 // Clear centre, brighter towards the edge. A reflection stays as bright as
@@ -181,12 +185,16 @@ export async function materials(surface,scans) {
   // Same maps on lumber that never saw a brush, and paint that saw forty summers.
   const bare=(id,relief)=>{const m=mats[id].clone();m.normalScale.setScalar(relief);return m;};
   mats.timber=bare('oak',.97);mats.sash=bare('trim',.61);
+  // The folds of a curtain lie within a hand's width of each other. Take the
+  // sun's shadow from in front of all of them: the bars of the window count.
+  mats.sheer=bare('linen',.53);mats.sheer.defines.SHEER='.00034';
   for(const [id,finish] of Object.entries(weathering)) {
     mats[id].onBeforeCompile=shader=>weather(shader,patina,finish);
-    mats[id].customProgramCacheKey=()=>finish.fibre?'weather.fibre':'weather';
+    mats[id].customProgramCacheKey=()=>finish.sawn?'weather.sawn':finish.fibre?'weather.fibre':'weather';
   }
   mats.tile.onBeforeCompile=shader=>ceramic(shader,patina);
   mats.linen.onBeforeCompile=shader=>cloth(shader,patina);
+  mats.sheer.onBeforeCompile=shader=>cloth(shader,patina,true);
   Object.keys(extras).forEach((id,i)=>{
     const scale=id==='print'||id==='album'?.29:id==='heirloom'?1.47:.83;
     mats[id]=std({map:maps[i],normalMap:mats.linen.normalMap,normalScale:new T.Vector2(scale,scale),
@@ -260,6 +268,23 @@ function tube(top, sides, open) {
   const id = `${top}:${sides}:${open}`;
   if (!tubes.has(id)) tubes.set(id,new T.CylinderGeometry(top,1,1,sides,1,open));
   return tubes.get(id);
+}
+
+// Behind a kitchen table stand chairs, a dresser and a wall, and all of them were lit
+// in full before the table covered them. Lay down the nearest depth first, then only
+// the surface in front is ever shaded. Pushed back by a hair, in case another GPU
+// rounds the two passes differently.
+const [oneSided,twoSided]=[T.FrontSide,T.DoubleSide].map(side=>new T.MeshBasicMaterial({side,colorWrite:false,fog:false,
+  polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:4}));
+function hull(mesh) {
+  const m=mesh.material;
+  if(!m.isMeshStandardMaterial||m.transparent||m.alphaTest||m.userData.pliant) return;
+  const depth=new T.Mesh(mesh.geometry,m.side===T.DoubleSide?twoSided:oneSided);
+  depth.renderOrder=-4;depth.matrixAutoUpdate=depth.visible=false;
+  // One set of layers for both, so the sight lines hide them together.
+  depth.layers=mesh.layers;
+  mesh.add(depth);
+  return depth;
 }
 
 // Commit directly into indexed arrays, not one Object3D and material instance per part.
@@ -348,12 +373,12 @@ export class Workshop {
       this.base=0;
     }
     build();
-    const near=[], scanned=[], outside=id.endsWith('.exterior');
+    const near=[], scanned=[], hulls=[], outside=id.endsWith('.exterior');
     for (const [name,batch] of this.batch) {
       if(batch.parts) {
         const pair=batch.meshes(this.mats[name]);
         scanned.push(pair);
-        for(const mesh of pair) { if(this.house) mesh.renderOrder=-1; group.add(mesh); }
+        for(const mesh of pair) { if(this.house) {mesh.renderOrder=-1;hulls.push(hull(mesh));} group.add(mesh); }
         continue;
       }
       const finish=name==='oak'&&(outside||this.house==='barn')?'timber':outside&&name==='trim'?'sash':name;
@@ -361,15 +386,16 @@ export class Workshop {
       // Write opaque walls, then furniture, before the forest. Most of
       // that expensive foliage shading can be depth-rejected indoors.
       if(this.house&&!mesh.material.transparent)mesh.renderOrder=range||moving?-1:-2;
+      if(this.house) hulls.push(hull(mesh));
       group.add(mesh);
       // Preserve siding, windows, trim, lamps and roofs at the horizon. Tiny details
       // inside a house should not generate another shadow pass across the valley.
       // Paper partitions and tile slabs are actual walls and floors, not decals.
-      if (!range && ['ticking','linen','streaks','shade','enamel','reticella'].includes(name)) near.push(mesh);
+      if (!range && ['ticking','linen','sheer','streaks','shade','enamel','reticella'].includes(name)) near.push(mesh);
     }
     this.scene.add(group);
     // A prop transferred between culled parents has no fixed world bounds.
-    if (range!==Infinity&&(range||near.length||scanned.length)) {
+    if (range!==Infinity&&(range||near.length||scanned.length||hulls.length)) {
       // Children are frozen meshes: propagate the hinge's world matrix before first cull.
       if (moving) group.updateMatrixWorld(true);
       const b = new T.Box3().setFromObject(group);
@@ -381,7 +407,7 @@ export class Workshop {
         b.min.x=x-reach; b.max.x=x+reach;
         b.min.z=z-reach; b.max.z=z+reach;
       }
-      this.lod.push({group,b,range,near,scanned});
+      this.lod.push({group,b,range,near,scanned,hulls:hulls.filter(Boolean),deep:false});
     }
     this.batch=previous;
     this.frame=origin;
@@ -391,8 +417,13 @@ export class Workshop {
   update(dt,view) {
     const {eye,quality}=view;
     const scale=quality==='low'?.72:1;
-    for (const {group,b,range,near,scanned} of this.lod) {
+    for (const entry of this.lod) {
+      const {group,b,range,near,scanned,hulls} = entry;
       const distance = b.distanceToPoint(eye);
+      // Seen across the yard a house hides little of itself. And a headset
+      // has no processor time to spare for the extra draws.
+      const deep=distance<14&&!view.xr;
+      if(entry.deep!==deep) {entry.deep=deep;for(const mesh of hulls) mesh.visible=deep;}
       for(const [close,distant] of scanned) distant.visible=!(close.visible=distance<24*scale);
       if(range) group.visible = distance < range*scale;
       else for(const mesh of near) mesh.visible = distance < 43*scale;
@@ -402,7 +433,7 @@ export class Workshop {
   stamp(geo,mat,color,x,y,z,w,h,d,q,print,radius=0) {
     let b=this.batch.get(mat);
     if (!b) this.batch.set(mat,b=new Batch());
-    const start=b.pos.length/3, a=geo.attributes, tex=finish[mat]?.[0];
+    const start=b.pos.length/3, a=geo.attributes, tex=finish[weave[mat]??mat]?.[0];
     local.compose(p.set(x,y,z),q,n.set(w,h,d)).premultiply(this.frame);
     normal.getNormalMatrix(local);
     tint.set(color);

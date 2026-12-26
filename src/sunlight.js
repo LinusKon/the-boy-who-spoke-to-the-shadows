@@ -4,6 +4,8 @@ import * as T from 'three';
 // off-camera forest, never the colour impostors. Only lights use passLayer.
 export const sunLayer=3, torchLayer=4;
 const passLayer=5;
+// What the sun's map covers, in metres of light space.
+export const sunView={left:-47,right:47,top:30,bottom:-18,near:2,far:450};
 
 // A finger is smaller than one texel of the landscape map. Render only
 // the boy at about 2 mm resolution, with the same light, depth interval and

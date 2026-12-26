@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {assetURL} from './assets.js';
 import {smooth, mix, clamp, damp} from './rules.js';
-import {sunLayer,torchLayer} from './sunlight.js';
+import {sunLayer,sunView,torchLayer} from './sunlight.js';
 import {lampAngle,lampRange} from './cell.js';
 
 const vertexShader=`
@@ -181,7 +181,7 @@ export async function makeSky(scene,space){
   key.shadow.autoUpdate=false;key.shadow.needsUpdate=true;
   key.shadow.mapSize.set(4096,3072);
   key.shadow.camera.layers.enable(sunLayer);
-  Object.assign(key.shadow.camera,{left:-47,right:47,top:30,bottom:-18,near:2,far:450});
+  Object.assign(key.shadow.camera,sunView);
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.normalBias=.012;key.shadow.bias=-.000059/2;key.shadow.radius=1.15;
   const torch=new T.SpotLight(0xf7f8ff,0,lampRange,lampAngle(false,0),.31,1.28);

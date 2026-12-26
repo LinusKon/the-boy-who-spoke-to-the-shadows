@@ -140,6 +140,8 @@ function lined(src,house) {
   const m=src.clone();m.defines={...src.defines};
   const paint=src.onBeforeCompile,key=src.customProgramCacheKey();
   const thin={linen:.3,ticking:.22,quilt:.25,husk:.8,chaff:.6,brush:.6,blade:.45,rush:.6,reticella:.6,foliage:.7,tarp:.05}[src.name]??0;
+  // A hand parts these in the vertex shader. Nothing else may stand in for them.
+  m.userData.pliant=thin>=.6;
   m.onBeforeCompile=(shader,renderer)=>{paint.call(src,shader,renderer);enclose(shader,thin,house);};
   m.customProgramCacheKey=()=>`${key}/nook${thin}${house?'h':''}`;
   return m;
